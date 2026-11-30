@@ -438,10 +438,25 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
       const batten = box(0.1, 0.095, 2 * halfDepth + 0.92, side * across, wallHeight + rise * (1 - across / run) + 0.15, 0, roof);
       batten.rotation.z = -side * slope;
     }
-    const snow = new THREE.Mesh(roundedBox(length * 0.67, 0.19, 2 * halfDepth + 0.39), snowMat);
-    snow.rotation.z = -side * slope;
-    snow.position.set(side * run * 0.35, wallHeight + rise * 0.65 + 0.2, -0.13);
+    // 처마 위로 조금씩 흘러내리다 멈춘 눈. 능선에서는 이어지고 가장자리만 굴곡진다.
+    const snowGeo = new THREE.PlaneGeometry(1, 1, 13, 44);
+    const points = snowGeo.getAttribute('position');
+    for (let i = 0; i < points.count; i++) {
+      const across = points.getX(i) + 0.5;
+      const along = points.getY(i) + 0.5;
+      const z = (along - 0.5) * (2 * halfDepth + 0.66);
+      const edge = 0.79 + 0.085 * Math.sin(z * 1.07 + side)
+        + 0.047 * Math.cos(z * 2.4 - side) + 0.035 * Math.sin(z * 4.1);
+      const x = across * run * edge;
+      const taper = 1 - across ** 7;
+      const thickness = 0.19 + taper * (0.15 + 0.035 * Math.sin(-side * z * 1.27 + x));
+      points.setXYZ(i, side * x, wallHeight + rise * (1 - x / run) + thickness, -side * z);
+    }
+    snowGeo.computeVertexNormals();
+    const snow = new THREE.Mesh(snowGeo, snowMat);
+    snow.receiveShadow = true;
     group.add(snow);
+
   }
   box(0.26, 0.23, 2 * halfDepth + 0.98, 0, wallHeight + rise + 0.18, 0, roof);
   box(0.85, 1.65, 0.95, -2.06, wallHeight + rise * 0.72, -2.8, stone);
@@ -1182,6 +1197,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(mat);
   // 초인종(문 오른쪽 벽, 창가 쪽)
   const bellPlate = doorbellPlate();
+  bellPlate.group.scale.setScalar(0.58);
   bellPlate.group.position.copy(at(DOORBELL.s - 0.06, DOORBELL.t, DOORBELL.y));
   bellPlate.group.rotation.y = YAW.back;
   root.add(bellPlate.group);

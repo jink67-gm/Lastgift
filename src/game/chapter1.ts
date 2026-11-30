@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { createChapter1, gazeOf, planAction, step, throwTarget, CAMERA_YAW, CAUGHT_PAUSE, SACK, type Ch1Action, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
+import { createChapter1, gazeOf, planAction, step, targetAt, throwTarget, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, SACK, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter } from '../data/chapters';
@@ -323,7 +323,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     return v;
   };
   const actAt = new Map<string, number>();
-  const idle: SewingInput = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
+  const idle: SewingInput = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false, cancelThrow: true };
   let last = performance.now();
   let acc = 0;
   let elapsed = 0;
@@ -363,6 +363,106 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   const rattles = new Map<string, number>();
   applyQuality();
 
+  const canvas = renderer.domElement;
+  canvas.style.touchAction = 'none';
+  const aimHint = document.createElement('span');
+  aimHint.hidden = true;
+  aimHint.style.cssText = 'position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:10;pointer-events:none;background:#1b2433d9;color:white;padding:6px 10px;border-radius:8px;font:600 13px system-ui;text-align:center;max-width:48vw';
+  document.body.appendChild(aimHint);
+  let cursor: { x: number; y: number } | undefined;
+  let aimFinger: { id: number; actionButton: boolean } | undefined;
+  let pointerPlayer: string | undefined;
+  let pointerDown = false;
+  let pointerHeld = false;
+  let cancelPointer = false;
+  const aimedPlayer = () => {
+    const local = state.players.find((p) => p.id === ME && p.snowball);
+    if (local || net) return local;
+    return state.players.find((p) => p.snowball);
+  };
+  const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
+  window.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || story || !run.canPlay || aimFinger) return;
+    const p = aimedPlayer();
+    if (!p) return;
+    const element = e.target instanceof Element ? e.target : null;
+    const actionButton = e.pointerType !== 'mouse' && !!element?.closest('#action-btn');
+    const inYardView = e.target === canvas || element?.id === 'stick-zone';
+    if (!inYardView && !actionButton) return;
+    aimFinger = { id: e.pointerId, actionButton };
+    pointerPlayer = p.id;
+    cancelPointer = false;
+    cursor = actionButton ? undefined : point(e);
+    if (!actionButton) {
+      e.preventDefault();
+      e.stopPropagation();
+      canvas.setPointerCapture(e.pointerId);
+      pointerDown = pointerHeld = true;
+    }
+  }, true);
+  window.addEventListener('pointermove', (e) => {
+    if (aimFinger?.id === e.pointerId) {
+      // On touch, the existing action button also supports dragging off the button.
+      if (!aimFinger.actionButton || !(document.elementFromPoint(e.clientX, e.clientY)?.closest('#action-btn'))) cursor = point(e);
+    } else if (!aimFinger && e.pointerType === 'mouse') cursor = point(e);
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (aimFinger?.id !== e.pointerId) return;
+    if (!aimFinger.actionButton || cursor) cursor = point(e);
+    aimFinger = undefined;
+    pointerHeld = false;
+  });
+  function cancelAim(): void {
+    if (!aimFinger) return;
+    aimFinger = undefined;
+    pointerDown = pointerHeld = false;
+    cancelPointer = true;
+    cursor = undefined;
+  }
+  for (const type of ['pointercancel', 'lostpointercapture'] as const) {
+    window.addEventListener(type, (e) => { if (aimFinger?.id === e.pointerId) cancelAim(); });
+  }
+  window.addEventListener('blur', cancelAim);
+  const aimRay = new THREE.Raycaster();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const aimPoint = new THREE.Vector3();
+  const projected = new THREE.Vector3();
+  function pointerYaw(p: Ch1Player): number | undefined {
+    if (!cursor) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const screen = new THREE.Vector2(2 * (cursor.x - rect.left) / rect.width - 1,
+      1 - 2 * (cursor.y - rect.top) / rect.height);
+    aimRay.setFromCamera(screen, camera);
+    if (!aimRay.ray.intersectPlane(groundPlane, aimPoint)) return;
+    // A pointer directly over a raised target aims at its base. Range still comes entirely from hold time.
+    let best = 16;
+    for (const target of TARGETS) {
+      const c = W(target.s, target.t);
+      projected.set(c.x, target.y, c.z).project(camera);
+      const pixels = Math.hypot((projected.x - screen.x) * rect.width / 2, (projected.y - screen.y) * rect.height / 2);
+      if (pixels < best) {
+        best = pixels;
+        aimPoint.set(c.x, 0, c.z);
+      }
+    }
+    const dx = aimPoint.x - p.x, dz = aimPoint.z - p.z;
+    if (Math.hypot(dx, dz) > 0.08) return Math.atan2(dx, dz);
+  }
+  function aimInput(input: ReturnType<typeof mergeIntents>, id: string): typeof input {
+    const p = state.players.find((player) => player.id === id);
+    if (!p?.snowball) return input;
+    const selected = pointerPlayer === id;
+    if (selected && input.action.down) cancelPointer = false;
+    const yaw = !aimFinger || selected ? pointerYaw(p) : undefined;
+    return {
+      ...input,
+      action: { ...input.action, down: input.action.down || (selected && pointerDown), held: input.action.held || (selected && pointerHeld) },
+      aimYaw: yaw,
+      cancelThrow: (selected && cancelPointer) || !run.canPlay,
+    };
+  }
+
   requestAnimationFrame(function loop(now) {
     requestAnimationFrame(loop);
     const raw = (now - last) / 1000;
@@ -390,10 +490,11 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     acc += frame;
     run.frame(now);
     const live = run.canPlay;
-    const i1 = mergeIntents(k1.sample(), controls.touch.sample());
+    const i1 = aimInput(mergeIntents(k1.sample(), controls.touch.sample()), ME);
     if (guest) {
       // 참가자: 입력만 보내고 방장 상태를 그린다
-      net!.sendIntent(live ? i1 : IDLE_INTENT);
+      net!.sendIntent(live ? i1 : { ...IDLE_INTENT, cancelThrow: true });
+      pointerDown = false;
       state = net!.remote<Ch1State>() ?? state;
       // 사건을 놓쳤어도(잠깐 끊김) 방장 상태로 끝 장면을 시작한다
       if (state.complete && ending < 0) onEvent({ type: 'complete' } as Ch1Event);
@@ -405,8 +506,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     let inputs: Record<string, SewingInput> = net
       ? net.inputs(i1, live)
       : live
-        ? { p0: toSewingInput(i1), p1: toSewingInput(k2.sample()) }
+        ? { p0: toSewingInput(i1), p1: toSewingInput(aimInput(k2.sample(), 'p1')) }
         : { p0: idle, p1: idle };
+    if (!live && net) inputs = Object.fromEntries(PLAYERS.map((id) => [id, idle]));
     while (acc >= SIM_DT) {
       const r = step(state, inputs, SIM_DT);
       state = r.state;
@@ -415,6 +517,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       inputs = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, { ...v, actionDown: false }]));
       acc -= SIM_DT;
       elapsed += SIM_DT;
+      pointerDown = false;
     }
     net?.publish(1, state);
     draw(frame);
@@ -566,6 +669,10 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
         elves[i]?.act?.('Interact');
       }
     });
+    aimHint.hidden = !run.canPlay || !aimedPlayer() || ending >= 0;
+    if (!aimHint.hidden) aimHint.textContent = controls.touchMode
+      ? '마당을 누르고 끌어 조준 · 오래 누를수록 멀리'
+      : '마우스로 조준 · 클릭을 오래 누를수록 멀리';
     // 눈뭉치: 손에 쥔 것 · 힘 모을 때 떨어질 자리 · 날아가는 것 · 떨어진 자국
     state.players.forEach((p, i) => {
       const e = elves[i]!;
@@ -581,7 +688,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       if (ar.visible) {
         const power = Math.min(1, (p.charge ?? 0) / THROW_CHARGE);
         const tg = throwTarget(p, power);
-        ar.position.set(tg.x, 0.04, tg.z);
+        const target = TARGETS.find((candidate) => candidate.id === targetAt(tg));
+        ar.rotation.set(target ? 0 : -Math.PI / 2, target ? CAMERA_YAW : 0, 0);
+        ar.position.set(tg.x, target?.y ?? 0.04, tg.z);
         ar.scale.setScalar(0.85 + Math.sin(elapsed * 10) * 0.08);
       }
     });

@@ -71,6 +71,9 @@ export interface SewingInput {
   actionHeld: boolean;
   /** 앉기(1장: 엄폐물 뒤에서 앉으면 숨는다). 다른 장은 쓰지 않는다 */
   crouch?: boolean;
+  /** 눈뭉치 조준 방향(월드 yaw, 라디안)과 취소. */
+  aimYaw?: number;
+  cancelThrow?: boolean;
 }
 
 export type SewingEvent =

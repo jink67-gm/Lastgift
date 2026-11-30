@@ -64,6 +64,7 @@ export interface Ch1Player extends PlayerState {
   snowball?: boolean;
   /** 던질 힘을 모으는 중(초). 없으면 모으지 않는다 */
   charge?: number;
+  aimYaw?: number;
   /** 현관에서 자루를 여는 중(초, UNPACK_SEC가 되면 두 선물이 놓인다). 없으면 아니다 */
   unpack?: number;
 
@@ -129,10 +130,11 @@ export const TARGETS: readonly { id: ThrowTargetId; s: number; t: number; y: num
 ];
 
 /** 이 요정이 힘 power(0~1)로 던지면 떨어질 곳(바라보는 쪽, 과녁 쪽에 가까우면 가장 가까운 과녁 쪽으로 맞춰 준다) */
-export function throwTarget(p: { x: number; z: number; facing: number }, power: number): { x: number; z: number; dist: number } {
+export function throwTarget(p: { x: number; z: number; facing: number; aimYaw?: number }, power: number): { x: number; z: number; dist: number } {
   const dist = THROW.min + (THROW.max - THROW.min) * Math.min(1, Math.max(0, power));
-  let yaw = p.facing;
-  let best = THROW.assist;
+  let yaw = p.aimYaw ?? p.facing;
+  // 직접 조준하면 방향을 그대로 사용한다. 키보드 이동 방향으로만 던질 때는 기존 보정.
+  let best = p.aimYaw === undefined ? THROW.assist : 0;
   for (const tg of TARGETS) {
     const c = W(tg.s, tg.t);
     const toC = Math.atan2(c.x - p.x, c.z - p.z);
@@ -379,7 +381,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
           const k = ids.indexOf(p.id);
           if (k < 0) return p;
           const to = W(OUTSIDE_GATE.s - 0.3 * k, OUTSIDE_GATE.t + (k % 2 ? 1 : -1) * 0.7 * Math.ceil(k / 2));
-          return { ...p, x: to.x, z: to.z, moving: false, mapOpen: false, facing: Math.PI + Math.PI / 4, unpack: undefined, charge: undefined };
+          return { ...p, x: to.x, z: to.z, moving: false, mapOpen: false, facing: Math.PI + Math.PI / 4, unpack: undefined, charge: undefined, aimYaw: undefined };
         }),
       };
       s = { ...s, items: s.items.map((i) => (i.carriedBy ? { ...i, ...pos(s, i.carriedBy) } : i)) };
@@ -390,7 +392,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
   // 1) 행동
   for (const p of s.players) {
     const inp = inputs[p.id];
-    if (!inp?.actionDown) continue;
+    if (!inp?.actionDown || inp.cancelThrow) continue;
     const a = planAction(s, p.id);
     if (a.kind === 'pick') {
       s = { ...s, items: applyAction(p.id, s.items, { kind: 'pick', itemId: a.itemId }) as Item[] };
@@ -478,15 +480,21 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
   for (const p of s.players) {
     if (p.charge === undefined) continue;
     const inp = inputs[p.id];
-    if (inp?.actionHeld && p.connected) {
-      s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, charge: Math.min(THROW.chargeSec, (q.charge ?? 0) + dt) } : q)) };
+    if (!p.connected || inp?.cancelThrow) {
+      s = { ...s, players: s.players.map((q) => q.id === p.id ? { ...q, charge: undefined, aimYaw: undefined } : q) };
+      continue;
+    }
+    const aimYaw = inp?.aimYaw ?? p.aimYaw;
+    if (inp?.actionHeld) {
+      const charge = Math.min(THROW.chargeSec, p.charge + dt);
+      s = { ...s, players: s.players.map((q) => q.id === p.id ? { ...q, charge, aimYaw, facing: aimYaw ?? q.facing } : q) };
       continue;
     }
     const power = Math.min(1, (p.charge ?? 0) / THROW.chargeSec);
-    const tg = throwTarget(p, power);
+    const tg = throwTarget({ ...p, aimYaw }, power);
     s = {
       ...s,
-      players: s.players.map((q) => (q.id === p.id ? { ...q, charge: undefined, snowball: false } : q)),
+      players: s.players.map((q) => (q.id === p.id ? { ...q, charge: undefined, aimYaw: undefined, facing: aimYaw ?? q.facing, snowball: false } : q)),
       balls: [...(s.balls ?? []), { from: p.id, x0: p.x, z0: p.z, x1: tg.x, z1: tg.z, t: 0, dur: 0.45 + tg.dist * 0.045, target: targetAt(tg) }],
     };
     fx.push({ type: 'throw', playerId: p.id, power });

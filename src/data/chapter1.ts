@@ -173,7 +173,7 @@ export function potOf(h: Ch1House): { s: number; t: number } {
 }
 
 /** 유나 창가: 집 오른쪽(대문 쪽)에서 마당을 내려다본다(2026-11-28 사용자: "감시하는 인물이 집 오른편에") */
-export const YUNA_WINDOW = { s: YUNA_S - YUNA_HALF.d, t: 3.65, width: 3.28, sill: 2.75, height: 2.85 };
+export const YUNA_WINDOW = { s: YUNA_S - YUNA_HALF.d, t: 3.86, width: 3.28, sill: 2.75, height: 2.85 };
 
 /** 길잡이: 갈림길의 빨간 우체통(울타리 앞), 윗길 모퉁이의 큰 트리(빈 땅 안) */
 export const LANDMARKS = {
@@ -382,7 +382,7 @@ const HUMAN_M = TOWN.doorOpening / 2;
 /** 현관 계단 윗단 높이(유나네 집 모델에서 잰 값, 문간 바닥) */
 const STOOP_Y = YUNA_HOME.stoop;
 /** 초인종: 현관문 테두리(돌기둥) 오른쪽 벽, 창가와의 사이(문짝이 아니라 벽에 단다). 높이는 사람 기준 문간 바닥에서 1.4 m */
-export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 1.66, y: STOOP_Y + 1.15 * HUMAN_M, r: 1.1 };
+export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 1.68, y: STOOP_Y + 1.15 * HUMAN_M, r: 1.1 };
 /** 현관 센서등(문 왼쪽 위): 요정이 현관 가까이(SENSOR_ZONE) 오면 켜지고 유나가 곧장 창밖을 본다. 눈뭉치로 덮으면 SENSOR_MELT초 꺼진다 */
 export const SENSOR = { s: YARD.back - 0.1, t: PORCH.t - 1.65, y: STOOP_Y + 1.95 * HUMAN_M, r: 0.95 }; // 사람 기준 문간 바닥에서 2.4 m(문 위쪽 옆)
 export const SENSOR_ZONE = 4.0;
