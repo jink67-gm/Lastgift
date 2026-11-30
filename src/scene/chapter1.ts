@@ -16,6 +16,9 @@ import {
   COVERS,
   GARDEN_PATH,
   DOORBELL,
+  DELIVERY_MAT,
+  GIFT_OFFSETS,
+  YUNA_FIXTURE_SCALE,
   PORCH,
   SENSOR,
   BUCKET,
@@ -849,6 +852,7 @@ export interface Ch1Scene {
   windowCenter: THREE.Vector3;
   /** 현관 계단 위 선물 두 자리(월드) */
   doorstep: THREE.Vector3[];
+  markDelivery(active: boolean): void;
   /** 초인종이 눌린 뒤 지난 비율(0~1, 단추가 빛난다) */
   ringBell(k: number): void;
   /** 현관 센서등: on 0~1(켜짐), cover 0~1(눈에 덮인 정도) */
@@ -1006,6 +1010,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   const win = bayWindow();
   win.group.position.copy(at(YUNA_WINDOW.s, YUNA_WINDOW.t));
   win.group.rotation.y = YAW.back;
+  win.group.scale.setScalar(YUNA_FIXTURE_SCALE);
   root.add(win.group);
   win.group.updateMatrixWorld(true);
   const yunaSeat = win.group.localToWorld(win.seat.clone());
@@ -1087,16 +1092,29 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   // 유나네 화분은 큰 현관 계단 위에(계단 속에 묻혀 흙만 보이지 않게)
   if (yunaPot) yunaPot.group.position.y = stepTop(yunaPot.s, yunaPot.t);
   const kk = YUNA_HOUSE_K;
-  const doorstep = [-0.55, 0.55].map((k) => {
-    const s0 = door.s - 0.8 * kk;
-    const t0 = PORCH.t + k; // 뒤집어 세운 집: 계단 윗단은 문 앞(가운데 왼쪽)
-    return at(s0, t0, stepTop(s0, t0) + 0.01);
-  });
-  const mat = new THREE.Mesh(roundedBox(2.65, 0.045, 0.95), std('#94583d'));
-  mat.position.copy(doorstep[0]!).lerp(doorstep[1]!, 0.5);
+  const { s: matS, t: matT, width, depth } = DELIVERY_MAT;
+  const matY = stepTop(matS, matT);
+  const doorstep = GIFT_OFFSETS.map((offset) => at(matS, matT + offset, matY + 0.046));
+  const mat = new THREE.Group();
+  const trim = std('#e4b574', { emissive: '#ec9b3a', emissiveIntensity: 0 });
+  mat.add(new THREE.Mesh(roundedBox(width, 0.04, depth), trim));
+  const field = new THREE.Mesh(roundedBox(width - 0.13, 0.034, depth - 0.13), std('#963d32'));
+  field.position.y = 0.01;
+  mat.add(field);
+  // 리본과 상자 실루엣을 매트에 짜 넣은 듯한 문양.
+  const patch = (x: number, z: number, w: number, d: number, color: THREE.Material) => {
+    const piece = new THREE.Mesh(new THREE.BoxGeometry(w, 0.004, d), color);
+    piece.position.set(x, 0.033, z);
+    mat.add(piece);
+  };
+  patch(0, 0.08, 0.47, 0.3, trim);
+  patch(0, -0.095, 0.52, 0.055, trim);
+  patch(-0.09, -0.17, 0.15, 0.045, trim);
+  patch(0.09, -0.17, 0.15, 0.045, trim);
+  patch(0, 0.08, 0.055, 0.3, field.material);
+  mat.position.copy(at(matS, matT, matY + 0.01));
   mat.rotation.y = YAW.back;
   root.add(mat);
-  for (const point of doorstep) point.y += 0.04;
   // 초인종(문 오른쪽 벽, 창가 쪽)
   const bellPlate = doorbellPlate();
   bellPlate.group.position.copy(at(DOORBELL.s - 0.06, DOORBELL.t, DOORBELL.y));
@@ -1105,10 +1123,10 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   // 현관문이 열리면: 문간에 따뜻한 방 빛 + 문간에 선 유나(두리번)
   const stoopY = stepTop(door.s - 0.6 * kk, PORCH.t);
   const doorway = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.9, 6.0),
+    new THREE.PlaneGeometry(2.9 * YUNA_FIXTURE_SCALE, 6 * YUNA_FIXTURE_SCALE),
     new THREE.MeshBasicMaterial({ color: '#ffd59a', transparent: true, opacity: 0, depthWrite: false }),
   );
-  doorway.position.copy(at(door.s + 0.55, PORCH.t, stoopY + 3.0)); // 문짝 바로 앞(현관 기둥 사이)
+  doorway.position.copy(at(door.s + 0.55 * YUNA_FIXTURE_SCALE, PORCH.t, stoopY + 3 * YUNA_FIXTURE_SCALE)); // 문짝 바로 앞(현관 기둥 사이)
   doorway.rotation.y = YAW.back;
   root.add(doorway);
   const dy = doorYuna();
@@ -1118,7 +1136,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(dy.group);
   // 현관 센서등(문 위)과 감지기(문 왼쪽 위)
   const ps = porchSensor() as ReturnType<typeof porchSensor> & { pool: THREE.Mesh };
-  ps.lamp.position.copy(at(door.s - 0.25, PORCH.t, stoopY + 6.4));
+  ps.lamp.position.copy(at(door.s - 0.25, PORCH.t, stoopY + 6.4 * YUNA_FIXTURE_SCALE));
   ps.lamp.rotation.y = YAW.back;
   root.add(ps.lamp);
   ps.sensor.position.copy(at(SENSOR.s - 0.06, SENSOR.t, SENSOR.y));
@@ -1133,6 +1151,9 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   return {
     root,
     doorstep,
+    markDelivery(active) {
+      trim.emissiveIntensity = active ? 0.9 : 0;
+    },
     doorCenter: at(door.s, PORCH.t, stoopY + 2.0),
     ringBell(k) {
       bellPlate.press(k);

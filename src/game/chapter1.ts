@@ -525,7 +525,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       } else placeOnGround(g.v, it.x, it.z);
       holdTween.apply(it.id, g.v, idx >= 0, elapsed);
     }
-    controls.update(iconOf(mine));
+    const actionIcon = iconOf(mine);
+    space.markDelivery(state.packed && (actionIcon === 'bag' || state.players.some((p) => p.id === ME && p.unpack !== undefined)));
+    controls.update(actionIcon);
     // 앉기 안내: 유나네를 찾은 뒤(앞마당에서 숨을 때) 키보드 화면에 [C] + 앉기 그림
     const meP = state.players.find((p) => p.id === ME);
     controls.crouchHint(state.found && ending < 0, !!meP?.crouching);

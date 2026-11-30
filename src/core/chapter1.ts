@@ -26,6 +26,8 @@ import {
   COVERS,
   gateNear,
   DOORBELL,
+  DELIVERY_MAT,
+  GIFT_OFFSETS,
   BUCKET,
   DOOR_EYE,
   DOOR_TRIP,
@@ -50,7 +52,6 @@ export const CAMERA_YAW = Math.PI / 4;
 /** 물고기 자루(아이템 id) */
 export const SACK = 'sack';
 /** 자루에서 꺼낸 선물이 놓이는 자리(현관 발판 위, 왼쪽·오른쪽) */
-const UNPACK_OFF = [-0.55, 0.55];
 
 export interface Ch1Player extends PlayerState {
   id: string;
@@ -445,7 +446,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       continue;
     }
     const gifts = CH1_START.items.map((it) => it.id);
-    const at = (k: number) => W(PORCH.s, PORCH.t + UNPACK_OFF[k]!);
+    const at = (k: number) => W(DELIVERY_MAT.s, DELIVERY_MAT.t + GIFT_OFFSETS[k]!);
     s = {
       ...s,
       packed: false,

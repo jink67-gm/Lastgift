@@ -42,7 +42,8 @@ export const HOUSE_HALF = { w: (5.9 * HOUSE_SCALE) / 2, d: (6.0 * HOUSE_SCALE) /
 /** 문: 집 모델 기준 +x(집을 마주 본 사람의 오른쪽)로 0.8 */
 const DOOR_OFF = 0.8 * HOUSE_SCALE;
 /** 유나네 집은 이웃보다 크다(2026-11-28 사용자: "집과 앞마당 크기를 키워서 더 스릴 있고 긴 콘텐츠로") */
-export const YUNA_HOUSE_K = 1.35;
+export const YUNA_HOUSE_K = 1.1;
+export const YUNA_FIXTURE_SCALE = YUNA_HOUSE_K / 1.35;
 const YUNA_HALF = { w: HOUSE_HALF.w * YUNA_HOUSE_K, d: HOUSE_HALF.d * YUNA_HOUSE_K };
 /** 유나네 앞마당 깊이(담 ~ 집 앞면) */
 const YUNA_YARD_DEPTH = 17;
@@ -375,19 +376,23 @@ export const BLIND = { s0: YARD.back - 1.5, t0: YUNA_WINDOW.t - 2.0, t1: YUNA_WI
 /** 현관 발판(선물을 놓는 곳): 문 앞 */
 export const PORCH = { s: YARD.back - 1.9, t: -DOOR_MID * YUNA_HOUSE_K, hs: 1.2, ht: 1.8 };
 
+/** 매트 중앙과 두 선물 자리. 현관 계단의 가장 높은 단에 놓는다. */
+export const DELIVERY_MAT = { s: YARD.back - 0.8 * YUNA_HOUSE_K, t: PORCH.t, width: 2.3, depth: 0.92 };
+export const GIFT_OFFSETS = [-0.55, 0.55] as const;
+
 /** 초인종: 현관문 오른쪽 벽(창가 쪽), 버튼 높이 y. 눈뭉치가 떨어질 곳이 반지름 r 안이면 맞힌다 */
 /** 사람 1 m = 게임 단위(문 열린 높이 2 m = TOWN.doorOpening) */
 const HUMAN_M = TOWN.doorOpening / 2;
 /** 현관 계단 윗단 높이(유나네 집 모델에서 잰 값, 문간 바닥) */
 const STOOP_Y = 1.07;
 /** 초인종: 현관문 테두리(돌기둥) 오른쪽 벽, 창가와의 사이(문짝이 아니라 벽에 단다). 높이는 사람 기준 문간 바닥에서 1.4 m */
-export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 3.2, y: STOOP_Y + 1.4 * HUMAN_M, r: 1.1 };
+export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 3.2 * YUNA_FIXTURE_SCALE, y: (STOOP_Y + 1.4 * HUMAN_M) * YUNA_FIXTURE_SCALE, r: 1.1 };
 /** 현관 센서등(문 왼쪽 위): 요정이 현관 가까이(SENSOR_ZONE) 오면 켜지고 유나가 곧장 창밖을 본다. 눈뭉치로 덮으면 SENSOR_MELT초 꺼진다 */
-export const SENSOR = { s: YARD.back - 0.1, t: PORCH.t - 2.2, y: STOOP_Y + 2.4 * HUMAN_M, r: 0.95 }; // 사람 기준 문간 바닥에서 2.4 m(문 위쪽 옆)
+export const SENSOR = { s: YARD.back - 0.1, t: PORCH.t - 2.2 * YUNA_FIXTURE_SCALE, y: (STOOP_Y + 2.4 * HUMAN_M) * YUNA_FIXTURE_SCALE, r: 0.95 }; // 사람 기준 문간 바닥에서 2.4 m(문 위쪽 옆)
 export const SENSOR_ZONE = 4.0;
 export const SENSOR_MELT = 30;
 /** 유나 방 창문(눈뭉치로 톡): 유나가 PEER.sec초 동안 창 쪽(골목 좌표 t > PEER.sideT)만 본다 */
-export const WINDOW_TARGET = { s: YARD.back - 1.6, t: YUNA_WINDOW.t, y: YUNA_WINDOW.sill + YUNA_WINDOW.height / 2, r: 1.5 };
+export const WINDOW_TARGET = { s: YARD.back - 1.6 * YUNA_FIXTURE_SCALE, t: YUNA_WINDOW.t, y: (YUNA_WINDOW.sill + YUNA_WINDOW.height / 2) * YUNA_FIXTURE_SCALE, r: 1.5 };
 export const PEER = { sec: 4.4, sideT: 2.0 };
 /** 현관에서 자루를 열어 두 선물을 꺼내는 데 행동 버튼을 누르고 있어야 하는 초 */
 export const UNPACK_SEC = 2.0;
