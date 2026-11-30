@@ -374,31 +374,38 @@ function bayWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette: THR
   const sill = YUNA_WINDOW.sill;
   const h = YUNA_WINDOW.height;
   const depth = 1.5;
-  const frame = std('#f4efe6', { roughness: 0.7 });
-  // 바닥 받침(창 아래 벽)
-  const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, sill, depth), std('#c9a27a'));
-  base.position.set(0, sill / 2, depth / 2);
-  g.add(base);
-  // 방 안: 뒷벽(따뜻한 빛) · 옆벽 · 천장
+  const frame = std('#dbe5ed', { roughness: 0.76 });
+  const wall = std('#8998b6');
+  const plinth = std('#a9b6ce');
+  // 본체와 같은 청회색 벽, 모서리 석재, 창턱으로 이어지는 돌림띠.
+  const base = new THREE.Mesh(roundedBox(w + 0.62, sill, depth), wall);
+  base.position.set(0, sill / 2, depth / 2 - 0.06);
+  const footing = new THREE.Mesh(roundedBox(w + 0.68, 0.32, depth + 0.04), plinth);
+  footing.position.set(0, 0.16, depth / 2 - 0.04);
+  g.add(base, footing);
   const room = std('#ffd7a0', { emissive: '#ffb860', emissiveIntensity: 0.55, roughness: 1 });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), room);
   back.position.set(0, sill + h / 2, 0.02);
   g.add(back);
+  const curtain = std('#bd6c63');
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, depth), frame);
-    side.position.set(sx * (w / 2 + 0.08), sill + h / 2, depth / 2);
-    g.add(side);
-    // 커튼
-    const cur = new THREE.Mesh(new THREE.BoxGeometry(0.4, h * 0.9, 0.08), std('#d65a5a', { roughness: 1 }));
-    cur.position.set(sx * (w / 2 - 0.25), sill + h * 0.5, depth - 0.25);
-    g.add(cur);
+    const pier = new THREE.Mesh(roundedBox(0.42, h + 0.36, depth + 0.04), wall);
+    pier.position.set(sx * (w / 2 + 0.19), sill + h / 2, depth / 2 - 0.04);
+    g.add(pier);
+    for (const y of [sill + 0.27, sill + h - 0.22]) {
+      const stone = new THREE.Mesh(roundedBox(0.58, 0.26, 0.27), plinth);
+      stone.position.set(sx * (w / 2 + 0.14), y, depth - 0.02);
+      g.add(stone);
+    }
+    for (let fold = 0; fold < 3; fold++) {
+      const cur = new THREE.Mesh(roundedBox(0.13, h * (0.87 - fold * 0.055), 0.12), curtain);
+      cur.position.set(sx * (w / 2 - 0.10 - fold * 0.10), sill + h * (0.52 + fold * 0.0275), depth - 0.27 - fold * 0.033);
+      g.add(cur);
+    }
   }
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.25, depth + 0.2), frame);
-  top.position.set(0, sill + h + 0.12, depth / 2);
-  g.add(top);
-  const roofSnow = new THREE.Mesh(roundedBox(w + 0.6, 0.25, depth + 0.3), snowMat);
-  roofSnow.position.set(0, sill + h + 0.35, depth / 2);
-  g.add(roofSnow);
+  const lintel = new THREE.Mesh(roundedBox(w + 0.9, 0.39, depth + 0.08), plinth);
+  lintel.position.set(0, sill + h + 0.13, depth / 2 - 0.03);
+  g.add(lintel);
   // 책상(창턱 높이)
   const desk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.12, 0.7), std('#8a5a3a'));
   desk.position.set(0, sill + 0.05, depth - 0.55);
@@ -488,9 +495,13 @@ function bayWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette: THR
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, h, 0.1), frame);
   bar.position.set(0, sill + h / 2, depth);
   g.add(bar);
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.12, 0.2), frame);
+  const rail = new THREE.Mesh(roundedBox(w + 0.58, 0.19, 0.33), frame);
   rail.position.set(0, sill + 0.02, depth + 0.02);
   g.add(rail);
+  const upperRail = rail.clone();
+  upperRail.scale.set(0.89, 0.65, 0.65);
+  upperRail.position.y = sill + h - 0.04;
+  g.add(upperRail);
   // 성에: 멀리(큰 화면)서는 유리가 뿌옇게 보여 유나가 어디를 보는지 모른다. 망보는 자리의 작은 화면(층 0만)에서는 보이지 않는다
   const frost = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.05, h - 0.05), new THREE.MeshBasicMaterial({ map: frostTexture(), transparent: true, opacity: FROST_OPACITY, depthWrite: false }));
   frost.position.set(0, sill + h / 2, depth + 0.03);

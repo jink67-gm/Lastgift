@@ -122,10 +122,8 @@ export const CH1_HOUSES: readonly Ch1House[] = [
 /** 집 배율·반 크기·문 위치(유나네만 크다) */
 export const houseScaleOf = (h: Ch1House): number => HOUSE_SCALE * (h.yuna ? YUNA_HOUSE_K : 1);
 export const halfOf = (h: Ch1House): { w: number; d: number } => (h.yuna ? YUNA_HALF : HOUSE_HALF);
-/** 문 가운데(모델 단위): 집 모델의 문 마디 x 0.81은 경첩 쪽이라 문 가운데는 약 0.28(계단 가운데와 같다) */
-const DOOR_MID = 0.28 * HOUSE_SCALE;
-/** 유나네는 좌우를 뒤집어 세운다(문이 가운데 왼쪽, 창가가 오른쪽) */
-const doorOff = (h: Ch1House): number => (h.yuna ? -DOOR_MID * YUNA_HOUSE_K : DOOR_OFF);
+// house_door spans -1.62 to 0 around its +0.81 pivot. The door itself is centered.
+const doorOff = (h: Ch1House): number => h.yuna ? 0 : DOOR_OFF;
 
 export function houseById(id: string): Ch1House {
   return CH1_HOUSES.find((h) => h.id === id)!;
@@ -374,7 +372,7 @@ export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: numbe
 export const BLIND = { s0: YARD.back - 1.5, t0: YUNA_WINDOW.t - 2.0, t1: YUNA_WINDOW.t + 2.0 };
 
 /** 현관 발판(선물을 놓는 곳): 문 앞 */
-export const PORCH = { s: YARD.back - 1.9, t: -DOOR_MID * YUNA_HOUSE_K, hs: 1.2, ht: 1.8 };
+export const PORCH = { s: YARD.back - 1.9, t: doorOff(houseById('yuna')), hs: 1.2, ht: 1.8 };
 
 /** 매트 중앙과 두 선물 자리. 현관 계단의 가장 높은 단에 놓는다. */
 export const DELIVERY_MAT = { s: YARD.back - 0.8 * YUNA_HOUSE_K, t: PORCH.t, width: 2.3, depth: 0.92 };
@@ -386,7 +384,7 @@ const HUMAN_M = TOWN.doorOpening / 2;
 /** 현관 계단 윗단 높이(유나네 집 모델에서 잰 값, 문간 바닥) */
 const STOOP_Y = 1.07;
 /** 초인종: 현관문 테두리(돌기둥) 오른쪽 벽, 창가와의 사이(문짝이 아니라 벽에 단다). 높이는 사람 기준 문간 바닥에서 1.4 m */
-export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 3.2 * YUNA_FIXTURE_SCALE, y: (STOOP_Y + 1.4 * HUMAN_M) * YUNA_FIXTURE_SCALE, r: 1.1 };
+export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 2.65 * YUNA_FIXTURE_SCALE, y: (STOOP_Y + 1.4 * HUMAN_M) * YUNA_FIXTURE_SCALE, r: 1.1 };
 /** 현관 센서등(문 왼쪽 위): 요정이 현관 가까이(SENSOR_ZONE) 오면 켜지고 유나가 곧장 창밖을 본다. 눈뭉치로 덮으면 SENSOR_MELT초 꺼진다 */
 export const SENSOR = { s: YARD.back - 0.1, t: PORCH.t - 2.2 * YUNA_FIXTURE_SCALE, y: (STOOP_Y + 2.4 * HUMAN_M) * YUNA_FIXTURE_SCALE, r: 0.95 }; // 사람 기준 문간 바닥에서 2.4 m(문 위쪽 옆)
 export const SENSOR_ZONE = 4.0;
