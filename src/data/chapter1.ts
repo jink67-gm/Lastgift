@@ -257,12 +257,8 @@ export const STREET_FENCES: readonly [LP, LP][] = [
   // (유나네 담이 윗길 오른쪽 끝보다 넓어 담 오른쪽 ~ 윗길 끝 사이 울타리는 없다)
 ];
 
-// 집 뒤를 감싸는 나무 울타리. 옆마당의 짧은 날개는 기존 돌담 끝에서 집까지 이어진다.
-const rear = YUNA_S + YUNA_HALF.d + 2;
+// 앞마당과 집 양옆 사이의 짧은 나무 울타리.
 export const YUNA_FENCES: readonly [LP, LP][] = [
-  [P(YARD.back, YARD.left), P(rear, YARD.left)],
-  [P(rear, YARD.left), P(rear, YARD.right)],
-  [P(rear, YARD.right), P(YARD.back, YARD.right)],
   [P(YARD.back, YARD.left), P(YARD.back, -YUNA_HALF.w)],
   [P(YARD.back, YUNA_HALF.w), P(YARD.back, YARD.right)],
 ];
@@ -271,11 +267,13 @@ export const YUNA_FENCES: readonly [LP, LP][] = [
 export const LOW_WALLS: readonly [LP, LP][] = (() => {
   const g = (id: string) => gateById(id);
   const w: [LP, LP][] = [];
-  // 유나네: 앞(대문 양옆), 왼쪽·오른쪽 옆(집까지)
+  // 유나네: 대문 양옆에서 집 뒤 모서리까지 이어지는 돌담.
+  const rear = YUNA_S + YUNA_HALF.d + 2;
   w.push([P(YARD.front, YARD.left), P(YARD.front, g('yuna').t - GATE_HALF)]);
   w.push([P(YARD.front, g('yuna').t + GATE_HALF), P(YARD.front, YARD.right)]);
-  w.push([P(YARD.front, YARD.left), P(YARD.back, YARD.left)]);
-  w.push([P(YARD.front, YARD.right), P(YARD.back, YARD.right)]);
+  w.push([P(YARD.front, YARD.left), P(rear, YARD.left)]);
+  w.push([P(YARD.front, YARD.right), P(rear, YARD.right)]);
+  w.push([P(rear, YARD.left), P(rear, YARD.right)]);
   // 가짜 집 A: 막다른 갈래 끝을 가로지르는 세로 담
   w.push([P(D.s0, D.t0), P(g('A').s - GATE_HALF, D.t0)]);
   w.push([P(g('A').s + GATE_HALF, D.t0), P(D.s1, D.t0)]);
