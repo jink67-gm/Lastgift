@@ -722,38 +722,68 @@ function steppingStones(points: readonly { s: number; t: number }[]): THREE.Grou
 
 function snowbank(): THREE.Group {
   const g = new THREE.Group();
-  // 눈을 밀어 모은 둔덕. 한쪽 어깨는 높고 길가 쪽 끝은 낮게 퍼진다.
-  const geo = new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2);
+  // Overlapping shovel loads share one surface. The shallow apron sinks into the yard.
+  const geo = new THREE.PlaneGeometry(3.9, 2.95, 32, 24);
+  geo.rotateX(-Math.PI / 2);
   const pos = geo.getAttribute('position');
+  const colors: number[] = [];
+  const packed = new THREE.Color('#ccd8e3'), fresh = new THREE.Color('#fffdf8');
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    pos.setXYZ(i, 1.52 * x - 0.24 * y, y * (0.97 - 0.35 * x + 0.1 * z), z * (1.04 - 0.22 * x));
+    const x = pos.getX(i), z = pos.getZ(i);
+    const ridge = z - 0.16 * Math.sin(2.6 * x);
+    const load = (dx: number, dz: number, width: number, depth: number) =>
+      Math.exp(-((dx / width) ** 2 + (dz / depth) ** 2));
+    const h = 0.97 * load(x + 0.47, ridge + 0.08, 0.84, 0.62)
+      + 0.74 * load(x - 0.62, ridge - 0.1, 0.65, 0.55)
+      + 0.33 * load(x + 0.1, z - 0.57, 0.86, 0.42);
+    const grain = Math.sin(8 * x + 3 * z) * Math.cos(6 * z - x);
+    pos.setY(i, h * (1 + 0.055 * grain) - 0.065);
+    const color = packed.clone().lerp(fresh, THREE.MathUtils.clamp(0.32 + h * 0.7 + grain * 0.04, 0, 1));
+    colors.push(color.r, color.g, color.b);
   }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  g.add(new THREE.Mesh(geo, snowMat), contactShadow(3.2, 2.3, 0.22));
+  const mound = new THREE.Mesh(geo, std('#ffffff', { vertexColors: true, roughness: 1 }));
+  mound.receiveShadow = true;
+  g.add(mound, contactShadow(3.2, 2.1, 0.15));
   return g;
 }
 
 function logs(): THREE.Group {
   const g = new THREE.Group();
-  const bark = std('#7a4a2a', { roughness: 0.95 });
-  const cut = std('#d9b07a', { roughness: 0.9 });
-  const rows = [[-0.42, 0, 0.3], [0.42, 0, 0.3], [0, 0.55, 0.3], [-0.84, 0, 0.3], [0.84, 0, 0.3], [-0.42, 0.55, 0.3], [0.42, 0.55, 0.3], [0, 1.08, 0.3]] as const;
-  for (const [x, y] of rows) {
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.5, 10), bark);
-    log.rotation.x = Math.PI / 2;
-    log.position.set(x, y + 0.28, 0);
-    g.add(log);
-    for (const z of [-0.751, 0.751]) {
-      const end = new THREE.Mesh(new THREE.CircleGeometry(0.27, 10), cut);
-      end.position.set(x, y + 0.28, z);
-      end.rotation.y = z > 0 ? 0 : Math.PI;
-      g.add(end);
+  const bark = std('#70492f'), cut = std('#c69566');
+  // Staggered ends and nested rows leave the wood visible below the snow line.
+  const radius = 0.27;
+  for (let row = 0; row < 4; row++) {
+    const count = 4 - row;
+    for (let col = 0; col < count; col++) {
+      const x = (col - (count - 1) / 2) * 0.53;
+      const y = radius + row * 0.455;
+      const seed = row * 7 + col;
+      const length = 1.48 + 0.14 * Math.cos(seed * 2);
+      const z = 0.095 * Math.sin(seed * 4);
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), [bark, cut, cut]);
+      log.rotation.x = Math.PI / 2;
+      log.position.set(x, y, z);
+      g.add(log);
+      if (col > 0 && col < count - 1) continue;
+      // Snow settles on the crown and outward-facing shoulders, thinning into the bark at the edges.
+      const cap = new THREE.PlaneGeometry(2, 2, 12, 18);
+      const pos = cap.getAttribute('position');
+      const tilt = count === 1 ? 0.04 : Math.sign(x) * 0.72;
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i), v = pos.getY(i);
+        const angle = tilt + u * (1.06 + 0.13 * Math.sin(4 * v + seed));
+        const taper = Math.max(0, 1 - u * u) * Math.max(0, 1 - v ** 6);
+        const thickness = (count === 1 ? 0.17 : 0.105) * taper * (1 + 0.17 * Math.sin(5 * v + seed));
+        const r = radius - 0.013 + thickness;
+        pos.setXYZ(i, x + r * Math.sin(angle), y + r * Math.cos(angle),
+          z - v * (length * 0.48 - 0.025 * Math.cos(u * 3 + seed)));
+      }
+      cap.computeVertexNormals();
+      g.add(new THREE.Mesh(cap, snowMat));
     }
   }
-  const snow = new THREE.Mesh(roundedBox(1.9, 0.2, 1.4), std('#f8fbff', { roughness: 1 }));
-  snow.position.y = 1.62;
-  g.add(snow);
   g.add(contactShadow(2.4, 1.8, 0.3));
   return g;
 }
