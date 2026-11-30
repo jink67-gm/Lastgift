@@ -25,6 +25,7 @@ import {
   LOW_WALLS,
   STREETS,
   STREET_FENCES,
+  YUNA_FENCES,
   type YardGate,
   doorOf,
   gateOf,
@@ -577,73 +578,6 @@ function gardenSnowman(models: Models): THREE.Group {
   return g;
 }
 
-/** 마당 개집: 판자 벽(두 가지 나무색 줄무늬) + 빨간 박공지붕 + 둥근 문 + 문패(뼈다귀) + 밥그릇. 요정보다 높다 */
-function doghouse(): THREE.Group {
-  const g = new THREE.Group();
-  const woodA = std('#b07a4a', { roughness: 0.85 });
-  const woodB = std('#9c6a3f', { roughness: 0.85 });
-  const roofM = std('#b8322e', { roughness: 0.7 });
-  const W0 = 1.7, D0 = 1.5, H0 = 1.15;
-  // 판자 벽: 가로 판자 줄을 번갈아
-  const rows = 6;
-  for (let i = 0; i < rows; i++) {
-    const p = new THREE.Mesh(roundedBox(W0, H0 / rows - 0.015, D0), i % 2 ? woodA : woodB);
-    p.position.y = 0.06 + (i + 0.5) * (H0 / rows);
-    g.add(p);
-  }
-  // 박공(앞뒤 삼각 벽)
-  const tri = new THREE.Shape();
-  tri.moveTo(-W0 / 2, 0);
-  tri.lineTo(W0 / 2, 0);
-  tri.lineTo(0, 0.62);
-  tri.closePath();
-  for (const z of [D0 / 2 - 0.04, -D0 / 2 - 0.04]) {
-    const gab = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: 0.08, bevelEnabled: false }), woodA);
-    gab.position.set(0, 0.06 + H0, z);
-    g.add(gab);
-  }
-  // 지붕 두 판(처마가 살짝 나온다) + 그 위 얇게 앉은 눈
-  const slope = Math.atan2(0.62, W0 / 2);
-  const len = Math.hypot(W0 / 2, 0.62) + 0.22;
-  for (const sx of [-1, 1]) {
-    const r = new THREE.Mesh(roundedBox(len, 0.1, D0 + 0.35), roofM);
-    r.position.set(sx * (W0 / 4 + 0.04), 0.06 + H0 + 0.33, 0);
-    r.rotation.z = -sx * slope;
-    g.add(r);
-    const sn = new THREE.Mesh(roundedBox(len - 0.12, 0.05, D0 + 0.2), snowMat);
-    sn.position.set(sx * (W0 / 4 + 0.02), 0.06 + H0 + 0.4, 0);
-    sn.rotation.z = -sx * slope;
-    g.add(sn);
-  }
-  // 둥근 문(어두운 안쪽)
-  const door = new THREE.Mesh(new THREE.CircleGeometry(0.34, 20, 0, Math.PI), std('#2a1c14', { roughness: 1 }));
-  door.position.set(0, 0.5, D0 / 2 + 0.005);
-  g.add(door);
-  const doorLow = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.44), std('#2a1c14', { roughness: 1 }));
-  doorLow.position.set(0, 0.28, D0 / 2 + 0.005);
-  g.add(doorLow);
-  // 문패: 하얀 뼈다귀
-  const bone = new THREE.Group();
-  const boneM = std('#f4efe2', { roughness: 0.6 });
-  const shaft = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.22, 4, 8), boneM);
-  shaft.rotation.z = Math.PI / 2;
-  bone.add(shaft);
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), boneM);
-    knob.position.set(sx * 0.15, sy * 0.035, 0);
-    bone.add(knob);
-  }
-  bone.position.set(0, 1.0, D0 / 2 + 0.05);
-  g.add(bone);
-  // 밥그릇
-  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.12, 16), std('#3f6fd1', { roughness: 0.5 }));
-  bowl.position.set(0.55, 0.06, D0 / 2 + 0.35);
-  g.add(bowl);
-  g.add(contactShadow(2.4, 2.2, 0.32));
-  return g;
-}
-
-/** 정원의 작은 장식 나무(Kenney CC0) */
 function gardenTree(models: Models): THREE.Group {
   const m = models.clone('treeDecorated');
   const g = new THREE.Group();
@@ -970,6 +904,13 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     const o = W(ns * sign, nt * sign);
     root.add(edgeFence(models, W(a.s, a.t), W(b.s, b.t), undefined, o));
   }
+  for (const [a, b] of YUNA_FENCES) {
+    const start = at(a.s, a.t), end = at(b.s, b.t);
+    const length = start.distanceTo(end);
+    // Fit whole fence panels between the stone wall and house corners.
+    const panels = Math.max(1, Math.round(length / 2.7));
+    root.add(edgeFence(models, start, end, length / (2.5 * panels) - 0.000001));
+  }
   // 아치 아래쪽 눈둑(시작 자리 뒤)
   root.add(berm([W(-15, -4.5), W(-15.5, 0), W(-15, 4.5)], 3, 0.7, 3));
 
@@ -1106,11 +1047,15 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   bucket.rotation.y = YAW.back;
   root.add(bucket);
   root.add(steppingStones(GARDEN_PATH));
-  const makers = { snowbank, snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs, doghouse } as const;
+  const makers = { snowbank, snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs } as const;
   for (const c of COVERS) {
     const o = makers[c.kind]();
     o.position.copy(at(c.s, c.t));
-    o.rotation.y = YAW.back + (c.kind === 'snowman' ? -0.5 : c.kind === 'doghouse' ? -0.35 : 0);
+    o.rotation.y = YAW.back + (c.kind === 'snowman' ? -0.5 : 0);
+    if (c.kind === 'snowbank') {
+      o.scale.setScalar(c.r / 1.2);
+      o.rotation.y += (c.t - 6.5) * 0.21;
+    }
     o.userData.fadeable = true;
     root.add(o);
   }

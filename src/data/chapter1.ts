@@ -257,6 +257,16 @@ export const STREET_FENCES: readonly [LP, LP][] = [
   // (유나네 담이 윗길 오른쪽 끝보다 넓어 담 오른쪽 ~ 윗길 끝 사이 울타리는 없다)
 ];
 
+// 집 뒤를 감싸는 나무 울타리. 옆마당의 짧은 날개는 기존 돌담 끝에서 집까지 이어진다.
+const rear = YUNA_S + YUNA_HALF.d + 2;
+export const YUNA_FENCES: readonly [LP, LP][] = [
+  [P(YARD.back, YARD.left), P(rear, YARD.left)],
+  [P(rear, YARD.left), P(rear, YARD.right)],
+  [P(rear, YARD.right), P(YARD.back, YARD.right)],
+  [P(YARD.back, YARD.left), P(YARD.back, -YUNA_HALF.w)],
+  [P(YARD.back, YUNA_HALF.w), P(YARD.back, YARD.right)],
+];
+
 /** 낮은 돌담 조각(대문 자리는 비운다): [시작, 끝] */
 export const LOW_WALLS: readonly [LP, LP][] = (() => {
   const g = (id: string) => gateById(id);
@@ -281,7 +291,7 @@ export const LOW_WALLS: readonly [LP, LP][] = (() => {
 /** 울타리·담·집·우편함·길잡이 + 가짜 집 대문(늘 닫힘). 유나네 대문은 따로(열리면 빠진다) */
 function buildWalls(): Collider[] {
   const c: Collider[] = [];
-  for (const [a, b] of STREET_FENCES) c.push(wall(a, b, 0.3));
+  for (const [a, b] of [...STREET_FENCES, ...YUNA_FENCES]) c.push(wall(a, b, 0.3));
   for (const [a, b] of LOW_WALLS) c.push(wall(a, b, 0.5));
   for (const g of GATES) if (g.id !== 'yuna') c.push(gateCollider(g));
   // 대문 기둥
@@ -347,16 +357,16 @@ export const GARDEN_PATH = [
 ];
 
 /** 엄폐물 생김새 */
-export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'doghouse' | 'snowbank';
+export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'snowbank';
 /**
  * 앞마당 엄폐물(골목 좌표, 반지름): 길 모퉁이·갈래 끝·담 밑에(길 위는 비운다). 그 뒤에서 **앉아야** 숨는다.
  */
 export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: number; r: number }[] = [
   { id: 'entrySnow', kind: 'snowbank', s: 45.95, t: 6.5, r: 1.2 },
-  { id: 'snowman', kind: 'snowman', s: 44.3, t: 12.8, r: 0.85 }, // 대문 안 오른쪽 끝
+  { id: 'snowman', kind: 'snowman', s: 54.9, t: -7.3, r: 0.85 },
   { id: 'treeA', kind: 'tree', s: 50.6, t: 13.7, r: 0.95 }, // 창가 앞 틈 옆
-  { id: 'doghouse', kind: 'doghouse', s: 55.2, t: -9.2, r: 1.05 }, // 집 앞 길 왼쪽 끝
-  { id: 'treeB', kind: 'tree', s: 57.9, t: -8.0, r: 0.95 },
+  { id: 'westDrift', kind: 'snowbank', s: 57.7, t: -9.3, r: 0.98 },
+  { id: 'eastDrift', kind: 'snowbank', s: 57.6, t: 12.4, r: 1.45 },
   { id: 'bushB', kind: 'bush', s: 57.6, t: 4.2, r: 0.9 }, // 현관과 창가 사이
   { id: 'logs', kind: 'logs', s: 52.4, t: 5.6, r: 1.1 }, // 열린 마당의 두 번째 엄폐물
 ];
