@@ -18,7 +18,6 @@ import {
   DOORBELL,
   PORCH,
   SENSOR,
-  ENTRY_WALL,
   BUCKET,
   GATES,
   GATE_HALF,
@@ -721,6 +720,20 @@ function steppingStones(points: readonly { s: number; t: number }[]): THREE.Grou
   return g;
 }
 
+function snowbank(): THREE.Group {
+  const g = new THREE.Group();
+  // 눈을 밀어 모은 둔덕. 한쪽 어깨는 높고 길가 쪽 끝은 낮게 퍼진다.
+  const geo = new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2);
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    pos.setXYZ(i, 1.52 * x - 0.24 * y, y * (0.97 - 0.35 * x + 0.1 * z), z * (1.04 - 0.22 * x));
+  }
+  geo.computeVertexNormals();
+  g.add(new THREE.Mesh(geo, snowMat), contactShadow(3.2, 2.3, 0.22));
+  return g;
+}
+
 function logs(): THREE.Group {
   const g = new THREE.Group();
   const bark = std('#7a4a2a', { roughness: 0.95 });
@@ -1050,7 +1063,6 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     root.add(tr);
   }
 
-  root.add(lowWall(ENTRY_WALL.a, ENTRY_WALL.b));
   const bucket = new THREE.Group();
   const metal = std('#7299a2', { metalness: 0.35, roughness: 0.48, side: THREE.DoubleSide });
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.46, 0.95, 16, 1, true), metal);
@@ -1064,7 +1076,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   bucket.rotation.y = YAW.back;
   root.add(bucket);
   root.add(steppingStones(GARDEN_PATH));
-  const makers = { snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs, doghouse } as const;
+  const makers = { snowbank, snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs, doghouse } as const;
   for (const c of COVERS) {
     const o = makers[c.kind]();
     o.position.copy(at(c.s, c.t));

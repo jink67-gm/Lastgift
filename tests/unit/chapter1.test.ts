@@ -213,7 +213,7 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(hiddenFromWindow(W(YUNA_EYE.s - 0.9, YUNA_EYE.t + 0.5))).toBe(true);
     expect(hiddenFromWindow(W(40, 0))).toBe(true);
     expect(hiddenFromWindow(W(41, -8))).toBe(true); // 담 밖
-    // 돌담 바로 뒤(창 반대쪽)에 앉으면 창·문간에서 안 보인다, 서 있으면 보인다
+    // 눈더미 바로 뒤(창 반대쪽)에 앉으면 창·문간에서 안 보인다, 서 있으면 보인다
     expect(hiddenFromWindow({ ...W(44.6, 6.8), crouching: true })).toBe(true);
     expect(hiddenFromWindow({ ...W(44.6, 6.8), crouching: false })).toBe(false);
     expect(hiddenFromDoor({ ...W(44.6, 6.8), crouching: true })).toBe(true);
@@ -269,7 +269,7 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(gazeOf(s).phase).toBe('away');
     expect(s.caughtIds).toEqual([]);
   });
-  it('돌담에서 초인종을 맞히고 장작까지 이동한 뒤 양동이로 시선을 돌려 두 선물을 배달한다', () => {
+  it('눈더미에서 초인종을 맞히고 장작까지 이동한 뒤 양동이로 시선을 돌려 두 선물을 배달한다', () => {
     const thrower = W(44.6, 7.1);
     const bell = W(DOORBELL.s, DOORBELL.t);
     let s = at(looking(), 'p1', 44.6, 7.1, Math.atan2(bell.x - thrower.x, bell.z - thrower.z));

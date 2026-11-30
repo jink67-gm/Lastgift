@@ -184,7 +184,7 @@ export const LANDMARKS = {
   cornerTree: { s: 30.5, t: -18.5 },
 };
 
-/** 돌담 뒤에서 현관 초인종까지 닿는 눈뭉치 사거리. */
+/** 눈더미 뒤에서 현관 초인종까지 닿는 눈뭉치 사거리. */
 export const THROW = { min: 2.5, max: 18, chargeSec: 1.1, assist: 0.6 };
 
 /** 시작: 아치 아래쪽 눈길(광장에서 걸어 들어온 자리). 두 선물은 요정 발치에 */
@@ -316,7 +316,7 @@ export const CH1_WALLS: readonly Collider[] = buildWalls();
 const YUNA_GATE_COLLIDER = gateCollider(gateById('yuna'));
 /** 충돌: 울타리·담·집 + 앞마당 엄폐물 (+ 유나네 대문이 닫혀 있으면 문짝) */
 export function ch1Colliders(gateOpen = false): readonly Collider[] {
-  return gateOpen ? [...CH1_WALLS, ...COVER_COLLIDERS, ENTRY_COLLIDER, BUCKET_COLLIDER] : [...CH1_WALLS, ...COVER_COLLIDERS, ENTRY_COLLIDER, BUCKET_COLLIDER, YUNA_GATE_COLLIDER];
+  return gateOpen ? [...CH1_WALLS, ...COVER_COLLIDERS, BUCKET_COLLIDER] : [...CH1_WALLS, ...COVER_COLLIDERS, BUCKET_COLLIDER, YUNA_GATE_COLLIDER];
 }
 
 /** 월드 경계(넉넉하게): 실제 움직임은 울타리·담이 막는다 */
@@ -341,19 +341,18 @@ export const CH1_SIZES = { mailbox: TOWN.mailbox, lowWall: LOW_WALL_H, fence: TO
 /** 유나 눈 자리(창 앞면 가운데, 골목 좌표) */
 export const YUNA_EYE = { s: YARD.back + 0.2, t: YUNA_WINDOW.t };
 
-/** 우편함 안쪽 짧은 돌담. 그 뒤에서 첫 투척을 준비한다. */
-export const ENTRY_WALL = { a: P(45.6, 4.8), b: P(45.6, 8.1), thickness: 0.5 };
 export const BUCKET = { s: 52, t: 12, y: 0.65, r: 1.25, snowRadius: 3 };
 export const GARDEN_PATH = [
   P(YARD.front - 0.4, 8.6), P(45.8, 9.4), P(49, 7.4), P(52.5, 3.2), P(55.2, 1.3), P(YARD.back - 2.5, -0.2),
 ];
 
 /** 엄폐물 생김새 */
-export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'doghouse';
+export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'doghouse' | 'snowbank';
 /**
  * 앞마당 엄폐물(골목 좌표, 반지름): 길 모퉁이·갈래 끝·담 밑에(길 위는 비운다). 그 뒤에서 **앉아야** 숨는다.
  */
 export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: number; r: number }[] = [
+  { id: 'entrySnow', kind: 'snowbank', s: 45.95, t: 6.5, r: 1.2 },
   { id: 'snowman', kind: 'snowman', s: 44.3, t: 12.8, r: 0.85 }, // 대문 안 오른쪽 끝
   { id: 'treeA', kind: 'tree', s: 50.6, t: 13.7, r: 0.95 }, // 창가 앞 틈 옆
   { id: 'doghouse', kind: 'doghouse', s: 55.2, t: -9.2, r: 1.05 }, // 집 앞 길 왼쪽 끝
@@ -402,6 +401,4 @@ export const COVER_COLLIDERS: readonly Collider[] = COVERS.map((c) => {
   const p = W(c.s, c.t);
   return { kind: 'circle', x: p.x, z: p.z, r: c.r * 0.8 };
 });
-/** 대문 안쪽 엄폐 돌담과 양동이의 충돌 */
-const ENTRY_COLLIDER = laneWall(ENTRY_WALL.a, ENTRY_WALL.b, ENTRY_WALL.thickness);
 const BUCKET_COLLIDER: Collider = { kind: 'circle', ...W(BUCKET.s, BUCKET.t), r: 0.55 };
