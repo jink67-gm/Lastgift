@@ -141,8 +141,8 @@ describe('1장 규칙', () => {
   });
 });
 
-import { gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, throwTarget, CAUGHT_PAUSE, DOOR_GRACE, GAZE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
-import { COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, SENSOR_MELT, THROW, UNPACK_SEC, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
+import { gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, throwTarget, CAUGHT_PAUSE, GAZE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
+import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, SENSOR_MELT, THROW, UNPACK_SEC, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
 
 /** 골목 좌표에 요정을 세운 상태 */
 function at(s: Ch1State, id: string, ls: number, lt: number, facing = Math.PI * 1.25): Ch1State {
@@ -161,10 +161,10 @@ function looking(seed = 7): Ch1State {
 }
 const walkRight = { ...idle, move: { x: 1, y: 0 } };
 /** 눈뭉치를 쥔 요정이 초인종까지 거리에 맞게 누르고 있다가 뗀다 */
-function throwAt(s0: Ch1State, id: 'p0' | 'p1'): Ch1State {
+function throwAt(s0: Ch1State, id: 'p0' | 'p1', target = DOORBELL): Ch1State {
   let s = s0;
   const p = s.players.find((q) => q.id === id)!;
-  const c = W(DOORBELL.s, DOORBELL.t);
+  const c = W(target.s, target.t);
   const power = (Math.hypot(c.x - p.x, c.z - p.z) - THROW.min) / (THROW.max - THROW.min);
   const tg = throwTarget(p, power);
   expect(Math.hypot(tg.x - c.x, tg.z - c.z)).toBeLessThan(DOORBELL.r * 0.5); // 대략 집 쪽을 보면 초인종 쪽으로 맞춰 준다
@@ -213,10 +213,10 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(hiddenFromWindow(W(YUNA_EYE.s - 0.9, YUNA_EYE.t + 0.5))).toBe(true);
     expect(hiddenFromWindow(W(40, 0))).toBe(true);
     expect(hiddenFromWindow(W(41, -8))).toBe(true); // 담 밖
-    // 생울타리 바로 뒤(창 반대쪽)에 앉으면 창·문간에서 안 보인다, 서 있으면 보인다
-    expect(hiddenFromWindow({ ...W(51.6, 0), crouching: true })).toBe(true);
-    expect(hiddenFromWindow({ ...W(51.6, 0), crouching: false })).toBe(false);
-    expect(hiddenFromDoor({ ...W(51.6, 0), crouching: true })).toBe(true);
+    // 돌담 바로 뒤(창 반대쪽)에 앉으면 창·문간에서 안 보인다, 서 있으면 보인다
+    expect(hiddenFromWindow({ ...W(44.6, 6.8), crouching: true })).toBe(true);
+    expect(hiddenFromWindow({ ...W(44.6, 6.8), crouching: false })).toBe(false);
+    expect(hiddenFromDoor({ ...W(44.6, 6.8), crouching: true })).toBe(true);
   });
   it('창밖을 보는 동안: 앞마당에서 움직이면 들키고, 멈춰 있으면 괜찮다', () => {
     let s = at(looking(), 'p0', 46, 0);
@@ -269,35 +269,46 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(gazeOf(s).phase).toBe('away');
     expect(s.caughtIds).toEqual([]);
   });
-  it('초인종: 앞마당 빈손 행동으로 눈을 뭉치고, 누르고 있다 떼어 던져 초인종을 맞히면 띵동 → 유나가 현관으로(창이 빔) → 문을 열고 두리번(엄폐물 뒤에 앉지 않으면 멈춰 있어도 들킴) → 들어가 창가에서 그림부터', () => {
-    // p1: 앞마당 가운데에서 집 쪽(위)을 본다
-    let s = at(looking(), 'p1', 50, 2, Math.PI * 1.25);
-    s = at(s, 'p0', 40, -2); // 담 밖
-    expect(planAction(s, 'p1')).toEqual({ kind: 'snowball' });
-    s = step(s, { p0: idle, p1: { ...idle, actionDown: true } }, DT).state;
-    expect(s.players[1]!.snowball).toBe(true);
-    s = throwAt(s, 'p1');
-    let r = flyUntil(s, 'doorbell');
-    s = r.state;
-    expect(r.hit).toBe(true);
-    expect(gazeOf(s).phase).toBe('gone');
-    // 현관까지 걸어오는 동안(창이 빔) 마당에서 움직여도 괜찮다
-    let caught = false;
-    for (let i = 0; i < Math.round((DOOR_TRIP.toDoor - 0.2) / DT); i++) {
-      const q = step(s, { p0: idle, p1: { ...idle, move: { x: i % 60 < 30 ? 1 : -1, y: 0 } } }, DT);
-      s = q.state;
-      if (q.events.some((e) => e.type === 'caught')) caught = true;
+  it('돌담에서 초인종을 맞히고 장작까지 이동한 뒤 양동이로 시선을 돌려 두 선물을 배달한다', () => {
+    const thrower = W(44.6, 7.1);
+    const bell = W(DOORBELL.s, DOORBELL.t);
+    let s = at(looking(), 'p1', 44.6, 7.1, Math.atan2(bell.x - thrower.x, bell.z - thrower.z));
+    s = at(s, 'p0', 44.6, 7.6);
+    s = press(s, 'p1').state;
+    const ring = flyUntil(throwAt(s, 'p1'), 'doorbell');
+    expect(ring.hit).toBe(true);
+    expect(gazeOf(ring.state).phase).toBe('peerLeft');
+    const crossing = walkPath(ring.state, [[44.8, 8.9], [46.3, 9], [51.1, 5.6]], 4);
+    expect(crossing.events).not.toContain('caught');
+    expect(hiddenFromWindow({ ...crossing.state.players[0]!, crouching: true })).toBe(true);
+
+    const bucket = W(BUCKET.s, BUCKET.t);
+    s = at(crossing.state, 'p1', 51, 6);
+    const helper = s.players[1]!;
+    s = at(s, 'p1', 51, 6, Math.atan2(bucket.x - helper.x, bucket.z - helper.z));
+    s = press(s, 'p1').state;
+    const hit = flyUntil(throwAt(s, 'p1', BUCKET), 'bucketHit');
+    expect(hit.hit).toBe(true);
+    expect(gazeOf(hit.state).phase).toBe('peer');
+    const delivery = walkPath(hit.state, [[51.5, 3.8], [PORCH.s - 0.6, PORCH.t]], 4);
+    expect(delivery.events).not.toContain('caught');
+    expect(inPorch(delivery.state.players[0]!)).toBe(true);
+    s = step(delivery.state, { p0: { ...idle, actionHeld: true, actionDown: true }, p1: idle }, DT).state;
+    for (let i = 0; i < 310; i++) {
+      const r = step(s, { p0: { ...idle, actionHeld: true }, p1: idle }, DT);
+      expect(r.events.some(e => e.type === 'caught')).toBe(false);
+      s = r.state;
     }
-    expect(caught).toBe(false);
-    // 문을 연다: p1이 마당 한가운데 서 있으면(멈춰 있어도) 두리번거리다 들킨다
-    const ev: string[] = [];
-    for (let i = 0; i < Math.round((0.4 + DOOR_GRACE + 0.2) / DT); i++) {
-      const q = step(s, { p0: idle, p1: idle }, DT);
-      s = q.state;
-      ev.push(...q.events.map((e) => e.type));
-    }
-    expect(ev).toContain('doorOpen');
-    expect(ev).toContain('caught');
+    expect(s.complete).toBe(true);
+  });
+  it('양동이 옆 눈밭에 떨어지면 오른쪽을 짧게 본다', () => {
+    const c = W(BUCKET.s, BUCKET.t - 2);
+    const s = { ...looking(), balls: [{ from: 'p1', x0: c.x, z0: c.z, x1: c.x, z1: c.z, t: 0, dur: DT, target: null }] };
+    const r = step(s, { p0: idle, p1: idle }, DT);
+    expect(r.events.some(e => e.type === 'splat')).toBe(true);
+    expect(r.state.focus).toBe('bucket');
+    expect(r.state.peer).toBeGreaterThan(1);
+    expect(r.state.peer).toBeLessThan(PEER.sec);
   });
   it('문간에서 두리번거릴 때 엄폐물 뒤에 앉아 있으면 안 들킨다. 다 끝나면 창가에서 그림부터', () => {
     let s = looking();
@@ -368,7 +379,7 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     }
     expect(caughtIds).toEqual(['p1']);
   });
-  it('현관 발판에서 자루를 열면 두 선물을 한 번에 꺼내 놓고(다시 못 집음, 빈 자루는 그대로 멘다), 그 뒤 초인종을 울리면 유나가 문을 열고 발견 → 완료(한 번만)', () => {
+  it('현관 발판에서 자루를 열면 두 선물을 한 번에 꺼내 놓고(다시 못 집음, 빈 자루는 그대로 멘다), 유나가 문을 열고 발견 → 완료(한 번만)', () => {
     let s = createChapter1(['p0', 'p1'], 7);
     s = { ...s, time: 0, sensorOff: SENSOR_MELT }; // 센서등은 눈으로 덮어 둔 상태
     const facePorch = Math.PI * 1.25; // 화면 위(집 쪽)를 본다
@@ -400,8 +411,8 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     s = at(s, 'p1', 40, 9.5);
     r = step(s, { p0: idle, p1: idle }, DT);
     expect(r.events.some((e) => e.type === 'complete')).toBe(false);
-    // 초인종 → 문을 열고 발견 → 완료(한 번만)
-    s = { ...r.state, yunaAway: YUNA_AWAY, gazeShift: r.state.time };
+    // 따로 초인종을 누르지 않아도 문을 열고 발견한다.
+    s = r.state;
     const ev: { type: string; found?: boolean }[] = [];
     for (let i = 0; i < Math.round((DOOR_TRIP.toDoor + 0.5) / DT); i++) {
       const q = step(s, { p0: idle, p1: idle }, DT);

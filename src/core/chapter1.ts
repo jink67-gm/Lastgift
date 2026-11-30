@@ -13,17 +13,9 @@
 //   **앉아 있거나**(앉기 키·단추, 앉으면 느리게 걷는다: 엄폐물 뒤에서 앉은 채 살금살금은 괜찮다), 창 바로 아래면 괜찮다. 돌아본 첫 LOOK_GRACE초는 봐준다(멈출 틈).
 //   들키면 화면이 잠깐 까맣게 바뀌고(CAUGHT_PAUSE초, 모두 멈춤) 들킨 요정은 대문 앞으로 돌아가 있다. 유나는 다시 그림을 그린다.
 //   든 것은 그대로, 팀 시계도 그대로. 예전 망보는 자리·손 신호·눈 표시·작은 엿보기 화면은 없앴다.
-// - 초인종(2026-11-28 사용자 결정): 유나네 앞마당에서 빈손(자루를 멘 요정도) 행동 → 눈을 뭉쳐 눈뭉치를 쥔다. 쥔 채 누르고 있으면 힘이 모이고
-//   떼면 바라보는 쪽(초인종 쪽 가까우면 초인종 쪽)으로 던진다. 현관문 옆 초인종을 맞히면 띵동 → 유나가 창가를 떠나(DOOR_TRIP)
-//   현관으로 걸어와(창이 빈다) → 문을 열고 두리번거린다(이때는 앞마당에서 엄폐물 뒤에 앉아 있지 않으면 멈춰 있어도 들킨다)
-//   → 문을 닫고 창가로 돌아간다(창이 빈다). 빗나가면 퍽(다시 던지면 된다).
-// - 역할(2026-11-28 사용자): 자루를 든(멘) 요정은 눈을 뭉치지 못한다(배달 역할), 빈손 요정이 던진다(던지기 역할).
-//   배달: 현관에서 자루를 열려면 행동 버튼을 UNPACK_SEC초 누르고 있어야 한다(그동안은 움직이는 것으로 친다).
-//   던지기 과녁 셋: 초인종(유나가 현관으로), 현관 센서등(덮으면 SENSOR_MELT초 꺼짐. 켜져 있으면 현관 가까이 가는 순간 불이 켜지고
-//   유나가 곧장 창밖을 본다), 유나 방 창문(톡 → PEER.sec초 동안 창 쪽만 본다: 반대쪽은 움직여도 괜찮다).
-// - 두 선물은 자루째 현관에서 한 번에 꺼내 놓는다(하나만 놓인 채 들킬 일이 없다). 선물을 다 놓은 뒤 초인종을 울리면
-//   유나가 문을 열고 선물을 발견한다 → 1장 완료(예전 "모두 앞마당 밖으로 물러나면 완료"는 없앴다).
-// - 현관 발판에 선물을 내려놓으면 그 자리에 고정. 둘 다 놓고 모두 앞마당 밖으로 물러나면 1장 완료(한 번만).
+// - 빈손 요정의 눈뭉치가 초인종에 맞으면 유나는 현관 쪽을, 양동이에 맞으면 나무 쪽을 본다.
+//   양동이 근처 눈밭의 소리에는 짧게 반응한다. 그동안 다른 요정이 자루를 메고 건넌다.
+// - 현관에서 행동 버튼을 길게 눌러 두 선물을 놓으면 유나가 문을 열고 발견한다.
 import { applyAction, chooseTarget, planAction as planCarry, PICK_RANGE, type Item } from './carry';
 import { stepPlayer, type PlayerState, type World } from './player';
 import type { SewingInput } from './sewing';
@@ -34,8 +26,8 @@ import {
   COVERS,
   gateNear,
   DOORBELL,
-  HEDGES,
-  HEDGE_THICK,
+  ENTRY_WALL,
+  BUCKET,
   DOOR_EYE,
   DOOR_TRIP,
   PEER,
@@ -111,6 +103,7 @@ export interface Ch1State {
   lightCool: number;
   /** 창문 톡에 유나가 창 쪽만 보는 남은 초 */
   peer: number;
+  focus?: 'doorbell' | 'bucket' | 'window';
 }
 
 /** 날아가는 눈뭉치: 출발(x0,z0) → 떨어질 곳(x1,z1), t/dur 지남 */
@@ -126,11 +119,12 @@ export interface Snowball {
   target: ThrowTargetId | null;
 }
 
-export type ThrowTargetId = 'doorbell' | 'sensor' | 'window';
+export type ThrowTargetId = 'doorbell' | 'sensor' | 'window' | 'bucket';
 /** 눈뭉치 과녁: 초인종·센서등·창문 */
 export const TARGETS: readonly { id: ThrowTargetId; s: number; t: number; y: number; r: number }[] = [
   { id: 'doorbell', ...DOORBELL },
   { id: 'sensor', ...SENSOR },
+  { id: 'bucket', ...BUCKET },
   { id: 'window', ...WINDOW_TARGET },
 ];
 
@@ -163,7 +157,7 @@ export function targetAt(p: { x: number; z: number }): ThrowTargetId | null {
 // ── 유나 시선 ────────────────────────────────────────────
 /** away: 등지고 그림, turn: 일어나 돌아서기(예고), look: 창밖 보기, back: 다시 앉기,
  *  gone: 초인종에 현관으로 가거나 돌아가는 중(창이 빈다), door: 현관문을 열고 두리번(문간에서 마당을 본다) */
-export type GazePhase = 'away' | 'turn' | 'look' | 'back' | 'gone' | 'door' | 'peer';
+export type GazePhase = 'away' | 'turn' | 'look' | 'back' | 'gone' | 'door' | 'peer' | 'peerLeft';
 /** 초인종에 창가를 비우는 모두의 초(현관까지 + 문간 + 돌아가기) */
 export const YUNA_AWAY = DOOR_TRIP.toDoor + DOOR_TRIP.atDoor + DOOR_TRIP.back;
 /** 문간에서 두리번거리기 시작한 뒤 봐주는 시간(초) */
@@ -193,9 +187,9 @@ export function gazeAt(t: number, seed: number): { phase: GazePhase; k: number; 
 }
 
 /** 지금 유나 시선(종 소리에 떠나 있으면 gone) */
-export function gazeOf(s: Pick<Ch1State, 'time' | 'seed' | 'gazeShift' | 'yunaAway'> & { peer?: number }): { phase: GazePhase; k: number; left: number } {
+export function gazeOf(s: Pick<Ch1State, 'time' | 'seed' | 'gazeShift' | 'yunaAway'> & { peer?: number; focus?: Ch1State['focus'] }): { phase: GazePhase; k: number; left: number } {
   // 창문 톡: 창 쪽만 본다(peer)
-  if (s.yunaAway <= 0 && (s.peer ?? 0) > 0) return { phase: 'peer', k: 1 - (s.peer ?? 0) / PEER.sec, left: s.peer ?? 0 };
+  if (s.yunaAway <= 0 && (s.peer ?? 0) > 0) return { phase: s.focus === 'doorbell' ? 'peerLeft' : 'peer', k: 1 - (s.peer ?? 0) / PEER.sec, left: s.peer ?? 0 };
   if (s.yunaAway > 0) {
     const u = YUNA_AWAY - s.yunaAway; // 초인종 뒤 지난 초
     if (u >= DOOR_TRIP.toDoor && u < DOOR_TRIP.toDoor + DOOR_TRIP.atDoor) {
@@ -266,12 +260,9 @@ function behindCover(s: number, t: number, eye: { s: number; t: number }, crouch
     const behind = Math.hypot(s - c.s, t - c.t);
     if (Math.hypot(px, pt) < c.r && behind < c.r + 1.9) return true;
   }
-  // 생울타리: 눈 → 요정 선이 생울타리를 가로지르고, 요정이 생울타리 바로 뒤(1.6 안)에 있다
-  for (const h of HEDGES) {
-    if (!segmentsCross(eye.s, eye.t, s, t, h.a.s, h.a.t, h.b.s, h.b.t)) continue;
-    if (distToSeg(s, t, h.a.s, h.a.t, h.b.s, h.b.t) < HEDGE_THICK / 2 + 1.6) return true;
-  }
-  return false;
+  const { a, b, thickness } = ENTRY_WALL;
+  return segmentsCross(eye.s, eye.t, s, t, a.s, a.t, b.s, b.t)
+    && distToSeg(s, t, a.s, a.t, b.s, b.t) < thickness / 2 + 1.6;
 }
 
 /** 두 선분(골목 좌표)이 서로 가로지르는가 */
@@ -309,6 +300,7 @@ export type Ch1Event =
   | { type: 'throw'; playerId: string; power: number }
   | { type: 'doorbell'; playerId: string }
   | { type: 'sensorCovered'; playerId: string }
+  | { type: 'bucketHit'; playerId: string }
   | { type: 'windowTap'; playerId: string }
   | { type: 'porchLight'; playerId: string }
   | { type: 'unpackStart'; playerId: string }
@@ -478,6 +470,8 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
     s = {
       ...s,
       packed: false,
+      yunaAway: YUNA_AWAY,
+      peer: 0,
       players: s.players.map((q) => (q.id === p.id ? { ...q, unpack: undefined } : q)),
       items: s.items.map((i) => {
         const k = gifts.indexOf(i.id as (typeof gifts)[number]);
@@ -526,13 +520,20 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
         flying.push(n);
         continue;
       }
-      if (n.target === 'doorbell') {
-        // 띵동: 유나가 창가를 떠나 현관으로 온다. 이미 나와 있으면 초인종만 울린다. 돌아가면 그림 그리기부터
-        if (!s.yunaAway) {
-          s = { ...s, yunaAway: YUNA_AWAY, peer: 0 };
+      const land = toLane({ x: n.x1, z: n.z1 });
+      const nearBucket = !n.target && Math.hypot(land.s - BUCKET.s, land.t - BUCKET.t) <= BUCKET.snowRadius;
+      if (n.target === 'doorbell' || n.target === 'bucket' || nearBucket) {
+        const bell = n.target === 'doorbell';
+        if (!s.complete && !s.yunaAway) {
+          if (bell && s.placed.length === CH1_START.items.length) {
+            s = { ...s, yunaAway: YUNA_AWAY, peer: 0 };
+          } else {
+            s = { ...s, peer: nearBucket ? 1.6 : PEER.sec, focus: bell ? 'doorbell' : 'bucket' };
+          }
           s = { ...s, gazeShift: toNextAway(s) };
         }
-        fx.push({ type: 'doorbell', playerId: n.from });
+        if (nearBucket) fx.push({ type: 'splat', x: n.x1, z: n.z1 });
+        else fx.push({ type: bell ? 'doorbell' : 'bucketHit', playerId: n.from });
       } else if (n.target === 'sensor') {
         // 센서등을 눈으로 덮었다: 한동안 꺼진다(녹으면 다시)
         s = { ...s, sensorOff: SENSOR_MELT, lightOn: 0 };
@@ -540,7 +541,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       } else if (n.target === 'window') {
         // 창문 톡: 창가에 있으면 창 쪽만 한동안 본다(돌아서면 그림부터)
         if (!s.yunaAway && !s.complete) {
-          s = { ...s, peer: PEER.sec };
+          s = { ...s, peer: PEER.sec, focus: 'window' };
           s = { ...s, gazeShift: toNextAway(s) };
         }
         fx.push({ type: 'windowTap', playerId: n.from });
@@ -569,7 +570,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
   s = { ...s, time: s.time + dt };
   s = { ...s, sensorOff: Math.max(0, (s.sensorOff ?? 0) - dt), lightOn: Math.max(0, (s.lightOn ?? 0) - dt), lightCool: Math.max(0, (s.lightCool ?? 0) - dt) };
   // 5-0) 현관 센서등: 덮여 있지 않으면 현관 가까이 온 요정에 불이 켜지고, 창가의 유나가 곧장 창밖을 본다
-  if (!s.complete && !s.yunaAway && !s.sensorOff && !s.lightCool) {
+  if (!s.complete && !s.yunaAway && !s.peer && !s.sensorOff && !s.lightCool) {
     const who = s.players.find((p) => p.connected && inYunasYard(p) && nearSensor(p));
     if (who) {
       s = { ...s, lightOn: 3, lightCool: 5, peer: 0 };
@@ -609,7 +610,12 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
     s = { ...s, peer: Math.max(0, s.peer - dt), gazeShift: s.gazeShift + dt };
     const since = g0.k * PEER.sec;
     if (since >= LOOK_GRACE) {
-      const caught = s.players.filter((p) => p.connected && busy(p) && toLane(p).t > PEER.sideT && !hiddenFromWindow(p)).map((p) => p.id);
+      const caught = s.players.filter((p) => {
+        const t = toLane(p).t;
+        const watched = s.focus === 'doorbell' ? t < PEER.sideT
+          : t > (s.focus === 'bucket' ? BUCKET.t - BUCKET.snowRadius : PEER.sideT);
+        return p.connected && busy(p) && watched && !hiddenFromWindow(p);
+      }).map((p) => p.id);
       if (caught.length) {
         for (const id of caught) fx.push({ type: 'caught', playerId: id });
         s = { ...s, caughtPause: CAUGHT_PAUSE, caughtIds: caught, peer: 0 };

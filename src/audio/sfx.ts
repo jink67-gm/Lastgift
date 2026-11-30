@@ -15,6 +15,7 @@ export type SfxName =
   | 'catch'
   | 'click'
   | 'switch'
+  | 'bucket'
   | 'crank'
   | 'charge'
   | 'bark'
@@ -135,6 +136,10 @@ const RECIPES: Record<SfxName, (c: Ctx, t: number) => void> = {
     noise(c, t, 0.04, 3000, 4, 0.4);
     tone(c, t + 0.03, NOTE(79), NOTE(79), 0.14, 'square', 0.08);
   },
+  bucket: (c, t) => {
+    tone(c, t, 430, 380, 0.24, 'triangle', 0.32);
+    tone(c, t, 1040, 970, 0.13, 'sine', 0.18);
+  },
   crank: (c, t) => noise(c, t, 0.035, 1500, 6, 0.25),
   charge: (c, t) => tone(c, t, 300, 1200, 0.5, 'sawtooth', 0.06),
   bark: (c, t) => {
@@ -228,6 +233,8 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'gateOpened':
     case 'map':
       return 'click';
+    case 'bucketHit':
+      return 'bucket';
     case 'doorbell':
       return 'chime';
     case 'doorOpen':

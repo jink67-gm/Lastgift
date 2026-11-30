@@ -1,7 +1,6 @@
 // 1장 공간 그리기: 돌 아치 → 우편함 골목(양옆 집·우편함 무늬·화분) → 낮은 담 안 유나네 앞마당·창가.
 // 배치는 src/data/chapter1.ts만 따른다(판정과 같은 값). 사람(유나·지우)은 사용자 에셋을 받아 넣는다(지금은 창가에 실루엣 자리만).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { drawPerson, YUNA_2D } from '../ui/people2d';
 import {
   ARCH,
@@ -19,7 +18,8 @@ import {
   DOORBELL,
   PORCH,
   SENSOR,
-  HEDGES,
+  ENTRY_WALL,
+  BUCKET,
   GATES,
   GATE_HALF,
   LANDMARKS,
@@ -658,52 +658,6 @@ function gardenTree(models: Models): THREE.Group {
   return g;
 }
 
-/** 생울타리(상록, 다듬은 둥근 덩이를 길게 이어 붙임 + 위에 눈 + 빨간 열매), 길이 len·두께 1·높이 1.6(요정보다 높다). 덩이를 한 덩어리로 합친다 */
-function hedgeRow(len: number, seed: number): THREE.Group {
-  const g = new THREE.Group();
-  let r0 = seed * 7919 + 13;
-  const rnd = () => ((r0 = (r0 * 16807) % 2147483647) / 2147483647);
-  const greens: THREE.BufferGeometry[] = [];
-  const snows: THREE.BufferGeometry[] = [];
-  const berries: THREE.BufferGeometry[] = [];
-  const n = Math.max(2, Math.round(len / 0.75));
-  for (let i = 0; i <= n; i++) {
-    const x = -len / 2 + (i / n) * len;
-    const r = 0.62 + rnd() * 0.12;
-    const geo = new THREE.IcosahedronGeometry(r, 2);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const v = new THREE.Vector3();
-    for (let k = 0; k < pos.count; k++) {
-      v.fromBufferAttribute(pos, k);
-      v.multiplyScalar(1 + 0.06 * Math.sin(v.x * 9 + i) * Math.cos(v.z * 8 + v.y * 5));
-      pos.setXYZ(k, v.x, v.y, v.z);
-    }
-    geo.scale(1, 1.25, 0.85);
-    geo.translate(x, 0.85 + rnd() * 0.08, 0);
-    geo.computeVertexNormals();
-    greens.push(geo);
-    const cap = new THREE.SphereGeometry(r * 0.92, 12, 6, 0, Math.PI * 2, 0, Math.PI / 3.2);
-    cap.scale(1, 1, 0.85);
-    cap.translate(x, 0.85 + r * 0.55, 0);
-    snows.push(cap);
-    for (let b = 0; b < 2; b++) {
-      const bg = new THREE.SphereGeometry(0.055, 6, 5);
-      bg.translate(x + (rnd() - 0.5) * 0.8, 0.5 + rnd() * 0.8, (rnd() < 0.5 ? -1 : 1) * 0.52);
-      berries.push(bg);
-    }
-  }
-  const strip = (arr: THREE.BufferGeometry[]) => arr.map((x) => {
-    const y = x.index ? x.toNonIndexed() : x;
-    y.deleteAttribute('uv');
-    return y;
-  });
-  g.add(new THREE.Mesh(mergeGeometries(strip(greens))!, std('#2f5e40', { roughness: 0.95 })));
-  g.add(new THREE.Mesh(mergeGeometries(strip(snows))!, std('#f8fbff', { roughness: 1 })));
-  g.add(new THREE.Mesh(mergeGeometries(strip(berries))!, std('#c8282e', { roughness: 0.4 })));
-  g.add(contactShadow(len + 0.8, 1.6, 0.3));
-  return g;
-}
-
 /** 둥글게 다듬은 상록 덤불: 울퉁불퉁한 공 몇 개 + 그 위 눈 + 빨간 열매 */
 function gardenBush(): THREE.Group {
   const g = new THREE.Group();
@@ -913,7 +867,7 @@ export interface Ch1Scene {
   /** 창 성에(끝 장면에서 걷는다) */
   frost: THREE.Object3D;
   /** 창가 유나 자리 모습(사용자 에셋이 오기 전 실루엣): 유나 시선 단계 */
-  setGaze(phase: 'away' | 'turn' | 'look' | 'back' | 'gone' | 'door' | 'peer', k: number, t: number): void;
+  setGaze(phase: 'away' | 'turn' | 'look' | 'back' | 'gone' | 'door' | 'peer' | 'peerLeft', k: number, t: number): void;
   /** 창 가운데(월드, 망보는 작은 화면이 보는 곳) */
   windowCenter: THREE.Vector3;
   /** 현관 계단 위 선물 두 자리(월드) */
@@ -1096,16 +1050,19 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     root.add(tr);
   }
 
-  // 앞마당 생울타리 둘(길을 세 갈래로 나누는 긴 엄폐물)
-  HEDGES.forEach((h, i) => {
-    const pa = at(h.a.s, h.a.t), pb = at(h.b.s, h.b.t);
-    const row = hedgeRow(pa.distanceTo(pb), i + 1);
-    row.position.copy(pa).add(pb).multiplyScalar(0.5);
-    row.rotation.y = Math.atan2(pb.x - pa.x, pb.z - pa.z) - Math.PI / 2;
-    row.userData.fadeable = true;
-    root.add(row);
-  });
-  // 앞마당: 대문 → 현관 디딤돌 정원길(비워 둔다), 길옆 엄폐물(눈사람·장식 나무·덤불), 장작 더미, 현관 등
+  root.add(lowWall(ENTRY_WALL.a, ENTRY_WALL.b));
+  const bucket = new THREE.Group();
+  const metal = std('#7299a2', { metalness: 0.35, roughness: 0.48, side: THREE.DoubleSide });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.46, 0.95, 16, 1, true), metal);
+  body.position.y = 0.48;
+  const snow = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 16), snowMat);
+  snow.position.y = 0.86;
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.055, 8, 18, Math.PI), metal);
+  handle.position.y = 0.83;
+  bucket.add(body, snow, handle);
+  bucket.position.copy(at(BUCKET.s, BUCKET.t));
+  bucket.rotation.y = YAW.back;
+  root.add(bucket);
   root.add(steppingStones(GARDEN_PATH));
   const makers = { snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs, doghouse } as const;
   for (const c of COVERS) {
@@ -1148,6 +1105,11 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     const t0 = PORCH.t + k; // 뒤집어 세운 집: 계단 윗단은 문 앞(가운데 왼쪽)
     return at(s0, t0, stepTop(s0, t0) + 0.01);
   });
+  const mat = new THREE.Mesh(roundedBox(2.65, 0.045, 0.95), std('#94583d'));
+  mat.position.copy(doorstep[0]!).lerp(doorstep[1]!, 0.5);
+  mat.rotation.y = YAW.back;
+  root.add(mat);
+  for (const point of doorstep) point.y += 0.04;
   // 초인종(문 오른쪽 벽, 창가 쪽)
   const bellPlate = doorbellPlate();
   bellPlate.group.position.copy(at(DOORBELL.s - 0.06, DOORBELL.t, DOORBELL.y));
@@ -1218,10 +1180,12 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
       sil.visible = true;
       sil.position.x = baseX;
       // peer: 창문 톡 소리에 창에 바짝 붙어 창 쪽(오른쪽)을 내다본다
-      if (phase === 'peer') {
-        sil.rotation.y = 0;
-        sil.position.x = baseX - 0.5;
-        sil.position.y = baseY + 0.12;
+      if (phase === 'peer' || phase === 'peerLeft') {
+        const side = phase === 'peerLeft' ? -1 : 1;
+        const lean = Math.min(1, (1 - k) * 6);
+        sil.rotation.y = side * 0.68 * lean;
+        sil.position.x = baseX + side * 0.58 * lean;
+        sil.position.y = baseY + 0.16 * lean;
         return;
       }
       // away: 등을 보이고 고개 숙여 그림(살짝 들썩) / turn: 일어나며 돌아선다 / look: 창밖을 본다 / back: 다시 돌아앉는다

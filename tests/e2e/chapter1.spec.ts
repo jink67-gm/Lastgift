@@ -30,7 +30,12 @@ test('1장: 자루를 메고 골목을 올라가고, 빈손 E로 지도를 펴�
   // 위(W) = 골목 앞쪽: 들고 걸어도 골목 안
   const s0 = await g(page);
   const a = await lane(page, s0.players[0]!.x, s0.players[0]!.z);
-  await hold(page, ['KeyW'], 1500);
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => {
+    const p = (await g(page)).players[0]!;
+    return (await lane(page, p.x, p.z)).s - a.s;
+  }, { timeout: 15000 }).toBeGreaterThan(2);
+  await page.keyboard.up('KeyW');
   const s1 = await g(page);
   const b = await lane(page, s1.players[0]!.x, s1.players[0]!.z);
   expect(b.s - a.s).toBeGreaterThan(2);
@@ -50,15 +55,16 @@ test('1장: 자루를 메고 골목을 올라가고, 빈손 E로 지도를 펴�
   await page.waitForTimeout(400);
   expect((await g(page)).players[1]!.mapOpen).toBe(false);
   // 유나네 나무 대문 앞: 닫힌 대문은 막는다 → E로 빗장을 풀면 열리고, 위(W)로 들어서면 찾았다
-  await place(page, 'p0', 40.6, 8.6);
+  await place(page, 'p0', 41.3, 8.6);
   await page.waitForTimeout(500);
   await hold(page, ['KeyW'], 1200);
   expect((await g(page)).found).toBe(false);
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(400);
-  expect(((await g(page)) as S & { gateOpen: boolean }).gateOpen).toBe(true);
-  await hold(page, ['KeyW'], 1500);
-  expect((await g(page)).found).toBe(true);
+  await page.keyboard.down('KeyE');
+  await expect.poll(async () => ((await g(page)) as S & { gateOpen: boolean }).gateOpen).toBe(true);
+  await page.keyboard.up('KeyE');
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await g(page)).found, { timeout: 15000 }).toBe(true);
+  await page.keyboard.up('KeyW');
   expect(errors).toEqual([]);
 });
 
@@ -80,8 +86,7 @@ test('1장 시작 그림책: 그동안 시계가 멈춰 있고, 건너뛰면 바
   await page.goto('/?chapter=1&test&story&noshadow');
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch1?: unknown } }).__lastgift?.ch1, null, { timeout: 30_000 });
   await expect(page.locator('#storybook')).toBeVisible();
-  await page.waitForTimeout(2500);
-  expect(await H(page, (h) => h.story())).toBeGreaterThan(1);
+  await expect.poll(() => H(page, (h) => h.story()), { timeout: 15000 }).toBeGreaterThan(1);
   expect((await H(page, (h) => h.run())).phase).toBe('lobby');
   await expect(page.locator('#hud .timer .t')).toHaveText('05:00');
   await page.locator('#storybook button').click();
@@ -140,13 +145,13 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   await page.keyboard.up('Enter');
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ch1Events().some((e) => e.type === 'doorbell' || e.type === 'splat'), null, { timeout: 10_000 });
   expect((await H(page, (h) => h.ch1Events())).some((e) => e.type === 'throw' && e.playerId === 'p1')).toBe(true);
-  // 맞히면 유나가 창가를 떠나 현관으로 온다
+  // 맞히면 유나가 현관 쪽을 본다
   const ev = await H(page, (h) => h.ch1Events());
-  if (ev.some((e) => e.type === 'doorbell')) expect(['gone', 'door']).toContain((await H(page, (h) => h.gaze())).phase);
+  if (ev.some((e) => e.type === 'doorbell')) expect(['peerLeft']).toContain((await H(page, (h) => h.gaze())).phase);
   expect(errors).toEqual([]);
 });
 
-test('1장 배달: 현관에서 자루를 풀어 두 선물을 한 번에 놓고, 초인종 → 유나가 발견하면 기억 1 → 끝 장면', async ({ page }) => {
+test('1장 배달: 현관에서 자루를 풀어 두 선물을 한 번에 놓고, 유나가 발견하면 기억 1 → 끝 장면', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/?chapter=1&test&noshadow&noestablish');
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch1?: unknown } }).__lastgift?.ch1, null, { timeout: 30_000 });
@@ -168,13 +173,6 @@ test('1장 배달: 현관에서 자루를 풀어 두 선물을 한 번에 놓고
   expect((await H(page, (h) => h.ch1Events())).some((e) => e.type === 'unpack' && e.playerId === 'p0')).toBe(true);
   expect((await H(page, (h) => h.ch1())).placed.sort()).toEqual(['pencils', 'sketchbook']);
   expect((await H(page, (h) => h.run())).phase).toBe('play');
-  // 물러나서 초인종(시험 창구로 맞힘) → 유나가 문을 열고 발견하면 완료
-  await page.evaluate(() => {
-    const h = (window as unknown as { __lastgift: Hook & { hitDoorbell(): void } }).__lastgift;
-    h.debugPlace('p0', 40, 8, 0);
-    h.debugPlace('p1', 40, 9.5, 0);
-    h.hitDoorbell();
-  });
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 1, null, { timeout: 30_000 });
   expect(await H(page, (h) => h.run())).toMatchObject({ phase: 'cutscene', chapterId: 2, memories: [1], cutscene: 'chapter1End' });
   expect((await H(page, (h) => h.ch1Events())).filter((e) => e.type === 'complete').length).toBe(1);

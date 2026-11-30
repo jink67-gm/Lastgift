@@ -184,13 +184,8 @@ export const LANDMARKS = {
   cornerTree: { s: 30.5, t: -18.5 },
 };
 
-/**
- * 유나 이목 끌기(2026-11-28 사용자): **눈뭉치로 초인종 맞히기**. 유나네 앞마당에서 빈손 행동 → 눈을 뭉쳐 눈뭉치를 쥔다.
- * 행동 버튼을 누르고 있으면 힘이 모이고(땅에 떨어질 자리 표시) 떼면 던진다. 현관문 옆 초인종을 맞히면 띵동 → 유나가 창가를 떠나
- * 현관으로 와 문을 열고 두리번거리다 들어간다(DOOR_TRIP). 선물을 다 놓은 뒤 초인종을 맞히면 유나가 문을 열고 선물을 발견한다(1장 끝).
- * (종 누르기 → 깡통 탑 → 매단 종 → "종이 울린다고 자리를 비우는 게 이상하다" → 초인종)
- */
-export const THROW = { min: 2.5, max: 13, chargeSec: 1.1, assist: 0.6 };
+/** 돌담 뒤에서 현관 초인종까지 닿는 눈뭉치 사거리. */
+export const THROW = { min: 2.5, max: 18, chargeSec: 1.1, assist: 0.6 };
 
 /** 시작: 아치 아래쪽 눈길(광장에서 걸어 들어온 자리). 두 선물은 요정 발치에 */
 export const CH1_START = {
@@ -321,7 +316,7 @@ export const CH1_WALLS: readonly Collider[] = buildWalls();
 const YUNA_GATE_COLLIDER = gateCollider(gateById('yuna'));
 /** 충돌: 울타리·담·집 + 앞마당 엄폐물 (+ 유나네 대문이 닫혀 있으면 문짝) */
 export function ch1Colliders(gateOpen = false): readonly Collider[] {
-  return gateOpen ? [...CH1_WALLS, ...COVER_COLLIDERS, ...HEDGE_COLLIDERS] : [...CH1_WALLS, ...COVER_COLLIDERS, ...HEDGE_COLLIDERS, YUNA_GATE_COLLIDER];
+  return gateOpen ? [...CH1_WALLS, ...COVER_COLLIDERS, ENTRY_COLLIDER, BUCKET_COLLIDER] : [...CH1_WALLS, ...COVER_COLLIDERS, ENTRY_COLLIDER, BUCKET_COLLIDER, YUNA_GATE_COLLIDER];
 }
 
 /** 월드 경계(넉넉하게): 실제 움직임은 울타리·담이 막는다 */
@@ -346,47 +341,25 @@ export const CH1_SIZES = { mailbox: TOWN.mailbox, lowWall: LOW_WALL_H, fence: TO
 /** 유나 눈 자리(창 앞면 가운데, 골목 좌표) */
 export const YUNA_EYE = { s: YARD.back + 0.2, t: YUNA_WINDOW.t };
 
-/**
- * 앞마당 생울타리 둘(2026-11-28 사용자: "바깥문에서 현관으로 들어가는 코스가 짧고 어색하다"): 요정 키보다 높은 상록 생울타리가
- * 마당을 세 갈래 길로 나눈다. 대문 → 앞쪽 길을 왼쪽으로 → 왼쪽 틈으로 올라가 → 가운데 길을 오른쪽으로 → 창가 앞 틈으로 올라가(가장 위험) →
- * 집 앞 길을 왼쪽으로 → 현관. 생울타리 뒤에 앉아 있으면 창·문간에서 안 보인다(긴 엄폐물).
- */
-export const HEDGES: readonly { a: { s: number; t: number }; b: { s: number; t: number } }[] = [
-  { a: { s: 47.0, t: -3 }, b: { s: 47.0, t: YARD.right } },
-  { a: { s: 52.5, t: YARD.left }, b: { s: 52.5, t: 9 } },
-];
-/** 생울타리 두께(골목 좌표) */
-export const HEDGE_THICK = 1.0;
-
-/**
- * 앞마당 정원길(디딤돌): 생울타리 사이 세 갈래 길을 지그재그로 약 59 m. 길 위는 비워 둔다
- * (2026-11-28 사용자: "유나네 집 앞에 눈사람이랑 수레로 길이 막혀 있는 건 어색하다", "위치를 길목에 두지 마").
- */
-export const GARDEN_PATH: readonly { s: number; t: number }[] = [
-  { s: YARD.front - 0.4, t: 8.6 },
-  { s: 44.5, t: 6.0 },
-  { s: 44.5, t: -7.0 },
-  { s: 49.7, t: -7.5 },
-  { s: 49.7, t: 12.0 },
-  { s: 54.8, t: 12.0 },
-  { s: 55.2, t: 2.5 },
-  { s: YARD.back - 2.5, t: -0.2 },
+/** 우편함 안쪽 짧은 돌담. 그 뒤에서 첫 투척을 준비한다. */
+export const ENTRY_WALL = { a: P(45.6, 4.8), b: P(45.6, 8.1), thickness: 0.5 };
+export const BUCKET = { s: 52, t: 12, y: 0.65, r: 1.25, snowRadius: 3 };
+export const GARDEN_PATH = [
+  P(YARD.front - 0.4, 8.6), P(45.8, 9.4), P(49, 7.4), P(52.5, 3.2), P(55.2, 1.3), P(YARD.back - 2.5, -0.2),
 ];
 
 /** 엄폐물 생김새 */
 export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'doghouse';
 /**
- * 앞마당 엄폐물(골목 좌표, 반지름): 길 모퉁이·갈래 끝·담 밑에(길 위는 비운다). 생울타리와 함께 그 뒤에서 **앉아야** 숨는다.
+ * 앞마당 엄폐물(골목 좌표, 반지름): 길 모퉁이·갈래 끝·담 밑에(길 위는 비운다). 그 뒤에서 **앉아야** 숨는다.
  */
 export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: number; r: number }[] = [
   { id: 'snowman', kind: 'snowman', s: 44.3, t: 12.8, r: 0.85 }, // 대문 안 오른쪽 끝
-  { id: 'bushA', kind: 'bush', s: 44.3, t: -9.8, r: 0.9 }, // 앞쪽 길 왼쪽 끝
-  { id: 'bushC', kind: 'bush', s: 50.0, t: -9.7, r: 0.9 }, // 가운데 길 왼쪽 끝
   { id: 'treeA', kind: 'tree', s: 50.6, t: 13.7, r: 0.95 }, // 창가 앞 틈 옆
   { id: 'doghouse', kind: 'doghouse', s: 55.2, t: -9.2, r: 1.05 }, // 집 앞 길 왼쪽 끝
   { id: 'treeB', kind: 'tree', s: 57.9, t: -8.0, r: 0.95 },
   { id: 'bushB', kind: 'bush', s: 57.6, t: 4.2, r: 0.9 }, // 현관과 창가 사이
-  { id: 'logs', kind: 'logs', s: 57.7, t: 10.0, r: 0.85 }, // 창가 오른쪽 벽 밑
+  { id: 'logs', kind: 'logs', s: 52.4, t: 5.6, r: 1.1 }, // 열린 마당의 두 번째 엄폐물
 ];
 
 /** 창 바로 아래(유나가 내려다보지 못하는 곳) */
@@ -408,7 +381,7 @@ export const SENSOR_ZONE = 4.0;
 export const SENSOR_MELT = 30;
 /** 유나 방 창문(눈뭉치로 톡): 유나가 PEER.sec초 동안 창 쪽(골목 좌표 t > PEER.sideT)만 본다 */
 export const WINDOW_TARGET = { s: YARD.back - 1.6, t: YUNA_WINDOW.t, y: YUNA_WINDOW.sill + YUNA_WINDOW.height / 2, r: 1.5 };
-export const PEER = { sec: 3.5, sideT: 2.0 };
+export const PEER = { sec: 4.4, sideT: 2.0 };
 /** 현관에서 자루를 열어 두 선물을 꺼내는 데 행동 버튼을 누르고 있어야 하는 초 */
 export const UNPACK_SEC = 2.0;
 /** 현관에 나온 유나의 눈(문간): 두리번거릴 때 여기서 마당을 본다 */
@@ -429,5 +402,6 @@ export const COVER_COLLIDERS: readonly Collider[] = COVERS.map((c) => {
   const p = W(c.s, c.t);
   return { kind: 'circle', x: p.x, z: p.z, r: c.r * 0.8 };
 });
-/** 생울타리 충돌 */
-export const HEDGE_COLLIDERS: readonly Collider[] = HEDGES.map((h) => laneWall(h.a, h.b, HEDGE_THICK));
+/** 대문 안쪽 엄폐 돌담과 양동이의 충돌 */
+const ENTRY_COLLIDER = laneWall(ENTRY_WALL.a, ENTRY_WALL.b, ENTRY_WALL.thickness);
+const BUCKET_COLLIDER: Collider = { kind: 'circle', ...W(BUCKET.s, BUCKET.t), r: 0.55 };
