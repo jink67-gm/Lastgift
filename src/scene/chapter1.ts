@@ -6,8 +6,8 @@ import {
   ARCH,
   CH1_HOUSES,
   HOUSE_HALF,
-  YUNA_HOUSE_K,
-  houseScaleOf,
+  HOUSE_SCALE,
+  YUNA_HOME,
   LANE_HALF,
   LOW_WALL_H,
   W,
@@ -18,7 +18,6 @@ import {
   DOORBELL,
   DELIVERY_MAT,
   GIFT_OFFSETS,
-  YUNA_FIXTURE_SCALE,
   PORCH,
   SENSOR,
   BUCKET,
@@ -366,46 +365,131 @@ function inStreet(s: number, t: number): boolean {
   return Object.values(STREETS).some((r) => s > r.s0 && s < r.s1 && t > r.t0 && t < r.t1);
 }
 
-// ── 유나네 돌출 창가 ─────────────────────────────────────
-/** 창가: 하얀 창틀 + 유리 + 따뜻한 방 안 + 책상. 사람(유나)은 사용자 에셋으로 넣는다(지금은 실루엣 판) */
-function bayWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette: THREE.Group; frost: THREE.Mesh } {
+// ── 유나네 집 ────────────────────────────────────────────
+function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
+  const group = new THREE.Group();
+  const { halfWidth, halfDepth, wallHeight, doorWidth, doorHeight, stoop } = YUNA_HOME;
+  const front = halfDepth;
+  const plaster = std('#a6b4c9');
+  const stone = std('#8994a5');
+  const siding = std('#95a6bd');
+  const trim = std('#e4e8e4');
+  const roof = std('#924936');
+  const wood = std('#265566');
+  const panel = std('#326779');
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material, parent = group) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  // 전면 벽체는 문과 창을 둘러 쌓아서 실제 개구부를 남긴다.
+  const wall = (left: number, right: number, bottom: number, top: number, material = plaster) => {
+    const center = (left + right) / 2;
+    box(right - left, top - bottom, 0.37, center, (bottom + top) / 2, front - 0.185, material);
+    if (material !== plaster) return;
+    for (let seam = 1.15; seam < wallHeight; seam += 0.73) {
+      if (seam > bottom + 0.03 && seam < top - 0.03) {
+        box(right - left, 0.032, 0.022, center, seam, front + 0.007, siding);
+      }
+    }
+  };
+  const winLeft = YUNA_WINDOW.t - YUNA_WINDOW.width / 2;
+  const winRight = YUNA_WINDOW.t + YUNA_WINDOW.width / 2;
+  const doorHalf = doorWidth / 2;
+  wall(-halfWidth, -doorHalf, 0, wallHeight);
+  wall(doorHalf, winLeft, 0, wallHeight);
+  wall(winRight, halfWidth, 0, wallHeight);
+  wall(-doorHalf, doorHalf, 0, stoop, stone);
+  wall(-doorHalf, doorHalf, stoop + doorHeight, wallHeight);
+  wall(winLeft, winRight, 0, YUNA_WINDOW.sill);
+  wall(winLeft, winRight, YUNA_WINDOW.sill + YUNA_WINDOW.height, wallHeight);
+  for (const side of [-1, 1]) {
+    box(0.36, wallHeight, 2 * halfDepth, side * (halfWidth - 0.18), wallHeight / 2, 0, plaster);
+    box(0.43, 0.69, 2 * halfDepth, side * (halfWidth - 0.11), 0.345, 0, stone);
+    box(halfWidth - doorHalf, 0.69, 0.13, side * (halfWidth + doorHalf) / 2, 0.345, front, stone);
+    box(0.13, 1.85, 2.2, side * halfWidth, 3.68, 0.15, trim);
+    box(0.15, 1.56, 1.91, side * (halfWidth + 0.03), 3.68, 0.15, panel);
+  }
+  box(2 * halfWidth, wallHeight, 0.35, 0, wallHeight / 2, -halfDepth + 0.175, plaster);
+
+  const rise = 2.95, run = halfWidth + 0.45;
+  const slope = Math.atan2(rise, run);
+  const length = Math.hypot(rise, run);
+  const gable = new THREE.Shape();
+  gable.moveTo(-run, 0);
+  gable.lineTo(run, 0);
+  gable.lineTo(0, rise);
+  gable.closePath();
+  for (const z of [-halfDepth, front - 0.22]) {
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(gable, { depth: 0.23, bevelEnabled: false }), plaster);
+    mesh.position.set(0, wallHeight, z);
+    group.add(mesh);
+  }
+  box(2 * run, 0.22, 0.18, 0, wallHeight + 0.05, front + 0.02, trim);
+  box(1.35, 0.74, 0.14, 0, wallHeight + 0.94, front + 0.02, trim);
+  box(1.1, 0.49, 0.15, 0, wallHeight + 0.94, front + 0.05, panel);
+  for (const side of [-1, 1]) {
+    const eave = box(length + 0.1, 0.27, 2 * halfDepth + 0.88, side * run / 2, wallHeight + rise / 2, 0, roof);
+    eave.rotation.z = -side * slope;
+    for (let strip = 0; strip < 7; strip++) {
+      const across = (strip + 0.55) * run / 7;
+      const batten = box(0.1, 0.095, 2 * halfDepth + 0.92, side * across, wallHeight + rise * (1 - across / run) + 0.15, 0, roof);
+      batten.rotation.z = -side * slope;
+    }
+    const snow = new THREE.Mesh(roundedBox(length * 0.67, 0.19, 2 * halfDepth + 0.39), snowMat);
+    snow.rotation.z = -side * slope;
+    snow.position.set(side * run * 0.35, wallHeight + rise * 0.65 + 0.2, -0.13);
+    group.add(snow);
+  }
+  box(0.26, 0.23, 2 * halfDepth + 0.98, 0, wallHeight + rise + 0.18, 0, roof);
+  box(0.85, 1.65, 0.95, -2.06, wallHeight + rise * 0.72, -2.8, stone);
+  box(1.04, 0.2, 1.14, -2.06, wallHeight + rise * 0.72 + 0.87, -2.8, trim);
+
+  for (const side of [-1, 1]) box(0.16, doorHeight + 0.16, 0.23, side * (doorHalf + 0.06), stoop + doorHeight / 2, front + 0.02, trim);
+  box(doorWidth + 0.38, 0.2, 0.26, 0, stoop + doorHeight + 0.08, front + 0.02, trim);
+  const leaf = new THREE.Group();
+  leaf.position.set(-doorHalf, stoop, front - 0.035);
+  group.add(leaf);
+  box(doorWidth - 0.04, doorHeight - 0.035, 0.12, doorHalf, doorHeight / 2, 0, wood, leaf);
+  box(doorWidth * 0.69, doorHeight * 0.31, 0.045, doorHalf, doorHeight * 0.26, 0.08, panel, leaf);
+  box(doorWidth * 0.65, doorHeight * 0.32, 0.046, doorHalf, doorHeight * 0.73, 0.08, trim, leaf);
+  box(doorWidth * 0.55, doorHeight * 0.28, 0.049, doorHalf, doorHeight * 0.73, 0.103, panel, leaf);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), std('#c69c57', { metalness: 0.35 }));
+  knob.position.set(doorWidth - 0.25, 2.12, 0.2);
+  leaf.add(knob);
+  for (let step = 0; step < 3; step++) {
+    const depth = 2.2 - step * 0.41;
+    box(3.68 - step * 0.14, stoop / 3, depth, 0, (step + 0.5) * stoop / 3, front + depth / 2, step === 2 ? trim : stone);
+  }
+  return { group, leaf };
+}
+
+/** 전면 벽체의 개구부 안쪽 방과 창틀. */
+function yunaRoomWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette: THREE.Group; frost: THREE.Mesh } {
   const g = new THREE.Group();
   const w = YUNA_WINDOW.width;
   const sill = YUNA_WINDOW.sill;
   const h = YUNA_WINDOW.height;
   const depth = 1.5;
   const frame = std('#dbe5ed', { roughness: 0.76 });
-  const wall = std('#8998b6');
-  const plinth = std('#a9b6ce');
-  // 본체와 같은 청회색 벽, 모서리 석재, 창턱으로 이어지는 돌림띠.
-  const base = new THREE.Mesh(roundedBox(w + 0.62, sill, depth), wall);
-  base.position.set(0, sill / 2, depth / 2 - 0.06);
-  const footing = new THREE.Mesh(roundedBox(w + 0.68, 0.32, depth + 0.04), plinth);
-  footing.position.set(0, 0.16, depth / 2 - 0.04);
-  g.add(base, footing);
   const room = std('#ffd7a0', { emissive: '#ffb860', emissiveIntensity: 0.55, roughness: 1 });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), room);
   back.position.set(0, sill + h / 2, 0.02);
   g.add(back);
   const curtain = std('#bd6c63');
-  for (const sx of [-1, 1]) {
-    const pier = new THREE.Mesh(roundedBox(0.42, h + 0.36, depth + 0.04), wall);
-    pier.position.set(sx * (w / 2 + 0.19), sill + h / 2, depth / 2 - 0.04);
-    g.add(pier);
-    for (const y of [sill + 0.27, sill + h - 0.22]) {
-      const stone = new THREE.Mesh(roundedBox(0.58, 0.26, 0.27), plinth);
-      stone.position.set(sx * (w / 2 + 0.14), y, depth - 0.02);
-      g.add(stone);
-    }
-    for (let fold = 0; fold < 3; fold++) {
-      const cur = new THREE.Mesh(roundedBox(0.13, h * (0.87 - fold * 0.055), 0.12), curtain);
-      cur.position.set(sx * (w / 2 - 0.10 - fold * 0.10), sill + h * (0.52 + fold * 0.0275), depth - 0.27 - fold * 0.033);
-      g.add(cur);
-    }
+  for (const side of [-1, 1]) {
+    const jamb = new THREE.Mesh(roundedBox(0.21, h + 0.18, 0.22), frame);
+    jamb.position.set(side * w / 2, sill + h / 2, depth);
+    g.add(jamb);
+    const recess = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, depth), room);
+    recess.position.set(side * w / 2, sill + h / 2, depth / 2);
+    g.add(recess);
+    const cur = new THREE.Mesh(roundedBox(0.3, h * 0.85, 0.12), curtain);
+    cur.position.set(side * (w / 2 - 0.21), sill + h * 0.55, depth - 0.32);
+    g.add(cur);
   }
-  const lintel = new THREE.Mesh(roundedBox(w + 0.9, 0.39, depth + 0.08), plinth);
-  lintel.position.set(0, sill + h + 0.13, depth / 2 - 0.03);
-  g.add(lintel);
   // 책상(창턱 높이)
   const desk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.12, 0.7), std('#8a5a3a'));
   desk.position.set(0, sill + 0.05, depth - 0.55);
@@ -474,7 +558,7 @@ function bayWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette: THR
     drawPerson(c.getContext('2d')!, YUNA_2D, 128, 256, 1.05, { back, mood: 1 });
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.73, 1.73), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5 }));
     m.position.y = 0.8;
     return m;
   };
@@ -837,8 +921,8 @@ function doorYuna(): { group: THREE.Group; look(i: number, smile?: boolean): voi
     t.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.5 });
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 3.4), mats[1]);
-  m.position.y = 1.7;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 3.6), mats[1]);
+  m.position.y = 1.8;
   g.add(m);
   return {
     group: g,
@@ -931,16 +1015,14 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
 
   // 집·우편함·화분
   const pots: Pot[] = [];
-  const houseMeshes: THREE.Object3D[] = [];
-  let yunaPot: { group: THREE.Object3D; s: number; t: number } | null = null;
+  const home = yunaHouseShell();
   for (const h of CH1_HOUSES) {
     const c = at(h.s, h.t);
-    const house = alleyHouse(models, { x: c.x, z: c.z, rotY: faceYaw(h), scale: houseScaleOf(h) });
-    if (!h.yuna) house.userData.fadeable = true;
-    else {
-      house.scale.x *= -1; // 유나네는 좌우를 뒤집어 문이 왼쪽, 창가가 오른쪽(데이터 doorOff와 같다)
-      houseMeshes.push(house);
-    } // 앞쪽 집이 뒤 길의 요정을 가리면 흐려진다
+    const house = h.yuna ? home.group : alleyHouse(models, { x: c.x, z: c.z, rotY: faceYaw(h), scale: HOUSE_SCALE });
+    if (h.yuna) {
+      house.position.copy(c);
+      house.rotation.y = YAW.back;
+    } else house.userData.fadeable = true;
     root.add(house);
     const m = mailboxOf(h);
     const mb = mailbox(models, h.mail);
@@ -954,7 +1036,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     p.group.rotation.y = faceYaw(h);
     root.add(p.group);
     pots.push(p);
-    if (h.yuna) yunaPot = { group: p.group, s: pp.s, t: pp.t };
+
     // 문 앞 발판
     const d = doorOf(h);
     const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.3), std('#8c4a3a', { roughness: 1 }));
@@ -1018,10 +1100,9 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(ct);
 
   // 유나네 창가
-  const win = bayWindow();
-  win.group.position.copy(at(YUNA_WINDOW.s, YUNA_WINDOW.t));
+  const win = yunaRoomWindow();
+  win.group.position.copy(at(YUNA_WINDOW.s + 1.42, YUNA_WINDOW.t));
   win.group.rotation.y = YAW.back;
-  win.group.scale.setScalar(YUNA_FIXTURE_SCALE);
   root.add(win.group);
   win.group.updateMatrixWorld(true);
   const yunaSeat = win.group.localToWorld(win.seat.clone());
@@ -1075,36 +1156,9 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     o.userData.fadeable = true;
     root.add(o);
   }
-  // 현관 양옆 등(Kenney CC0)
-  {
-    const yuna = CH1_HOUSES.find((h) => h.yuna)!;
-    const d = doorOf(yuna);
-    for (const k of [-1.5, 1.5]) {
-      const l = models.clone('lantern');
-      if (!l) break;
-      const o = fitHeight(l, 0.9);
-      o.position.copy(at(d.s - 0.5 * YUNA_HOUSE_K, d.t + k * 1.75 * YUNA_HOUSE_K));
-      root.add(o);
-    }
-  }
-  // 현관 계단 위 선물 자리: 집 모델의 계단 윗면 높이를 아래로 쏘아 재고, 문 앞 왼쪽·오른쪽 두 자리
-  const yunaHouse = CH1_HOUSES.find((h) => h.yuna)!;
-  const door = doorOf(yunaHouse);
-  root.updateMatrixWorld(true);
-  const ray = new THREE.Raycaster();
-  const stepTop = (s0: number, t0: number) => {
-    const p = at(s0, t0, 6);
-    ray.set(p, new THREE.Vector3(0, -1, 0));
-    // 처마·지붕은 건너뛰고 계단 윗면(낮은 곳)만
-    const hit = ray.intersectObjects(houseMeshes, true).find((h) => h.point.y < 1.6);
-    return hit ? hit.point.y : 0;
-  };
-  // 계단 윗단(집 모델에서 잰 높이 약 0.8)은 문 앞 t 약 -0.5 ~ 1.6에 걸쳐 있다 → 그 가운데 두 자리
-  // 유나네 화분은 큰 현관 계단 위에(계단 속에 묻혀 흙만 보이지 않게)
-  if (yunaPot) yunaPot.group.position.y = stepTop(yunaPot.s, yunaPot.t);
-  const kk = YUNA_HOUSE_K;
+  const door = doorOf(CH1_HOUSES.find((h) => h.yuna)!);
   const { s: matS, t: matT, width, depth } = DELIVERY_MAT;
-  const matY = stepTop(matS, matT);
+  const matY = YUNA_HOME.stoop;
   const doorstep = GIFT_OFFSETS.map((offset) => at(matS, matT + offset, matY + 0.046));
   const mat = new THREE.Group();
   const trim = std('#e4b574', { emissive: '#ec9b3a', emissiveIntensity: 0 });
@@ -1132,12 +1186,12 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   bellPlate.group.rotation.y = YAW.back;
   root.add(bellPlate.group);
   // 현관문이 열리면: 문간에 따뜻한 방 빛 + 문간에 선 유나(두리번)
-  const stoopY = stepTop(door.s - 0.6 * kk, PORCH.t);
+  const stoopY = YUNA_HOME.stoop;
   const doorway = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.9 * YUNA_FIXTURE_SCALE, 6 * YUNA_FIXTURE_SCALE),
-    new THREE.MeshBasicMaterial({ color: '#ffd59a', transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.PlaneGeometry(YUNA_HOME.doorWidth, YUNA_HOME.doorHeight),
+    new THREE.MeshBasicMaterial({ color: '#e6ba87' }),
   );
-  doorway.position.copy(at(door.s + 0.55 * YUNA_FIXTURE_SCALE, PORCH.t, stoopY + 3 * YUNA_FIXTURE_SCALE)); // 문짝 바로 앞(현관 기둥 사이)
+  doorway.position.copy(at(door.s + 2.4, PORCH.t, stoopY + YUNA_HOME.doorHeight / 2));
   doorway.rotation.y = YAW.back;
   root.add(doorway);
   const dy = doorYuna();
@@ -1147,7 +1201,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(dy.group);
   // 현관 센서등(문 위)과 감지기(문 왼쪽 위)
   const ps = porchSensor() as ReturnType<typeof porchSensor> & { pool: THREE.Mesh };
-  ps.lamp.position.copy(at(door.s - 0.25, PORCH.t, stoopY + 6.4 * YUNA_FIXTURE_SCALE));
+  ps.lamp.position.copy(at(door.s - 0.14, PORCH.t, stoopY + YUNA_HOME.doorHeight + 0.48));
   ps.lamp.rotation.y = YAW.back;
   root.add(ps.lamp);
   ps.sensor.position.copy(at(SENSOR.s - 0.06, SENSOR.t, SENSOR.y));
@@ -1173,7 +1227,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
       ps.set(on, cover);
     },
     setDoor(open, yunaLook, smile) {
-      (doorway.material as THREE.MeshBasicMaterial).opacity = 0.95 * open;
+      home.leaf.rotation.y = 1.53 * open;
       dy.group.visible = yunaLook !== null && open > 0.3;
       if (yunaLook !== null) dy.look(Math.round(yunaLook), smile);
     },
