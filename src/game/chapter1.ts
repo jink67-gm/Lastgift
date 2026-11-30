@@ -1,5 +1,5 @@
 // 1장 · 유나의 첫 스케치북 — 04-4a: 돌 아치 → 우편함 골목 → 유나네 앞마당 찾기(명세서 §3.2, §5 1장).
-//   ?chapter=1  한 기기에서 둘이(1P WASD+E·터치, 2P 방향키+Enter).
+//   ?chapter=1  한 기기에서 둘이(1P WASD+E·터치, 2P 방향키+Enter), 눈뭉치 투척은 F.
 //   두 선물(스케치북·색연필 통)을 나눠 들고, 빈손 요정은 지우의 그림 지도를 펴서(E) 생김새를 비교한다.
 //   유나네 앞마당(낮은 담 안)에 들어서면 "찾았다". 망보기·현관 배달·유나 장면은 04-4b.
 //   사람(유나·지우)은 사용자가 줄 에셋으로 넣는다(지금은 창가에 실루엣 자리).
@@ -204,6 +204,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   const events: Ch1Event[] = [];
   const k1 = new KeyState(KEYMAP_P1);
   const k2 = new KeyState(KEYMAP_P2);
+  const throwKey = new KeyState({ up: [], down: [], left: [], right: [], action: ['KeyF'] });
+  attachKeyboard(window, throwKey);
   attachKeyboard(window, k1);
   attachKeyboard(window, k2);
   const controls = createControls(document);
@@ -375,6 +377,17 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   let pointerDown = false;
   let pointerHeld = false;
   let cancelPointer = false;
+  let throwKeyPlayer: string | undefined;
+  let throwKeyDown = false;
+  let cancelThrowKey = false;
+  const cancelKeyboardAim = () => {
+    cancelThrowKey = true;
+    throwKeyDown = false;
+  };
+  window.addEventListener('blur', cancelKeyboardAim);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') cancelKeyboardAim();
+  });
   const aimedPlayer = () => {
     const local = state.players.find((p) => p.id === ME && p.snowball);
     if (local || net) return local;
@@ -391,6 +404,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     if (!inYardView && !actionButton) return;
     aimFinger = { id: e.pointerId, actionButton };
     pointerPlayer = p.id;
+    if (throwKeyPlayer === p.id) cancelThrowKey = false;
     cancelPointer = false;
     cursor = actionButton ? undefined : point(e);
     if (!actionButton) {
@@ -449,17 +463,23 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     const dx = aimPoint.x - p.x, dz = aimPoint.z - p.z;
     if (Math.hypot(dx, dz) > 0.08) return Math.atan2(dx, dz);
   }
-  function aimInput(input: ReturnType<typeof mergeIntents>, id: string): typeof input {
+  function aimInput(input: ReturnType<typeof mergeIntents>, id: string, keyHeld: boolean, touch = IDLE_INTENT): typeof input {
     const p = state.players.find((player) => player.id === id);
-    if (!p?.snowball) return input;
+    if (!p?.snowball) return mergeIntents(input, touch);
     const selected = pointerPlayer === id;
-    if (selected && input.action.down) cancelPointer = false;
+    const keySelected = throwKeyPlayer === id;
+    if (selected && (touch.action.down || (keySelected && throwKeyDown))) cancelPointer = false;
+    const combined = mergeIntents({ ...input, action: IDLE_INTENT.action }, touch);
     const yaw = !aimFinger || selected ? pointerYaw(p) : undefined;
     return {
-      ...input,
-      action: { ...input.action, down: input.action.down || (selected && pointerDown), held: input.action.held || (selected && pointerHeld) },
+      ...combined,
+      action: {
+        ...combined.action,
+        down: combined.action.down || (selected && pointerDown) || (keySelected && throwKeyDown),
+        held: combined.action.held || (selected && pointerHeld) || (keySelected && keyHeld),
+      },
       aimYaw: yaw,
-      cancelThrow: (selected && cancelPointer) || !run.canPlay,
+      cancelThrow: (selected && cancelPointer) || (keySelected && cancelThrowKey) || !run.canPlay,
     };
   }
 
@@ -490,11 +510,17 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     acc += frame;
     run.frame(now);
     const live = run.canPlay;
-    const i1 = aimInput(mergeIntents(k1.sample(), controls.touch.sample()), ME);
+    const key = throwKey.sample().action;
+    if (key.down) {
+      throwKeyPlayer = live ? aimedPlayer()?.id : undefined;
+      throwKeyDown = !!throwKeyPlayer;
+      cancelThrowKey = false;
+    }
+    const i1 = aimInput(k1.sample(), ME, key.held, controls.touch.sample());
     if (guest) {
       // 참가자: 입력만 보내고 방장 상태를 그린다
       net!.sendIntent(live ? i1 : { ...IDLE_INTENT, cancelThrow: true });
-      pointerDown = false;
+      pointerDown = throwKeyDown = false;
       state = net!.remote<Ch1State>() ?? state;
       // 사건을 놓쳤어도(잠깐 끊김) 방장 상태로 끝 장면을 시작한다
       if (state.complete && ending < 0) onEvent({ type: 'complete' } as Ch1Event);
@@ -506,7 +532,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     let inputs: Record<string, SewingInput> = net
       ? net.inputs(i1, live)
       : live
-        ? { p0: toSewingInput(i1), p1: toSewingInput(aimInput(k2.sample(), 'p1')) }
+        ? { p0: toSewingInput(i1), p1: toSewingInput(aimInput(k2.sample(), 'p1', key.held)) }
         : { p0: idle, p1: idle };
     if (!live && net) inputs = Object.fromEntries(PLAYERS.map((id) => [id, idle]));
     while (acc >= SIM_DT) {
@@ -517,7 +543,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       inputs = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, { ...v, actionDown: false }]));
       acc -= SIM_DT;
       elapsed += SIM_DT;
-      pointerDown = false;
+      pointerDown = throwKeyDown = false;
     }
     net?.publish(1, state);
     draw(frame);
@@ -630,7 +656,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     }
     const actionIcon = iconOf(mine);
     space.markDelivery(state.packed && (actionIcon === 'bag' || state.players.some((p) => p.id === ME && p.unpack !== undefined)));
-    controls.update(actionIcon);
+    controls.update(actionIcon, actionIcon === 'throw' ? 'F' : 'E');
     // 앉기 안내: 유나네를 찾은 뒤(앞마당에서 숨을 때) 키보드 화면에 [C] + 앉기 그림
     const meP = state.players.find((p) => p.id === ME);
     controls.crouchHint(state.found && ending < 0, !!meP?.crouching);
@@ -672,7 +698,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     aimHint.hidden = !run.canPlay || !aimedPlayer() || ending >= 0;
     if (!aimHint.hidden) aimHint.textContent = controls.touchMode
       ? '마당을 누르고 끌어 조준 · 오래 누를수록 멀리'
-      : '마우스로 조준 · 클릭을 오래 누를수록 멀리';
+      : '마우스로 조준 · F를 오래 누를수록 멀리 · 떼면 던지기';
     // 눈뭉치: 손에 쥔 것 · 힘 모을 때 떨어질 자리 · 날아가는 것 · 떨어진 자국
     state.players.forEach((p, i) => {
       const e = elves[i]!;

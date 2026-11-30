@@ -53,7 +53,7 @@ body.touch-on #key-hint { display: none; }
 export interface Controls {
   touch: TouchState;
   /** 매 프레임: 스틱 위치와 행동 그림을 갱신한다 */
-  update(icon: ActionIcon): void;
+  update(icon: ActionIcon, key?: string): void;
   readonly touchMode: boolean;
   /** 앉기 단추를 쓰는 장(1장)에서 켠다. 켜면 터치 화면에 앉기 단추가 생긴다 */
   enableCrouch(on: boolean): void;
@@ -84,6 +84,7 @@ export function createControls(doc: Document): Controls {
   const crouchBtn = root.querySelector<HTMLDivElement>('#crouch-btn')!;
   const crouchHint = root.querySelector<HTMLDivElement>('#crouch-hint')!;
   const hint = root.querySelector<HTMLDivElement>('#key-hint')!;
+  const hintKey = hint.querySelector<HTMLElement>('.key')!;
   const hintPic = hint.querySelector<HTMLDivElement>('.pic')!;
 
   const touch = new TouchState();
@@ -150,7 +151,8 @@ export function createControls(doc: Document): Controls {
       crouchBtn.classList.toggle('enabled', on);
       if (!on) touch.crouchOn = false;
     },
-    update(icon) {
+    update(icon, key = 'E') {
+      if (hintKey.textContent !== key) hintKey.textContent = key;
       crouchBtn.classList.toggle('on', touch.crouchOn);
       const v = touch.stickView();
       const idleX = Math.max(24 + STICK_RADIUS, win.innerWidth * 0.14);
