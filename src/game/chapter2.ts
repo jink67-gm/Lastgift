@@ -31,6 +31,12 @@ import { loadSettings, saveSettings } from '../save/store';
 import { createSettingsUi } from '../ui/settings';
 
 const SIM_DT = 1 / 60;
+/** 화면 점검(시험 모드만): &timescale=0.2 처럼 느리게 돌려 동작을 프레임마다 본다 */
+const TIME_SCALE = (() => {
+  const q = new URLSearchParams(location.search);
+  const v = Number(q.get('timescale'));
+  return q.has('test') && v > 0 ? v : 1;
+})();
 const LOCAL_PLAYERS = ['p0', 'p1'] as const;
 
 /** 2장 최초 체크포인트(개발용 장 바로 열기) */
@@ -140,7 +146,7 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   requestAnimationFrame(function loop(now) {
     requestAnimationFrame(loop);
     const raw = (now - last) / 1000;
-    const frame = Math.min(raw, 0.25);
+    const frame = Math.min(raw, 0.25) * TIME_SCALE;
     last = now;
     meter.frame(raw);
     if (auto.feed(raw)) applyQuality();

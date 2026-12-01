@@ -494,7 +494,9 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     if (r.climb) {
       const c = r.climb;
       const t = c.t + dt / CH2.climbSec;
-      const k = Math.min(1, t);
+      // 웅크렸다가(0~0.1) 상자로 올라서 울타리를 넘어(~0.68) 내려선다(~0.84): 몸 자세는 화면(littleElf 'Climb')이 같은 박자로 만든다
+      const f = Math.min(1, Math.max(0, (t - 0.1) / 0.74));
+      const k = f * f * (3 - 2 * f);
       s = { ...s, players: s.players.map((q) => (q.id === c.id ? { ...q, x: c.fx + (c.tx - c.fx) * k, z: c.fz + (c.tz - c.fz) * k, facing: Math.atan2(c.tx - c.fx, c.tz - c.fz), moving: true } : q)) };
       r = { ...r, climb: t >= 1 ? null : { ...c, t } };
     }

@@ -75,8 +75,54 @@ function addClothUv(g: THREE.BufferGeometry): void {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-type Proc = 'Wave' | 'Interact' | 'HitRecieve' | 'Death' | 'GetUp' | 'Sling';
-const PROCS: readonly string[] = ['Wave', 'Interact', 'HitRecieve', 'Death', 'GetUp', 'Sling'];
+type Proc = 'Wave' | 'Interact' | 'HitRecieve' | 'Death' | 'GetUp' | 'Sling' | 'Climb' | 'Dig' | 'ShovelReady';
+const PROCS: readonly string[] = ['Wave', 'Interact', 'HitRecieve', 'Death', 'GetUp', 'Sling', 'Climb', 'Dig', 'ShovelReady'];
+
+/**
+ * 열쇠 자세(라디안, 인물 기준 축): 허벅지 tl·tr(-: 앞으로 듦), 정강이 sl·sr(+: 무릎 굽힘), 허리 sp(+: 앞으로 숙임)·spY(비틀기),
+ * 위팔 al·ar(-: 앞·위로 듦), 팔 벌리기 az, 아래팔 fa(-: 굽힘), 엉덩이 높이 hy(엉덩이 높이 배, -: 낮춤), 몸 기울기 lean(+: 앞으로)
+ */
+interface Key { u: number; tl: number; tr: number; sl: number; sr: number; sp: number; spY: number; al: number; ar: number; az: number; fa: number; hy: number; lean: number }
+const K0: Omit<Key, 'u'> = { tl: 0, tr: 0, sl: 0, sr: 0, sp: 0, spY: 0, al: 0, ar: 0, az: 0, fa: 0, hy: 0, lean: 0 };
+const key = (u: number, k: Partial<Omit<Key, 'u'>>): Key => ({ u, ...K0, ...k });
+/**
+ * 담 넘기(1.1초, 화면이 몸 높이를 함께 올린다): 웅크려 손을 뻗고 → 한 발을 상자 위로 딛고 올라서며 두 손으로 울타리 위를 짚고 →
+ * 몸을 앞으로 숙여 두 다리를 접어 넘기고 → 다리를 펴며 내려와 → 무릎을 굽혀 착지 → 일어선다
+ */
+const CLIMB_SEC = 1.1;
+const CLIMB_KEYS: Key[] = [
+  key(0, {}),
+  key(0.12, { tl: -0.5, tr: -0.5, sl: 0.9, sr: 0.9, sp: 0.35, al: -1.9, ar: -1.9, hy: -0.18, fa: -0.3 }),
+  key(0.3, { tl: -1.5, tr: -0.2, sl: 1.4, sr: 0.3, sp: 0.25, al: -2.6, ar: -2.6, fa: -0.2 }),
+  key(0.5, { tl: -1.3, tr: -1.3, sl: 1.7, sr: 1.7, sp: 0.6, al: -1.2, ar: -1.2, lean: 0.35, fa: -0.5 }),
+  key(0.68, { tl: -0.5, tr: -0.3, sl: 0.6, sr: 0.4, sp: 0.2, al: -0.6, ar: -0.6, az: 1.0, lean: 0.1 }),
+  key(0.84, { tl: -1.0, tr: -1.0, sl: 1.7, sr: 1.7, sp: 0.45, al: -0.9, ar: -0.9, az: 0.4, hy: -0.35, fa: -0.4 }),
+  key(1, {}),
+];
+/**
+ * 삽질 한 번(0.5초): 무릎을 굽히고 허리를 숙여 날을 눈에 꽂고 → 들어 올리며 → 몸을 옆으로 비틀어 눈을 던지고 → 다시 잡는다
+ */
+const DIG_SEC = 0.5;
+const DIG_KEYS: Key[] = [
+  key(0, { tl: -0.35, tr: -0.35, sl: 0.5, sr: 0.5, sp: 0.2, al: -0.9, ar: -0.9, fa: -0.6, hy: -0.06 }),
+  key(0.32, { tl: -0.8, tr: -0.5, sl: 1.15, sr: 0.8, sp: 0.6, al: -0.55, ar: -0.55, fa: -0.25, hy: -0.2, lean: 0.12 }),
+  key(0.58, { tl: -0.4, tr: -0.3, sl: 0.6, sr: 0.45, sp: 0.25, spY: 0.25, al: -1.5, ar: -1.5, fa: -0.7, hy: -0.07 }),
+  key(0.78, { tl: -0.2, tr: -0.2, sl: 0.3, sr: 0.3, sp: 0.05, spY: 0.7, al: -2.0, ar: -1.8, fa: -0.4 }),
+  key(1, { tl: -0.35, tr: -0.35, sl: 0.5, sr: 0.5, sp: 0.2, al: -0.9, ar: -0.9, fa: -0.6, hy: -0.06 }),
+];
+/** 삽을 들고 서 있을 때(무릎 살짝 굽혀 두 손으로 앞에) */
+const SHOVEL_READY = DIG_KEYS[0]!;
+/** 열쇠 자세 사이를 부드럽게 */
+function sampleKeys(keys: readonly Key[], u: number): Omit<Key, 'u'> {
+  let i = 0;
+  while (i < keys.length - 2 && u > keys[i + 1]!.u) i++;
+  const a = keys[i]!, b = keys[i + 1]!;
+  const f0 = Math.min(1, Math.max(0, (u - a.u) / (b.u - a.u)));
+  const f = f0 * f0 * (3 - 2 * f0);
+  const out = { ...K0 };
+  for (const k of Object.keys(K0) as (keyof typeof K0)[]) out[k] = a[k] + (b[k] - a[k]) * f;
+  return out;
+}
 /** 자루 메기(허리 굽혀 두 손으로 잡고 → 머리 위로 → 어깨 너머 등으로) 걸리는 시간(초) */
 const SLING_SEC = 1.2;
 /**
@@ -392,7 +438,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
 
       // ── 뼈로 더하는 동작 ──
       // 연출 동작 세기: 일정한 빠르기로 올리고(0.3초) 내린 뒤(fade) 부드러운 곡선을 씌운다(첫 화면에 팔이 튀지 않게)
-      procW = proc ? Math.min(1, procW + dt / 0.3) : Math.max(0, procW - dt / Math.max(0.05, procFade));
+      procW = proc ? Math.min(1, procW + dt / (proc === 'Climb' || proc === 'Dig' || proc === 'ShovelReady' ? 0.08 : 0.3)) : Math.max(0, procW - dt / Math.max(0.05, procFade));
       procT += dt * procSpeed;
       const w = procW * procW * (3 - 2 * procW);
       const kind = proc ?? lastProc;
@@ -490,6 +536,25 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
             proc = null;
             procW = 0;
           }
+        } else if (kind === 'Climb' || kind === 'Dig' || kind === 'ShovelReady') {
+          const dur = kind === 'Climb' ? CLIMB_SEC : DIG_SEC;
+          const u = Math.min(1, procT / dur);
+          const k = kind === 'ShovelReady' ? SHOVEL_READY : sampleKeys(kind === 'Climb' ? CLIMB_KEYS : DIG_KEYS, u);
+          model.rotation.x = k.lean * w;
+          model.position.y = baseY + k.hy * hipH * w;
+          turn(B.thl, X, k.tl * w);
+          turn(B.thr, X, k.tr * w);
+          turn(B.shl, X, k.sl * w);
+          turn(B.shr, X, k.sr * w);
+          turn(B.spine, X, k.sp * w);
+          turn(B.spine, Y, k.spY * w);
+          turn(B.ul, X, k.al * w);
+          turn(B.ur, X, k.ar * w);
+          turn(B.ul, Z, k.az * w);
+          turn(B.ur, Z, -k.az * w);
+          turn(B.fl, X, k.fa * w);
+          turn(B.fr, X, k.fa * w);
+          if (procOnce && u >= 1) proc = null;
         } else if (kind === 'Death') {
           // 뒤로 털썩 넘어진다(일어날 때는 세기가 천천히 줄며 일어선다)
           const k = procOnce ? Math.min(1, procT / 0.45) : 1;

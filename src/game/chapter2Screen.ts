@@ -23,10 +23,28 @@ function inCorridor(x: number, z: number): boolean {
 
 /** 담 넘기 높이(진행 0~1): 상자 위로 올라섰다가(0.35 m) 울타리를 넘어(1.25 m) 내려선다 */
 function climbHeight(t: number): number {
-  if (t < 0.3) return 0.92 * Math.sin((t / 0.3) * Math.PI * 0.5) ** 2;
-  if (t < 0.75) return 0.92 + 0.4 * Math.sin(((t - 0.3) / 0.45) * Math.PI);
-  return 0.92 * (1 - (t - 0.75) / 0.25) ** 1.6;
+  const sm = (x: number) => {
+    const c = Math.min(1, Math.max(0, x));
+    return c * c * (3 - 2 * c);
+  };
+  // 상자 윗면(0.9 m)에 올라서고 → 울타리 위로 몸을 넘겨(+0.45 m) → 내려선다(무릎 굽힘은 자세가 맡는다)
+  if (t < 0.12) return 0;
+  if (t < 0.3) return 0.9 * sm((t - 0.12) / 0.18);
+  if (t < 0.68) return 0.9 + 0.45 * Math.sin(((t - 0.3) / 0.38) * Math.PI);
+  return 0.9 * (1 - sm((t - 0.68) / 0.16));
 }
+
+/** 삽 기울기(삽질 진행 0~1): 들고 있기 → 눈에 꽂기 → 들어 올리기 → 옆으로 던지기 → 다시 들기 */
+const SHOVEL_PITCH: [number, number, number][] = [[0, -0.75, 0], [0.32, -0.3, 0], [0.58, -1.1, 0.2], [0.78, -1.55, 0.75], [1, -0.75, 0]];
+function shovelPose(u: number): { pitch: number; twist: number } {
+  let i = 0;
+  while (i < SHOVEL_PITCH.length - 2 && u > SHOVEL_PITCH[i + 1]![0]) i++;
+  const [u0, p0, t0] = SHOVEL_PITCH[i]!, [u1, p1, t1] = SHOVEL_PITCH[i + 1]!;
+  const f0 = Math.min(1, Math.max(0, (u - u0) / (u1 - u0)));
+  const f = f0 * f0 * (3 - 2 * f0);
+  return { pitch: p0 + (p1 - p0) * f, twist: t0 + (t1 - t0) * f };
+}
+const DIG_SEC = 0.5;
 
 /** 삽: 나무 자루 + 손잡이 + 쇠 날(원점은 자루 가운데) */
 function createShovel(): THREE.Group {
@@ -156,10 +174,32 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
   // 삽(울타리에 기대 있다가 집으면 두 손에)
   const shovel = createShovel();
   scene.add(shovel);
-  const cf = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
   /** 요정별 마지막 삽질 시각(팔을 한 번 내리찍는다) */
   const digAt = new Map<string, number>();
+  const digStarted = new Map<string, number>();
+  const tossed = new Map<string, number>();
   const acting = new Map<string, string | null>();
+  const hl = new THREE.Vector3(), hr = new THREE.Vector3(), up = new THREE.Vector3(), tip = new THREE.Vector3();
+  // 던진 눈덩이(작은 공 몇 개가 포물선으로 떨어져 사라진다)
+  const flakes = Array.from({ length: 14 }, () => {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 1 }));
+    m.visible = false;
+    scene.add(m);
+    return { m, v: new THREE.Vector3(), life: 0 };
+  });
+  let nextFlake = 0;
+  const throwSnow = (from: THREE.Vector3, dir: number) => {
+    for (let i = 0; i < 7; i++) {
+      const f = flakes[nextFlake++ % flakes.length]!;
+      f.m.position.copy(from);
+      const a = dir + (Math.random() - 0.5) * 0.6;
+      const sp = 1.6 + Math.random() * 1.2;
+      f.v.set(Math.sin(a) * sp, 2 + Math.random() * 1.2, Math.cos(a) * sp);
+      f.life = 0.7;
+      f.m.visible = true;
+      f.m.scale.setScalar(0.7 + Math.random() * 0.8);
+    }
+  };
   let lastDig = { snow: -1, by: '' };
 
   const v = new THREE.Vector3();
@@ -174,6 +214,13 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
     },
     draw(s, o) {
       const k = o.smooth ? 1 - Math.exp(-o.frame * 15) : 1;
+      for (const f of flakes) {
+        if (!f.m.visible) continue;
+        f.life -= o.frame;
+        f.v.y -= 9 * o.frame;
+        f.m.position.addScaledVector(f.v, o.frame);
+        if (f.life <= 0 || f.m.position.y < 0) f.m.visible = false;
+      }
       if (s.route && s.route.snow !== lastDig.snow) {
         if (lastDig.snow > s.route.snow && s.route.shovel !== null) digAt.set(s.route.shovel, o.elapsed);
         else if (lastDig.snow > s.route.snow) digAt.set(lastDig.by, o.elapsed);
@@ -187,6 +234,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       crate.rotation.y = cs.yaw - Math.PI / 2;
 
       let mine: SewingAction = { kind: 'none' };
+      let shovelHeld = false;
       elves.forEach((e, i) => {
         const p = s.players.find((q) => q.id === `p${i}`);
         const ring = rings[i]!;
@@ -205,24 +253,34 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         e.root.position.set(ps.x, hop, ps.z);
         e.root.rotation.y = ps.yaw;
         const shoveling = s.route?.shovel === p.id;
-        const wantAct = climb >= 0 ? 'HitRecieve' : null;
-        if (acting.get(p.id) !== wantAct) {
+        const digU = (o.elapsed - (digAt.get(p.id) ?? -9)) / DIG_SEC;
+        const digging = digU >= 0 && digU < 1;
+        const wantAct = climb >= 0 ? 'Climb' : shoveling || digging ? (digging ? 'Dig' : 'ShovelReady') : null;
+        if (acting.get(p.id) !== wantAct || (wantAct === 'Dig' && digStarted.get(p.id) !== digAt.get(p.id))) {
           acting.set(p.id, wantAct);
-          e.act?.(wantAct);
+          if (wantAct === 'Dig') digStarted.set(p.id, digAt.get(p.id)!);
+          e.act?.(wantAct, { once: wantAct === 'Climb' || wantAct === 'Dig' });
         }
-        e.animate(o.elapsed, p.moving && climb < 0, {
-          carry: p.holding !== null ? (s.crate.lifted ? 'heavy' : 'grip') : shoveling ? 'light' : 'none',
-          act: shoveling ? Math.max(0, Math.sin(Math.min(1, (o.elapsed - (digAt.get(p.id) ?? -9)) / 0.4) * Math.PI)) : 0,
+        e.animate(o.elapsed, p.moving && climb < 0 && !digging, {
+          carry: p.holding !== null ? (s.crate.lifted ? 'heavy' : 'grip') : 'none',
+          act: 0,
           tired: needsSwap(s, p),
         });
-        if (shoveling) {
+        if (shoveling || digging) {
+          shovelHeld = true;
           e.root.updateMatrixWorld(true);
-          const f = e.carryFrame?.(cf.pos, cf.quat) ? cf : null;
-          if (f) {
-            // 두 손에 비스듬히: 자루 끝은 어깨 뒤 위로, 날은 앞 아래로(삽질할 때 날을 더 내린다)
-            const dig = Math.max(0, Math.sin(Math.min(1, (o.elapsed - (digAt.get(p.id) ?? -9)) / 0.4) * Math.PI));
-            shovel.position.copy(f.pos);
-            shovel.quaternion.setFromEuler(new THREE.Euler(-0.75 + 0.6 * dig, ps.yaw, 0, 'YXZ'));
+          if (e.hands?.(hl, hr)) {
+            // 두 손 사이에 자루 윗부분을 쥔다: 자루 끝은 어깨 뒤 위로, 날은 앞 아래로. 삽질 박자에 맞춰 꽂고·들고·옆으로 던진다
+            const sp = shovelPose(digging ? digU : 0);
+            shovel.quaternion.setFromEuler(new THREE.Euler(sp.pitch, ps.yaw + sp.twist, 0, 'YXZ'));
+            up.set(0, 1, 0).applyQuaternion(shovel.quaternion);
+            shovel.position.copy(hl).add(hr).multiplyScalar(0.5).addScaledVector(up, -0.32);
+            // 던지는 순간 날 끝에서 눈덩이가 옆으로 흩어진다
+            if (digging && digU >= 0.7 && tossed.get(p.id) !== digAt.get(p.id)) {
+              tossed.set(p.id, digAt.get(p.id)!);
+              tip.copy(shovel.position).addScaledVector(up, -0.85);
+              throwSnow(tip, ps.yaw + 0.9);
+            }
           }
         }
         bars[i]!.group.position.set(ps.x, 2.05, ps.z);
@@ -258,7 +316,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const alignment = benchAlignment(s);
       const benchReady = alignment === 'ready' && c.lifted;
       shovel.visible = true;
-      if (!r?.shovel) {
+      if (!shovelHeld) {
         // 울타리에 기대 세워 둔 삽
         shovel.position.set(CH2.shovel.x, 0.98, CH2.fence.z + 0.32);
         shovel.rotation.set(-0.25, 0, 0.1);
