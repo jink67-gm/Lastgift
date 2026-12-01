@@ -327,32 +327,34 @@ export function createChapter2(models: Models): Chapter2View {
   }
 
 
-  // 덧문: 왼쪽 경첩(x = −halfGap)에서 통로 쪽(−z)으로 열린다
-  const hinge = new THREE.Group();
-  hinge.position.set(CH2.door.x - CH2.door.halfGap, 0, CH2.door.z);
-  const panelW = CH2.door.halfGap * 2;
-  const panel = mesh(new THREE.BoxGeometry(panelW, 2.1, 0.1), mat('#6b8f5e'), panelW / 2, 1.05, 0);
-  hinge.add(panel);
-  for (const y of [0.5, 1.6]) hinge.add(mesh(new THREE.BoxGeometry(panelW * 0.9, 0.12, 0.14), mat('#4f6b45'), panelW / 2, y, 0));
-  box(0.14, 0.23, 0.045, iron, panelW - 0.19, 1.09, 0.066, hinge);
-  box(0.18, 0.044, 0.13, controlMetal, panelW - 0.21, 1.1, 0.119, hinge);
-  box(0.14, 0.22, 0.045, iron, panelW - 0.19, 1.09, -0.066, hinge);
-  box(0.18, 0.044, 0.13, controlMetal, panelW - 0.21, 1.1, -0.119, hinge);
-  root.add(hinge);
-  // 문틀
+  // The left leaf stays propped open. The right leaf carries the floor bolt and pull handle.
+  const panelW = CH2.door.halfGap;
+  const hinges = [-1, 1].map(side => {
+    const hinge = new THREE.Group();
+    hinge.position.set(side * panelW, 0, CH2.door.z);
+    const x = -side * panelW / 2;
+    box(panelW - 0.03, 2.1, 0.11, mat('#648159'), x, 1.05, 0, hinge);
+    for (const y of [0.46, 1.65]) box(panelW - 0.065, 0.115, 0.15, mat('#4f6b45'), x, y, 0, hinge);
+    hinge.rotation.y = side < 0 ? 1.58 : 0;
+    root.add(hinge);
+    return hinge;
+  });
+  const movingLeaf = hinges[1]!;
+  const pullX = 0.21 - panelW;
+  box(0.13, 0.27, 0.04, iron, pullX, 1.06, 0.073, movingLeaf);
+  const pull = mesh(new THREE.TorusGeometry(0.087, 0.022, 8, 16), controlMetal, pullX, 1.06, 0.12);
+  movingLeaf.add(pull);
+  const boltX = CH2.latch.x - panelW;
+  for (const y of [0.13, 0.32]) box(0.16, 0.083, 0.064, iron, boltX, y, -0.081, movingLeaf);
+  const bolt = new THREE.Group();
+  const boltRod = mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.37, 10), controlMetal, boltX, 0, -0.13);
+  bolt.add(boltRod);
+  box(0.13, 0.048, 0.048, controlMetal, boltX + 0.055, 0.14, -0.144, bolt);
+  bolt.position.y = 0.2;
+  movingLeaf.add(bolt);
   const frameMat = mat('#4a3324');
-  root.add(mesh(new THREE.BoxGeometry(0.15, 2.4, 0.4), frameMat, -CH2.door.halfGap - 0.05, 1.2, CH2.door.z));
-  root.add(mesh(new THREE.BoxGeometry(0.15, 2.4, 0.4), frameMat, CH2.door.halfGap + 0.05, 1.2, CH2.door.z));
-  root.add(mesh(new THREE.BoxGeometry(panelW + 0.3, 0.15, 0.4), frameMat, 0, 2.35, CH2.door.z));
-
-  // 걸쇠: 문 오른쪽 벽의 고리. 걸면 금색으로 바뀌고 고리가 문 쪽으로 눕는다
-  const latchMat = mat('#3b3f4a', { metalness: 0.4, roughness: 0.4 });
-  const latchArm = mesh(new THREE.BoxGeometry(0.5, 0.08, 0.08), latchMat, CH2.latch.x - 0.2, 1.1, CH2.door.z + 0.2);
-  latchArm.rotation.z = 1.1;
-  box(0.51, 0.34, 0.085, frontTrim, CH2.latch.x - 0.14, 1.1, CH2.door.z + 0.16);
-  root.add(latchArm);
-  const latchRing = mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 12), latchMat, CH2.latch.x, 1.1, CH2.door.z + 0.206);
-  root.add(latchRing);
+  for (const side of [-1, 1]) box(0.12, 2.4, 0.4, frameMat, side * (panelW + 0.06), 1.2, CH2.door.z);
+  box(panelW * 2 + 0.26, 0.15, 0.4, frameMat, 0, 2.35, CH2.door.z);
 
   // 문 앞 받침대(쉼터)
   const st = CH2.stand;
@@ -366,6 +368,12 @@ export function createChapter2(models: Models): Chapter2View {
   for (const z of [-0.3, 0, 0.3]) box(st.w, 0.1, 0.285, cleat, 0, 0.42, z, standG);
   for (const x of [-0.9, 0.9]) box(0.08, 0.08, st.d, iron, x, 0.4, 0, standG);
   root.add(standG);
+  const indoorStand = standG.clone();
+  indoorStand.position.set(CH2.indoorStand.x, 0, CH2.indoorStand.z);
+  indoorStand.rotation.y = Math.PI / 2;
+  indoorStand.scale.x = CH2.indoorStand.d / st.w;
+  indoorStand.scale.z = CH2.indoorStand.w / st.d;
+  root.add(indoorStand);
 
   // 작업실: 작업대 + 빨간 코트 걸이 + 기다리는 옷들 + 따뜻한 불빛
   const b = CH2.bench;
@@ -387,20 +395,13 @@ export function createChapter2(models: Models): Chapter2View {
   }
   box(b.w - 0.18, 0.095, 0.11, timber, 0, 0.22, -0.29, bench);
   root.add(bench);
-  // A protective mat with an outline matching the long side of the parcel.
-  const pad = mat('#254a50');
-  box(1.83, 0.012, 0.92, pad, 0, 0.773, 0, bench);
-  const guide = new THREE.MeshBasicMaterial({ color: '#ffe8a6' });
-  for (const x of [-0.78, 0.78]) {
-    for (const z of [-0.365, 0.365]) {
-      box(0.28, 0.005, 0.04, guide, x - Math.sign(x) * 0.14, 0.781, z, bench);
-      box(0.04, 0.005, 0.2, guide, x, 0.781, z - Math.sign(z) * 0.1, bench);
-    }
-  }
-  for (const side of [-1, 1]) {
-    for (const angle of [-1, 1]) {
-      box(0.21, 0.005, 0.032, guide, side * 0.43, 0.781, angle * 0.056, bench).rotation.y = side * angle * 0.58;
-    }
+  // Two felt-lined wooden supports mark where the crate should sit.
+  const pad = mat('#355558');
+  const guide = mat('#547972');
+  for (const x of [-0.51, 0.51]) {
+    box(0.24, 0.067, 0.92, cleat, x, 0.803, 0, bench);
+    box(0.21, 0.016, 0.75, pad, x, 0.844, 0, bench);
+    for (const z of [-0.424, 0.424]) box(0.26, 0.048, 0.082, guide, x, 0.847, z, bench);
   }
 
   const rack = new THREE.Group();
@@ -585,15 +586,29 @@ export function createChapter2(models: Models): Chapter2View {
   for (const x of [-2.44, 2.44]) box(0.065, 0.006, 3.75, cleat, x, 0.037, -7.6);
   for (const z of [-9.4, -5.8]) box(5, 0.006, 0.065, cleat, 0, 0.037, z);
 
+  const track = mat('#6c5248', { transparent: true, opacity: 0.53, depthWrite: false });
+  const bayStop = mat('#6e5442');
+  const pullLength = CH2.fabricCart.x - CH2.fabricCart.parkedX;
+  for (const dz of [-0.39, 0.39]) {
+    box(pullLength + 1.82, 0.006, 0.072, track, CH2.fabricCart.parkedX / 2, 0.042, CH2.fabricCart.z + dz);
+    box(0.15, 0.07, 0.22, bayStop, CH2.fabricCart.parkedX - 1.04, 0.055, CH2.fabricCart.z + dz);
+  }
   const cart = new THREE.Group();
+  const wheels: THREE.Object3D[] = [];
   cart.position.set(CH2.fabricCart.x, 0, CH2.fabricCart.z);
   box(2.1, 0.14, 1.14, timber, 0, 0.32, 0, cart);
   for (const z of [-0.54, 0.54]) box(2.1, 0.29, 0.09, varnish, 0, 0.52, z, cart);
   for (const x of [-0.91, 0.91]) {
     for (const z of [-0.39, 0.39]) {
       const wheel = mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 12), iron, x, 0.14, z);
+      const axle = new THREE.Group();
+      axle.position.copy(wheel.position);
+      wheel.position.set(0, 0, 0);
       wheel.rotation.x = Math.PI / 2;
-      cart.add(wheel);
+      axle.add(wheel);
+      box(0.032, 0.24, 0.104, cleat, 0, 0, 0, axle);
+      cart.add(axle);
+      wheels.push(axle);
     }
   }
   for (const [i, color] of ['#843e47', '#436875', '#ceaa68'].entries()) {
@@ -601,7 +616,8 @@ export function createChapter2(models: Models): Chapter2View {
     roll.rotation.z = Math.PI / 2;
     cart.add(roll);
   }
-  box(0.26, 0.09, 0.23, controlMetal, -1.01, 0.63, 0.44, cart);
+  for (const z of [-0.32, 0.32]) box(0.29, 0.064, 0.066, iron, 1.08, 0.67, z, cart);
+  box(0.071, 0.07, 0.76, cleat, 1.22, 0.67, 0, cart);
   root.add(cart);
 
   for (const [material, parts] of staticBoxes) {
@@ -623,11 +639,10 @@ export function createChapter2(models: Models): Chapter2View {
       laneGate.rotation.y += ((s.gateOpen ? 1.62 : 0) - laneGate.rotation.y) * (1 - Math.exp(-dt * 8));
       gateLever.rotation.z = s.gateOpen ? -0.45 : 0.45;
       cart.position.x += ((s.cartParked ? CH2.fabricCart.parkedX : CH2.fabricCart.x) - cart.position.x) * (1 - Math.exp(-dt * 5));
-      latchArm.visible = latchRing.visible = s.reveal !== 'open';
-      hinge.rotation.y = doorT * 1.65; // 통로 쪽으로 열림
-      latchMat.color.set(s.latched ? '#d8b04a' : '#3b3f4a');
-      latchArm.rotation.z = s.latched ? 0 : 1.1;
-      guide.color.set(s.benchReady ? '#a5ffd6' : '#ffe8a6');
+      movingLeaf.rotation.y = doorT * 1.52;
+      bolt.position.y += ((s.latched ? 0.35 : 0.20) - bolt.position.y) * (1 - Math.exp(-dt * 10));
+      for (const wheel of wheels) wheel.rotation.z = -cart.position.x / 0.14;
+      guide.color.set(s.benchReady ? '#9ce0ae' : '#547972');
       const want = s.reveal === 'open' ? 0 : s.seeThrough ? 0.14 : 1;
       roofMat.opacity += (want - roofMat.opacity) * (1 - Math.exp(-dt * 4));
       roofSnow.opacity = roofMat.opacity;

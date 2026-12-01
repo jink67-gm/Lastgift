@@ -20,10 +20,12 @@ export const CH2 = {
 
   /** 2인 팀: 문 앞 받침대(쉼터)와 덧문 걸쇠 */
   stand: { x: 0, z: 4.4, w: 2.0, d: 0.9, zone: 0.9 },
-  latch: { x: 1.65, z: 2.45, range: 0.9 },
+  latch: { x: 0.43, z: 1.47, range: 0.76 },
+  doorWalkX: -0.475,
+  indoorStand: { x: 0, z: -4.45, w: 1.1, d: 1.65, zone: 0.35 },
 
   /** 작업대와 빨간 코트. 상자를 긴 쪽이 x축을 따라 놓이게 올려야 한다 */
-  bench: { x: 0, z: -9, w: 2.12, d: 1.16, zone: 0.6, yaw: Math.PI / 2, yawTolerance: (20 * Math.PI) / 180 },
+  bench: { x: 0, z: -9, w: 2.12, d: 1.16, zone: 0.34, yaw: Math.PI / 2, yawTolerance: (12 * Math.PI) / 180 },
   coat: { x: 0, z: -10.7 },
 
   crateStart: { x: 2.5, z: 23.2, yaw: Math.PI / 2 },
@@ -41,7 +43,7 @@ export const CH2 = {
   } as Record<SpaceId, Bounds>,
 
   laneGate: { z: 15, halfGap: 1.35, control: { x: 2.1, z: 15.7, range: 0.85 } },
-  fabricCart: { x: 0, z: -7, parkedX: -3.3, control: { x: -1.55, z: -6.15, range: 0.85 } },
+  fabricCart: { x: 0, z: -7, parkedX: -3.3, control: { x: 1.38, z: -6.28, range: 0.85 } },
   // 광장 하역 발판과 돌담 사이, 짐을 세로로 돌려야 통과하는 반입 골목.
   alleyWalls: [
     { x: -3.16, z: 19.55, w: 5.68, d: 1.9 },
@@ -88,3 +90,8 @@ export const LANE_GATE_CLOSED = box(0, CH2.laneGate.z, CH2.laneGate.halfGap * 2,
 export const FABRIC_CART = box(CH2.fabricCart.x, CH2.fabricCart.z, 2.1, 1.25);
 export const PARKED_FABRIC_CART = box(CH2.fabricCart.parkedX, CH2.fabricCart.z, 2.1, 1.25);
 export const DELIVERY_OBSTACLES = [...CH2.alleyWalls, CH2.dryingRack].map(({ x, z, w, d }) => box(x, z, w, d));
+
+/** 오른쪽 문짝만 닫혀 있다. 짐에는 손을 다치지 않도록 문틀 여유를 둔다. */
+export const HALF_DOOR = box(CH2.door.halfGap / 2, CH2.door.z, CH2.door.halfGap, 0.24);
+export const HALF_DOOR_CARRY = box(CH2.door.halfGap / 2 - 0.1, CH2.door.z, CH2.door.halfGap + 0.2, 0.24);
+export const CART_SWEEP = box(CH2.fabricCart.parkedX / 2, CH2.fabricCart.z, 2.1 - CH2.fabricCart.parkedX, 1.25);

@@ -26,7 +26,6 @@ type Pid = keyof typeof KEYS;
 
 const GRIP = 1.15;
 const STAND = { x: 0, z: 4.4 };
-const LATCH = { x: 1.65, z: 2.45 };
 const BENCH = { x: 0, z: -9, yaw: Math.PI / 2 };
 
 const st = (page: Page) => page.evaluate(() => window.__lastgift.sewing()) as Promise<S>;
@@ -143,17 +142,18 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   await carry(page, { x: 2.25, z: 8, yaw: Math.PI });
   await carry(page, { ...STAND, yaw: Math.PI }, { tol: 0.15 });
 
-  // 3) 받침대에 내려놓고, 2P가 걸쇠를 건 뒤 다시 함께 든다
+  // 3) 받침대 → 왼쪽 문틈 → 안쪽 빗장으로 문 열기
   await page.keyboard.press('Enter', { delay: 90 });
   await expect.poll(async () => (await st(page)).crate.place).toBe('stand');
   s = await st(page);
-  await walk(page, 'p1', LATCH, 0.3);
+  await walk(page, 'p1', { x: CH2.doorWalkX, z: 3.1 }, 0.12);
+  await walk(page, 'p1', { x: CH2.doorWalkX, z: 1.04 }, 0.12);
+  await walk(page, 'p1', CH2.latch, 0.25);
   await page.keyboard.press('Enter', { delay: 90 });
   await expect.poll(async () => (await st(page)).door.latched).toBe(true);
-  s = await st(page);
-  expect(s.door.open).toBe(true);
-  await page.waitForTimeout(400);
-  await shot(page, 'ch2_1_latched');
+  await expect.poll(async () => (await st(page)).door.open).toBe(true);
+  await walk(page, 'p1', { x: CH2.doorWalkX, z: 1.05 });
+  await walk(page, 'p1', { x: CH2.doorWalkX, z: 2.75 });
   await walk(page, 'p1', grip(s.crate, 1));
   await page.keyboard.press('Enter', { delay: 90 });
   await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
@@ -221,6 +221,7 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   s = await st(page);
   expect(s.crate.lifted).toBe(true);
   expect(s.handles).toEqual(['p0', 'p1']);
+
 
   // 8) 1P가 E로 내려놓는다 → 작업대 위, 2장 완료(기억 2), 이때 처음으로 체크포인트 저장
   await page.keyboard.press('KeyE', { delay: 90 });

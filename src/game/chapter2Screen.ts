@@ -46,16 +46,6 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
     pointerEvents: 'none',
   });
   host.appendChild(objective);
-  const benchLabel = document.createElement('div');
-  Object.assign(benchLabel.style, {
-    position: 'absolute', transform: 'translate(-50%, -100%)', zIndex: '1',
-    whiteSpace: 'nowrap', background: '#19383e', color: '#fff1cb',
-    border: '1px solid #ffdfa0', borderRadius: '8px', padding: '5px 8px',
-    pointerEvents: 'none', fontSize: 'clamp(11px, 2.8vw, 14px)', fontWeight: '650',
-  });
-  benchLabel.hidden = true;
-  host.appendChild(benchLabel);
-
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#17243a');
   scene.add(new THREE.HemisphereLight('#acbfe2', '#7886aa', 0.85));
@@ -151,7 +141,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const k = o.smooth ? 1 - Math.exp(-o.frame * 15) : 1;
       const c = s.crate;
       const cs = follow('crate', c.x, c.z, c.yaw, k);
-      const height = c.lifted ? 0.35 : c.place === 'stand' ? 0.47 : c.place === 'bench' ? 0.79 : 0;
+      const height = c.lifted ? 0.35 : c.place === 'stand' ? 0.47 : c.place === 'bench' ? 0.855 : 0;
       crateHeight += (height - crateHeight) * (1 - Math.exp(-o.frame * 13));
       crate.position.set(cs.x, crateHeight, cs.z);
       crate.rotation.y = cs.yaw - Math.PI / 2;
@@ -194,24 +184,28 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
           const control = a.target === 'gate' ? CH2.laneGate.control : CH2.fabricCart.control;
           ring.position.set(control.x, 0.03, control.z);
         }
-        else if (a.kind === 'door') ring.position.set(CH2.door.x, 0.03, CH2.door.z + 0.4);
+        else if (a.kind === 'door') ring.position.set(CH2.door.x, 0.03, CH2.door.z);
         ring.scale.setScalar(0.8 + Math.sin(o.elapsed * 6) * 0.05);
       });
 
-      const reveal = s.space === 'workshop' ? 'open' : s.door.open ? 'glimpse' : 'hidden';
       // 팀원이나 재봉틀이 통로·작업실 입구에 있으면 앞을 가리는 벽을 반투명하게(뒤의 친구도 계속 보인다)
       const inPassage = (z: number) => z < CH2.door.z + 0.7 && z > CH2.boundaryZ - 2;
       const seeThrough = s.players.some((p) => p.connected && inPassage(p.z)) || inPassage(c.z);
+      const reveal = s.space === 'workshop' ? 'open' : seeThrough ? 'glimpse' : 'hidden';
       const gateOpen = s.route?.gateOpen ?? true;
       const cartParked = s.route?.cartParked ?? true;
       const alignment = benchAlignment(s);
       const benchReady = alignment === 'ready' && c.lifted;
-      const instruction = s.delivered ? '' : !gateOpen ? s.route?.relayed ? '황동 레버를 당겨 수선집 뒷문 열기'
+      const instruction = s.delivered || !o.canPlay ? '' : !gateOpen ? s.route?.relayed ? '황동 레버를 당겨 수선집 마당 대문 열기'
         : c.z > 22.4 && !c.lifted ? '재봉틀의 양쪽 손잡이를 잡고 손수레 옆 골목으로 가요'
         : c.z > 18.6 ? '담 모퉁이에서 한 명은 멈추고 짝은 돌아요 · 짐을 세로로 통과시키기'
         : '노란 하역칸에서 교대 · 다른 요정이 금색 손잡이를 잡고 함께 들어요'
-        : s.space === 'workshop' ? cartParked ? benchReady ? '지금 행동 버튼으로 작업대에 올리기' : alignment === 'turn' ? '상자의 긴 변을 매트에 그려진 방향과 맞추기' : '파란 매트가 깔린 작업대로 재봉틀 옮기기' : '상자를 잠시 놓고 손잡이를 눌러 원단 수레 옮기기'
-        : c.z > 8.6 ? '건조대 오른쪽 빈 길로 재봉틀을 옮겨요' : !s.door.latched ? '덧문 앞 받침대에서 쉬고 벽의 걸쇠 걸기' : '재봉틀을 세로로 돌려 좁은 통로 지나기';
+        : s.space === 'workshop' ? benchReady ? '재봉틀을 작업대에 내려요.'
+          : !cartParked && c.z > CH2.fabricCart.z ? '길을 막은 원단 수레는 옆으로 밀 수 있어요.'
+          : '재봉틀을 작업대의 두 나무 받침에 가로로 놓아요.'
+        : c.z > 8.6 ? '건조대 오른쪽 길로 재봉틀을 옮겨요.'
+        : s.door.open ? '두 요정이 함께 재봉틀을 들고 작업실로 가요.'
+        : '왼쪽 문틈은 빈손으로 지나갈 수 있어요. 안쪽 빗장을 올려 문을 넓혀요.';
       if (objective.textContent !== instruction) objective.textContent = instruction;
       objective.hidden = !instruction;
       objective.style.bottom = document.body.classList.contains('touch-on')
@@ -236,16 +230,6 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       }
       camera.position.copy(camTarget).add(camOffset);
       camera.lookAt(camTarget);
-      if (s.space === 'workshop' && !s.delivered) {
-        camera.updateMatrixWorld();
-        v.set(CH2.bench.x, 1.78, CH2.bench.z).project(camera);
-        benchLabel.hidden = Math.abs(v.x) > 0.8 || Math.abs(v.y) > 0.82;
-        benchLabel.style.left = `${(v.x + 1) * 50}%`;
-        benchLabel.style.top = `${(1 - v.y) * 50}%`;
-        benchLabel.style.color = benchReady ? '#a5ffd6' : '#fff1cb';
-        const label = benchReady ? '여기에 올리기 ↓' : '재봉틀 놓는 곳 ↓';
-        if (benchLabel.textContent !== label) benchLabel.textContent = label;
-      } else benchLabel.hidden = true;
       renderer.render(scene, camera);
       return mine;
     },

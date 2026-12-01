@@ -162,6 +162,42 @@ describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → �
     expect(sim.s.crate.z).toBeGreaterThan(20.5);
   });
 
+  it('한 짝만 열린 덧문은 맨몸으로 지날 수 있지만 재봉틀을 들면 걸린다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    const crate = { ...sim.s.crate, x: CH2.doorWalkX, z: 4.45, yaw: Math.PI, lifted: true };
+    sim.s = {
+      ...sim.s,
+      crate,
+      handles: ['a', 'b'],
+      players: sim.s.players.map((p, i) => {
+        const handle = i === 0 ? 0 : 1;
+        return { ...p, ...gripPos(crate, handle), holding: handle };
+      }),
+    };
+    const forward = groundToScreen({ x: 0, z: -1 }, YAW);
+    for (let i = 0; i < 180; i++) sim.tick({ a: { move: forward }, b: { move: forward } });
+    expect(sim.s.crate.z).toBeGreaterThan(2.86);
+    expect(sim.s.door.open).toBe(false);
+  });
+
+  it('세 번째 요정은 짐을 든 상태에서도 수레 길이 비어 있으면 수레를 밀 수 있다', () => {
+    const sim = new Sim(['a', 'b', 'c'], true);
+    const crate = { ...sim.s.crate, x: 0, z: -4.45, yaw: Math.PI, lifted: true };
+    sim.s = {
+      ...sim.s,
+      space: 'workshop',
+      crate,
+      handles: ['a', 'b'],
+      players: sim.s.players.map(p => p.id === 'c' ? { ...p, ...CH2.fabricCart.control } : {
+        ...p, ...gripPos(crate, p.id === 'a' ? 0 : 1), holding: p.id === 'a' ? 0 : 1,
+      }),
+    };
+    expect(planAction(sim.s, 'c')).toEqual({ kind: 'clear', target: 'cart' });
+    sim.press('c');
+    expect(sim.s.route?.cartParked).toBe(true);
+    expect(sim.s.crate.lifted).toBe(true);
+  });
+
   it('앞 요정이 먼저 문을 넘고 뒤 요정이 문턱에서 멈췄다가 따라가도, 같은 재봉틀을 계속 든 채 작업대에 내려놓는다', () => {
     const sim = new Sim(['a', 'b'], true);
     sim.walk('a', { x: 3.65, z: 24.5 });
@@ -198,17 +234,18 @@ describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → �
     sim.carry({ x: 2.25, z: 12.8, yaw: Math.PI });
     sim.carry({ x: 2.25, z: 8, yaw: Math.PI });
     sim.carry({ x: CH2.stand.x, z: CH2.stand.z, yaw: Math.PI });
-    sim.carry({ x: CH2.stand.x, z: CH2.stand.z, yaw: Math.PI });
-    // 3) 받침대에 내려놓고 쉬는 동안 b가 걸쇠를 건다
+    // 3) 받침대에 내려놓고 b가 안쪽에서 빗장을 풀어 문을 연다
     sim.press('b');
     expect(sim.s.crate.place).toBe('stand');
     expect(sim.s.crate.lifted).toBe(false);
+    sim.walk('b', { x: CH2.doorWalkX, z: 3.1 });
+    sim.walk('b', { x: CH2.doorWalkX, z: 1.04 });
     sim.walk('b', CH2.latch);
     sim.press('b');
     expect(sim.s.door.latched).toBe(true);
-    sim.tick();
     expect(sim.s.door.open).toBe(true);
-    // 4) 다시 함께 든다
+    sim.walk('b', { x: CH2.doorWalkX, z: 1.05 });
+    sim.walk('b', { x: CH2.doorWalkX, z: 2.75 });
     sim.walk('b', gripPos(sim.s.crate, 1));
     sim.press('b');
     expect(sim.s.crate.lifted).toBe(true);
@@ -257,6 +294,7 @@ describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → �
     // 8) 작업실 안에서 작업대 쪽으로 옮기고 긴 쪽을 작업대와 맞춘다
     sim.carry({ x: 0, z: -4.45, yaw: Math.PI });
     sim.press('b');
+    expect(sim.s.crate.place).toBe('stand');
     sim.walk('b', CH2.fabricCart.control);
     sim.press('b');
     expect(sim.s.route?.cartParked).toBe(true);

@@ -8,7 +8,7 @@
 // - 팀원(연결 중)과 재봉틀이 모두 통로 끝을 넘으면 작업실을 한 번만 확정한다(체크포인트는 그대로).
 import { moveCircle, obbCorners, obbOverlaps, overlaps, type Collider, type ObbCollider } from './collision';
 import { screenToGround } from './screenSpace';
-import { DELIVERY_OBSTACLES, CH2, FABRIC_CART, LANE_GATE_CLOSED, PARKED_FABRIC_CART, type SpaceId } from '../data/chapter2';
+import { DELIVERY_OBSTACLES, CH2, CART_SWEEP, HALF_DOOR, HALF_DOOR_CARRY, FABRIC_CART, LANE_GATE_CLOSED, PARKED_FABRIC_CART, type SpaceId } from '../data/chapter2';
 import { SEWING_LAYOUTS, type SewingLayout, type SewingLayoutId } from '../data/sewingLayouts';
 
 export const ELF_R = 0.35;
@@ -152,7 +152,7 @@ export function createSewing(playerIds: readonly string[], layout: SewingLayoutI
 function worldColliders(s: SewingState): Collider[] {
   const L = layoutOf(s);
   const out: Collider[] = [...L.walls];
-  if (L.door && !s.door.open) out.push(L.door.closed);
+  if (L.door && !s.door.open) out.push(s.route ? HALF_DOOR : L.door.closed);
   if (L.spaces && s.space === 'yard') out.push(L.spaces.waitWall);
   if (s.route) {
     out.push(...DELIVERY_OBSTACLES, s.route.cartParked ? PARKED_FABRIC_CART : FABRIC_CART);
@@ -175,7 +175,10 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
     else options.push({ d: d + 0.01, a: { kind: 'handover', handle: h } });
   }
   const L = layoutOf(s);
-  if (L.door && L.latch && !s.door.latched) {
+  if (s.route && !s.door.open && p.z < CH2.door.z - 0.26 && dist(p, CH2.latch) <= CH2.latch.range) {
+    return { kind: 'latch' };
+  }
+  if (!s.route && L.door && L.latch && !s.door.latched) {
     const dl = dist(p, L.latch);
     if (dl <= L.latch.range) options.push({ d: dl, a: { kind: 'latch' } });
     const dd = dist(p, L.door);
@@ -189,9 +192,9 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
   if (s.route && s.space === 'workshop' && !s.route.cartParked) {
     const cart = CH2.fabricCart.control;
     const d = dist(p, cart);
-    const occupied = s.players.some(q => q.connected && overlaps(q, ELF_R, PARKED_FABRIC_CART))
-      || obbOverlaps(crateObb(s.crate), PARKED_FABRIC_CART);
-    if (d <= cart.range && !occupied) options.push({ d, a: { kind: 'clear', target: 'cart' } });
+    const occupied = s.players.some(q => q.connected && q.id !== p.id && overlaps(q, ELF_R, CART_SWEEP))
+      || obbOverlaps(crateObb(s.crate), CART_SWEEP);
+    if (d <= cart.range && !occupied) return { kind: 'clear', target: 'cart' };
   }
   options.sort((a, b) => a.d - b.d);
   return options[0]?.a ?? { kind: 'none' };
@@ -207,7 +210,7 @@ function angleDiffMod(a: number, b: number, period: number): number {
 
 export function benchAlignment(s: SewingState): 'blocked' | 'approach' | 'turn' | 'ready' {
   const { bench, spaces } = layoutOf(s);
-  if ((s.route && !s.route.cartParked) || (spaces && s.space !== 'workshop')) return 'blocked';
+  if (spaces && s.space !== 'workshop') return 'blocked';
   if (dist(s.crate, bench) > bench.zone) return 'approach';
   if (angleDiffMod(s.crate.yaw, bench.yaw, Math.PI) > bench.yawTolerance) return 'turn';
   return 'ready';
@@ -217,6 +220,7 @@ function placeFor(s: SewingState): CratePlace {
   const L = layoutOf(s);
   if (benchAlignment(s) === 'ready') return 'bench';
   if (L.stand && dist(s.crate, L.stand) <= L.stand.zone) return 'stand';
+  if (s.route && s.space === 'workshop' && dist(s.crate, CH2.indoorStand) <= CH2.indoorStand.zone) return 'stand';
   return 'ground';
 }
 
@@ -248,6 +252,7 @@ function crateFits(s: SewingState, c: { x: number; z: number; yaw: number }, car
   const world = worldColliders(s);
   const obb = crateObb(c);
   if (world.some((w) => obbOverlaps(obb, w))) return false;
+  if (s.route && !s.door.open && obbOverlaps(obb, HALF_DOOR_CARRY)) return false;
   const free = s.players.filter((q) => q.connected && q.holding === null);
   if (free.some((q) => obbOverlaps(obb, { kind: 'circle', x: q.x, z: q.z, r: ELF_R }))) return false;
   const b = layoutOf(s).bounds;
@@ -383,8 +388,9 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     } else if (a.kind === 'clear' && s.route) {
       s = { ...s, route: a.target === 'gate' ? { ...s.route, gateOpen: true } : { ...s.route, cartParked: true } };
     } else if (a.kind === 'latch') {
-      s = { ...s, door: { ...s.door, latched: true } };
+      s = { ...s, door: { ...s.door, latched: true, open: s.route ? true : s.door.open } };
       fx.push({ type: 'latched', playerId: p.id });
+      if (s.route) fx.push({ type: 'doorOpened' });
     } else if (a.kind === 'door') {
       s = { ...s, door: { ...s.door, openTimer: DOOR_OPEN_SEC } };
     }
@@ -456,7 +462,7 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
 
 function updateDoor(s: SewingState, inputs: Record<string, SewingInput>, dt: number, fx: SewingEvent[]): SewingState {
   const door = layoutOf(s).door;
-  if (!door) return s;
+  if (!door || s.route) return s;
   const held = s.players.some((p) => p.connected && p.holding === null && inputs[p.id]?.actionHeld && dist(p, door) <= DOOR_RANGE);
   const openTimer = Math.max(0, s.door.openTimer - dt);
   // 문틀(문이 닫히며 지나갈 자리)에 누가 있거나 상자가 걸쳐 있으면 닫지 않는다

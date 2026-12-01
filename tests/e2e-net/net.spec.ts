@@ -26,7 +26,6 @@ const call = <T>(page: Page, name: string, ...args: unknown[]) =>
 
 const GRIP = 1.15;
 const STAND = { x: 0, z: 4.4 };
-const LATCH = { x: 1.65, z: 2.45 };
 const BENCH = { x: 0, z: -9, yaw: Math.PI / 2 };
 const KEYS = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', act: 'KeyE' };
 
@@ -228,10 +227,14 @@ test('두 기기: 초대 링크로 연결 → 2인 걸쇠 → 앞 요정 먼저�
   await team.carry({ ...STAND, yaw: Math.PI }, { tol: 0.15 });
   await team.press('p1');
   expect((await team.st()).crate.place).toBe('stand');
-  await team.walk('p1', LATCH, 0.3);
+  await team.walk('p1', { x: CH2.doorWalkX, z: 3.1 }, 0.12);
+  await team.walk('p1', { x: CH2.doorWalkX, z: 1.04 }, 0.12);
+  await team.walk('p1', CH2.latch, 0.25);
   await team.press('p1');
-  s = await team.st();
-  expect(s.door.latched).toBe(true);
+  await expect.poll(async () => (await team.st()).door.latched).toBe(true);
+  await expect.poll(async () => (await team.st()).door.open).toBe(true);
+  await team.walk('p1', { x: CH2.doorWalkX, z: 1.05 });
+  await team.walk('p1', { x: CH2.doorWalkX, z: 2.75 });
   await team.walk('p1', grip(s.crate, 1));
   await team.press('p1');
   expect((await team.st()).crate.lifted).toBe(true);
