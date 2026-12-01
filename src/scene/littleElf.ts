@@ -27,6 +27,28 @@ export const GAIT = {
   /** 가벼운 선물은 3.6 m/s로 들고 뛴다 → 동작을 그만큼 빠르게 할 수 있게 */
   maxRate: 4.5,
 };
+/**
+ * 사람 걸음의 관절 각도(한 주기 0~1, 왼발이 땅에 닿는 순간 0, 라디안). 보행 분석 교과서의 평균 곡선(Winter, Perry)을
+ * 몇 점으로 줄인 것: 엉덩이는 닿을 때 앞으로 약 30° → 밀어낼 때 뒤로 약 10°, 무릎은 닿은 뒤 15~20° 굽혀 충격을 받고
+ * 발을 떼며 60° 넘게 굽혀 발을 들어 올린다. 꼬마 요정은 종종걸음이라 조금 크게 쓴다.
+ */
+const DEG = Math.PI / 180;
+function gaitCurve(keys: readonly (readonly [number, number])[]) {
+  return (u: number) => {
+    const x = ((u % 1) + 1) % 1;
+    let i = 0;
+    while (i < keys.length - 2 && x > keys[i + 1]![0]) i++;
+    const [u0, a0] = keys[i]!, [u1, a1] = keys[i + 1]!;
+    const f = (x - u0) / (u1 - u0);
+    const s = (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, f)))) / 2;
+    return (a0 + (a1 - a0) * s) * DEG;
+  };
+}
+const HIP_FLEX = gaitCurve([[0, 32], [0.12, 28], [0.3, 8], [0.5, -14], [0.6, -6], [0.75, 24], [0.88, 36], [1, 32]]);
+const KNEE_FLEX = gaitCurve([[0, 6], [0.15, 22], [0.35, 6], [0.5, 10], [0.62, 42], [0.73, 68], [0.85, 40], [0.95, 8], [1, 6]]);
+const ARM_SWING = gaitCurve([[0, 24], [0.5, -20], [1, 24]]);
+/** 한 걸음 주기(두 걸음)에 나아가는 거리 = 엉덩이 높이 × STRIDE */
+const STRIDE = 2.4;
 /** 가벼운 선물을 들 때 위팔을 내리는 각(라디안) */
 const CARRY_LOWER = 0.45;
 /** 들고 있는 물건 자리를 두 손 가운데에서 앞으로(m, 요정 크기 1 기준) */
@@ -128,21 +150,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
   // 다리·팔 흔들기를 키우는 기준(서 있을 때 뼈 방향)
   const restQ = new Map<THREE.Bone, THREE.Quaternion>();
   for (const b of [B.thl, B.thr, B.shl, B.shr, B.ul, B.ur]) if (b) restQ.set(b, b.quaternion.clone());
-  const _d = new THREE.Quaternion(), _ax = new THREE.Vector3();
-  /** 이번 동작 값이 서 있을 때에서 벗어난 만큼을 k배로 */
-  const amplify = (b: THREE.Bone | null, k: number) => {
-    const r0 = b && restQ.get(b);
-    if (!b || !r0 || Math.abs(k - 1) < 1e-3) return;
-    _d.copy(r0).invert().multiply(b.quaternion); // 서 있을 때 기준 회전
-    const w = Math.min(1, Math.max(-1, _d.w));
-    let ang = 2 * Math.acos(w);
-    if (ang > Math.PI) ang -= Math.PI * 2;
-    const sn = Math.sqrt(1 - w * w);
-    if (sn < 1e-5) return;
-    _ax.set(_d.x / sn, _d.y / sn, _d.z / sn);
-    _d.setFromAxisAngle(_ax, ang * k);
-    b.quaternion.copy(r0).multiply(_d);
-  };
+  const _ax = new THREE.Vector3();
   // 애니메이션 믹서는 값이 바뀌지 않은 뼈를 다시 쓰지 않는다(들고 서 있기처럼 팔이 멈춘 동작).
   // 그러면 매 화면 더한 회전이 쌓여 팔이 점점 올라간다 → 더하기 전의 깨끗한 값을 두고, 믹서 전에 되돌리고 믹서 뒤에 다시 잰다
   const touched = [B.ul, B.ur, B.fl, B.fr, B.spine, B.head, B.thl, B.thr, B.shl, B.shr].filter((b): b is THREE.Bone => !!b);
@@ -150,6 +158,20 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
   let speed = 0;
   /** 걷기 세기(0~1): 서고 걷기 사이를 부드럽게(몸 들썩임·기울기·엉덩이 흔들기) */
   let walkW = 0;
+  /** 걸음 주기(0~1, 왼발이 땅에 닿는 순간 0) */
+  let gaitPh = 0;
+  const _jq = new THREE.Quaternion();
+  /** 뼈를 서 있는 자세에서 X축으로 angle만큼(옆 벌림 side는 axis2 축) 돌린 자세로, 세기 w만큼 옮긴다 */
+  const setJoint = (b: THREE.Bone | null, angle: number, w: number, axis2?: THREE.Vector3, side = 0) => {
+    const r0 = b && restQ.get(b);
+    if (!b || !r0) return;
+    _jq.copy(b.quaternion);
+    b.quaternion.copy(r0);
+    turn(b, X, angle);
+    if (axis2 && side) turn(b, axis2, side);
+    const target = b.quaternion.clone();
+    b.quaternion.copy(_jq).slerp(target, Math.min(1, w));
+  };
   /** 보이는 방향(라디안): 판정 방향이 8방향으로 툭 바뀌어도 몸은 빠르게 돌아선다 */
   let shownYaw = NaN;
   const lastPos = new THREE.Vector3(NaN, 0, 0);
@@ -346,15 +368,25 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
         crossTo(actionOf(gait), clipOverride, 0.25);
         clipOverride = null;
       }
-      // 걸을 때 다리·팔 흔들기를 키운다(연출 동작 중에는 원래대로)
-      if (moving && !clipOverride && (gait === 'walk' || gait === 'carryWalk')) {
-        amplify(B.thl, g.thigh);
-        amplify(B.thr, g.thigh);
-        amplify(B.shl, g.shin);
-        amplify(B.shr, g.shin);
-        if (gait === 'walk') {
-          amplify(B.ul, g.arm);
-          amplify(B.ur, g.arm);
+      // 걸음: 모델의 짧은 Walk를 키우면 무릎이 거의 안 굽어 목각 인형 같았다 →
+      // 사람 걸음 관절 각도 곡선(보행 분석 자료의 엉덩이·무릎 굽힘, 한 걸음 주기)으로 다리를 직접 움직이고 팔은 반대로 흔든다.
+      // 주기는 실제로 간 거리로 나아간다(발이 미끄러져 보이지 않게, 한 주기 = 두 걸음 = 엉덩이 높이의 STRIDE배)
+      gaitPh = (gaitPh + (speed * dt) / Math.max(0.05, hipH * scale * STRIDE)) % 1;
+      if (walkW > 0.01 && !clipOverride && (gait === 'walk' || gait === 'carryWalk')) {
+        const heavy = gait === 'carryWalk';
+        const amp = heavy ? 0.65 : 1;
+        const legs: [THREE.Bone | null, THREE.Bone | null, number][] = [
+          [B.thl, B.shl, gaitPh],
+          [B.thr, B.shr, (gaitPh + 0.5) % 1],
+        ];
+        for (const [th, sh, ph] of legs) {
+          setJoint(th, -HIP_FLEX(ph) * amp, walkW);
+          setJoint(sh, KNEE_FLEX(ph) * amp, walkW);
+        }
+        if (!heavy) {
+          // 팔: 반대쪽 다리와 함께 앞으로(왼팔 ↔ 오른다리)
+          setJoint(B.ul, -ARM_SWING(gaitPh + 0.5), walkW, Z, 0.12);
+          setJoint(B.ur, -ARM_SWING(gaitPh), walkW, Z, -0.12);
         }
       }
 
@@ -382,11 +414,10 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
       walkW += ((walking ? Math.min(1, speed / Math.max(0.3, scale0 * 1.2)) : 0) - walkW) * (1 - Math.exp(-dt * 10));
       // 3) 발을 디딜 때마다 몸이 살짝 들썩이고, 앞으로 조금 기울고, 엉덩이가 좌우로 흔들리며 윗몸·고개는 반대로 비튼다
       if (walkW > 0.01) {
-        const act = gait === 'carryWalk' ? A.carryWalk : A.walk;
-        const dur = act?.getClip().duration || 1;
-        const ph = ((act?.time ?? timeSec) / dur) * Math.PI * 2;
+        const ph = gaitPh * Math.PI * 2;
         const heavy = gait === 'carryWalk';
-        model.position.y += (heavy ? 0.018 : 0.04) * Math.abs(Math.cos(ph)) * walkW;
+        // 몸은 한 발로 디디고 선 순간(주기 30%·80%)에 가장 높고, 발을 내딛는 순간에 가장 낮다
+        model.position.y += (heavy ? 0.018 : 0.035) * (0.5 + 0.5 * Math.cos(4 * Math.PI * (gaitPh - 0.3))) * walkW - (heavy ? 0.01 : 0.02) * walkW;
         model.rotation.x = (heavy ? 0.03 : 0.1) * walkW;
         model.rotation.z = (heavy ? 0.03 : 0.06) * Math.sin(ph) * walkW;
         turn(B.spine, Y, (heavy ? 0.04 : 0.14) * Math.sin(ph) * walkW);
