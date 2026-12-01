@@ -28,21 +28,23 @@ function climbHeight(t: number): number {
   return 0.92 * (1 - (t - 0.75) / 0.25) ** 1.6;
 }
 
-const SHOVEL_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05, 0, 0));
-
 /** 삽: 나무 자루 + 손잡이 + 쇠 날(원점은 자루 가운데) */
 function createShovel(): THREE.Group {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: '#8a6a4a', roughness: 0.9 });
-  const steel = new THREE.MeshStandardMaterial({ color: '#9aa7b4', metalness: 0.5, roughness: 0.45 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 8), wood);
+  const wood = new THREE.MeshStandardMaterial({ color: '#c99a62', roughness: 0.8 });
+  const red = new THREE.MeshStandardMaterial({ color: '#d23a3a', roughness: 0.6 });
+  const steel = new THREE.MeshStandardMaterial({ color: '#cfd8e2', metalness: 0.4, roughness: 0.4 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.25, 8), wood);
   g.add(shaft);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.05), wood);
-  grip.position.y = 0.56;
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.07), red);
+  grip.position.y = 0.64;
   g.add(grip);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.03), steel);
-  blade.position.y = -0.68;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.04), steel);
+  blade.position.y = -0.8;
   g.add(blade);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), red);
+  collar.position.y = -0.56;
+  g.add(collar);
   g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
   return g;
 }
@@ -217,9 +219,10 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
           e.root.updateMatrixWorld(true);
           const f = e.carryFrame?.(cf.pos, cf.quat) ? cf : null;
           if (f) {
+            // 두 손에 비스듬히: 자루 끝은 어깨 뒤 위로, 날은 앞 아래로(삽질할 때 날을 더 내린다)
+            const dig = Math.max(0, Math.sin(Math.min(1, (o.elapsed - (digAt.get(p.id) ?? -9)) / 0.4) * Math.PI));
             shovel.position.copy(f.pos);
-            // 두 손에 비스듬히: 날이 앞 아래로
-            shovel.quaternion.copy(f.quat).multiply(SHOVEL_TILT);
+            shovel.quaternion.setFromEuler(new THREE.Euler(-0.75 + 0.6 * dig, ps.yaw, 0, 'YXZ'));
           }
         }
         bars[i]!.group.position.set(ps.x, 2.05, ps.z);
@@ -257,8 +260,8 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       shovel.visible = true;
       if (!r?.shovel) {
         // 울타리에 기대 세워 둔 삽
-        shovel.position.set(CH2.shovel.x, 0.62, CH2.fence.z + 0.2);
-        shovel.rotation.set(-0.28, 0, 0.12);
+        shovel.position.set(CH2.shovel.x, 0.98, CH2.fence.z + 0.32);
+        shovel.rotation.set(-0.25, 0, 0.1);
       }
       view.update(o.frame, {
         reveal, delivered: s.delivered, timeSec: o.elapsed, seeThrough, benchReady,
