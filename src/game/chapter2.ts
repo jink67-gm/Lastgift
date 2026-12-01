@@ -203,6 +203,10 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('test') || isAdmin()) {
     (window as unknown as Record<string, unknown>).__lastgift = {
       sewing: () => JSON.parse(JSON.stringify(sewing)) as SewingState,
+      /** 시험·화면 점검: 상태를 통째로 바꾼다(장면 촬영용) */
+      setSewing: (next: SewingState) => {
+        sewing = JSON.parse(JSON.stringify(next)) as SewingState;
+      },
       sewingEvents: () => events.map((e) => ({ ...e })),
       clip: () => (clip ? { t: clip.t, mode: clip.mode() } : clipDone ? 'done' : null),
       skipClip: () => clip?.skip(),

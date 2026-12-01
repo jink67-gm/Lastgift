@@ -8,32 +8,33 @@ export type SpaceId = 'yard' | 'workshop';
 const box = (x: number, z: number, w: number, d: number): Collider => ({ kind: 'box', x, z, hx: w / 2, hz: d / 2 });
 const circle = (x: number, z: number, r: number): Collider => ({ kind: 'circle', x, z, r });
 
+/** 수선집 뒷마당 울타리(이 선 바깥 = 뒷골목 출발, 안쪽 = 뒷마당) */
+export const FENCE_Z = 18.4;
+const FENCE_T = 0.24;
+/** 울타리문 반 너비: 재봉틀 상자(폭 0.8)를 세로로 세워야만 지나간다 */
+const GATE_HALF = 0.65;
+
 export const CH2 = {
   bounds: { minX: -6, maxX: 6, minZ: -12, maxZ: 26 } as Bounds,
 
-  /** 덧문(뒤뜰과 통로 사이). 문틈 반 너비 */
+  /** 덧문(뒤뜰과 통로 사이). 2장 새 배치에서는 늘 열려 있다(문틀만 남는다) */
   door: { x: 0, z: 2, halfGap: 0.95 },
   /** 통로 끝 = 작업실 입구. 이 선을 팀원·재봉틀이 모두 넘으면 작업실로 확정 */
   boundaryZ: -2,
   /** 확정 전에 먼저 넘어온 요정이 기다릴 수 있는 곳의 끝(작은 대기 구역) */
   waitZ: -5.6,
 
-  /** 2인 팀: 문 앞 받침대(쉼터)와 덧문 걸쇠 */
-  stand: { x: 0, z: 4.4, w: 2.0, d: 0.9, zone: 0.9 },
-  latch: { x: 0.43, z: 1.47, range: 0.76 },
-  doorWalkX: -0.475,
-  indoorStand: { x: 0, z: -4.45, w: 1.1, d: 1.65, zone: 0.35 },
-
   /** 작업대와 빨간 코트. 상자를 긴 쪽이 x축을 따라 놓이게 올려야 한다 */
-  bench: { x: 0, z: -9, w: 2.12, d: 1.16, zone: 0.34, yaw: Math.PI / 2, yawTolerance: (12 * Math.PI) / 180 },
+  bench: { x: 0, z: -9, w: 2.12, d: 1.16, zone: 0.45, yaw: Math.PI / 2, yawTolerance: (20 * Math.PI) / 180 },
   coat: { x: 0, z: -10.7 },
 
-  crateStart: { x: 2.5, z: 23.2, yaw: Math.PI / 2 },
+  // 뒷골목: 재봉틀은 가로로 놓여 있다(좁은 울타리문은 세로로 돌려야 지나간다)
+  crateStart: { x: 0.3, z: 23.0, yaw: Math.PI / 2 },
   spawns: [
-    { x: 0.9, z: 24.4 },
-    { x: 4.1, z: 24.4 },
-    { x: 2.5, z: 25.2 },
-    { x: -0.6, z: 24.8 },
+    { x: -1.1, z: 24.5 },
+    { x: 1.7, z: 24.5 },
+    { x: 0.3, z: 25.2 },
+    { x: -2.2, z: 24.9 },
   ],
 
   /** 공간마다 카메라가 볼 범위(팀 중심을 이 안으로 자른다) */
@@ -42,15 +43,32 @@ export const CH2 = {
     workshop: { minX: -2.5, maxX: 2.5, minZ: -9.5, maxZ: -3 },
   } as Record<SpaceId, Bounds>,
 
-  laneGate: { z: 15, halfGap: 1.35, control: { x: 2.1, z: 15.7, range: 0.85 } },
-  fabricCart: { x: 0, z: -7, parkedX: -3.3, control: { x: 1.38, z: -6.28, range: 0.85 } },
-  // 광장 하역 발판과 돌담 사이, 짐을 세로로 돌려야 통과하는 반입 골목.
-  alleyWalls: [
-    { x: -3.16, z: 19.55, w: 5.68, d: 1.9 },
-    { x: 3.70, z: 19.75, w: 4.60, d: 2.3 },
+  // ── 울타리문 열기: ① 나무 상자를 담 앞으로 밀고 밟고 넘어가 안쪽 빗장 ② 삽으로 문 앞 눈더미 치우기 ──
+  fence: { z: FENCE_Z, t: FENCE_T, halfGap: GATE_HALF },
+  /** 밀 수 있는 나무 상자(처음 자리, 반 크기) */
+  climbBox: { x: -3.4, z: 21.6, half: 0.45 },
+  /** 상자를 밟고 넘는 데 걸리는 시간(초) */
+  climbSec: 1.1,
+  /** 문 안쪽 빗장(안에서만 손이 닿는다) */
+  bolt: { x: -0.95, z: FENCE_Z - 0.42, range: 0.8 },
+  /** 문 앞(바깥) 눈더미: 삽으로 layers번 퍼내면 사라진다 */
+  snow: { x: 0, z: FENCE_Z + 0.95, r: 0.75, layers: 3, range: 1.25 },
+  /** 울타리에 기대 세워 둔 삽 */
+  shovel: { x: 1.75, z: FENCE_Z + 0.45, range: 0.85 },
+  /** 삽질 한 번 사이(초) */
+  digSec: 0.45,
+
+  // ── 뒷마당 지그재그: 장작더미(오른쪽) → 빨래 건조대(왼쪽) → 화분들 ──
+  woodpile: { x: 2.8, z: 14.6, w: 6.8, d: 0.9 },
+  dryingRack: { x: -2.5, z: 10.2, w: 7.0, d: 0.5 },
+  pots: [
+    { x: -3.7, z: 15.7, r: 0.36 },
+    { x: -2.5, z: 16.05, r: 0.32 },
+    { x: -4.85, z: 15.9, r: 0.32 },
+    { x: 4.6, z: 10.4, r: 0.36 },
   ],
-  dryingRack: { x: -2, z: 10.15, w: 5.6, d: 0.96 },
-  relayBay: { x: 0.5, z: 17, radius: 1.3 },
+  /** ㄱ자 좁은 통로(폭 2.2 m): 마당 오른쪽에서 위로 → 왼쪽으로 꺾어 → 다시 위로 꺾어 덧문 */
+  corridor: { vx0: 1.8, vx1: 4.0, hz0: 2.15, hz1: 4.35, entryZ: 8.0 },
 
   /** 벽과 장애물(모두에게) */
   walls: [
@@ -60,13 +78,20 @@ export const CH2 = {
     // 통로 양옆 건물(통로 폭 2.6 m)
     box(-3.65, 0, 4.7, 4),
     box(3.65, 0, 4.7, 4),
-    // 뒤뜰 장애물: 수선물 바구니, 창고, 기둥
-    box(-3.9, 6.6, 1.8, 2.8),
-    box(4.6, 5.8, 2.8, 2.0),
-    circle(-4.8, 10.6, 0.15),
-    circle(4.9, 10.6, 0.15),
-    box(-3.675, 15, 4.65, 0.3),
-    box(3.675, 15, 4.65, 0.3),
+    // ㄱ자 통로를 만드는 헛간·담: 안쪽 모퉁이 헛간, 가로 통로 왼쪽 끝 담, 세로 통로 오른쪽 담
+    box(-2.1, 6.175, 7.8, 3.65),
+    box(-3.6, 3.25, 4.8, 2.2),
+    box(5.0, 5.075, 2.0, 5.85),
+    // 울타리(문 양옆)
+    box(-(6.3 + GATE_HALF) / 2, FENCE_Z, 6.3 - GATE_HALF, FENCE_T),
+    box((6.3 + GATE_HALF) / 2, FENCE_Z, 6.3 - GATE_HALF, FENCE_T),
+    // 뒷마당 장애물
+    box(2.8, 14.6, 6.8, 0.9),
+    box(-2.5, 10.2, 7.0, 0.5),
+    circle(-3.7, 15.7, 0.36),
+    circle(-2.5, 16.05, 0.32),
+    circle(-4.85, 15.9, 0.32),
+    circle(4.6, 10.4, 0.36),
     // 작업실 가구: 옛 재봉틀 탁자, 옷 더미
     box(-4.4, -8.2, 2.0, 1.2),
     box(4.4, -6.8, 1.6, 1.6),
@@ -80,18 +105,17 @@ export const CH2 = {
 /** 확정 전에만 있는 보이지 않는 벽: 먼저 넘은 요정은 대기 구역 안에서만 움직인다 */
 export const WAIT_WALL: Collider = { kind: 'box', x: 0, z: CH2.waitZ - 0.1, hx: 6, hz: 0.1 };
 
-/** 닫힌 덧문 */
+/** 닫힌 덧문(옛 배치·시험용) */
 export const DOOR_CLOSED: Collider = { kind: 'box', x: CH2.door.x, z: CH2.door.z, hx: CH2.door.halfGap, hz: 0.12 };
 
 /** 작업대: 맨몸 요정만 막는다(운반 중인 상자와 운반자는 상판 위로 손을 뻗는다) */
 export const BENCH_COLLIDER: Collider = box(CH2.bench.x, CH2.bench.z, CH2.bench.w, CH2.bench.d);
 
-export const LANE_GATE_CLOSED = box(0, CH2.laneGate.z, CH2.laneGate.halfGap * 2, 0.24);
-export const FABRIC_CART = box(CH2.fabricCart.x, CH2.fabricCart.z, 2.1, 1.25);
-export const PARKED_FABRIC_CART = box(CH2.fabricCart.parkedX, CH2.fabricCart.z, 2.1, 1.25);
-export const DELIVERY_OBSTACLES = [...CH2.alleyWalls, CH2.dryingRack].map(({ x, z, w, d }) => box(x, z, w, d));
-
-/** 오른쪽 문짝만 닫혀 있다. 짐에는 손을 다치지 않도록 문틀 여유를 둔다. */
-export const HALF_DOOR = box(CH2.door.halfGap / 2, CH2.door.z, CH2.door.halfGap, 0.24);
-export const HALF_DOOR_CARRY = box(CH2.door.halfGap / 2 - 0.1, CH2.door.z, CH2.door.halfGap + 0.2, 0.24);
-export const CART_SWEEP = box(CH2.fabricCart.parkedX / 2, CH2.fabricCart.z, 2.1 - CH2.fabricCart.parkedX, 1.25);
+/** 닫힌 울타리문 */
+export const GATE_CLOSED: Collider = box(0, FENCE_Z, GATE_HALF * 2, FENCE_T);
+/** 문 앞 눈더미(남은 층만큼) */
+export const snowCollider = (layers: number): Collider => circle(CH2.snow.x, CH2.snow.z, 0.35 + (CH2.snow.r - 0.35) * (layers / CH2.snow.layers));
+/** 나무 상자 */
+export const boxCollider = (b: { x: number; z: number }): Collider => box(b.x, b.z, CH2.climbBox.half * 2, CH2.climbBox.half * 2);
+/** 상자가 울타리 바깥 면에 붙어 있으면 이 z(가운데) */
+export const BOX_AT_FENCE_Z = FENCE_Z + FENCE_T / 2 + CH2.climbBox.half;

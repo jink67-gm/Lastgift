@@ -1,7 +1,7 @@
 // 행동 그림(직접 제작 SVG). 글 대신 그림으로 "지금 누르면 무슨 일이 일어나는지" 보여 준다.
 import type { Action } from '../core/carry';
 
-export type ActionIcon = 'pick' | 'drop' | 'tooHeavy' | 'blocked' | 'swap' | 'latch' | 'door' | 'map' | 'mapClose' | 'signal' | 'throw' | 'plug' | 'crank' | 'switch' | 'peek' | 'bag' | 'give' | 'snowball' | 'none';
+export type ActionIcon = 'pick' | 'drop' | 'tooHeavy' | 'blocked' | 'swap' | 'latch' | 'door' | 'map' | 'mapClose' | 'signal' | 'throw' | 'plug' | 'crank' | 'switch' | 'peek' | 'bag' | 'give' | 'snowball' | 'climb' | 'shovel' | 'dig' | 'none';
 
 const HAND =
   '<path d="M20 44c-5-5-9-11-9-15 0-2 2-3 4-2l5 5V13a3 3 0 0 1 6 0v12V9a3 3 0 0 1 6 0v16V11a3 3 0 0 1 6 0v14-9a3 3 0 0 1 6 0v18c0 7-4 12-10 13h-6c-4 0-6-1-8-3z" fill="#fff" stroke="#1b2433" stroke-width="2.5" stroke-linejoin="round"/>';
@@ -44,6 +44,9 @@ const SVG: Record<ActionIcon, string> = {
   // 건네기: 두 손 위 둥근 유리
   give: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="24" r="14" fill="#dff0ff" stroke="#1b2433" stroke-width="2.5"/><rect x="22" y="36" width="20" height="6" rx="2" fill="#7a4a2e" stroke="#1b2433" stroke-width="2"/><path d="M8 50c8 0 14-6 24-6s16 6 24 6" fill="none" stroke="#ffd84a" stroke-width="5" stroke-linecap="round"/></svg>`,
   // 빈 손: 할 일이 없다
+  climb: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 56h56" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M26 56V30M34 56V30M22 36h16M22 48h16" stroke="#8a6a4a" stroke-width="4" stroke-linecap="round"/><rect x="8" y="42" width="14" height="14" fill="#a5774d" stroke="#1b2433" stroke-width="2.5"/><path d="M14 36C16 16 40 8 50 26m0 0 2-9m-2 9-9-2" fill="none" stroke="#ffd84a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  shovel: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M40 8 22 40" stroke="#8a6a4a" stroke-width="5" stroke-linecap="round"/><path d="M36 6h12" stroke="#1b2433" stroke-width="5" stroke-linecap="round"/><path d="M14 36l14 8-6 12c-4 4-12 0-14-4z" fill="#9aa7b4" stroke="#1b2433" stroke-width="2.5" stroke-linejoin="round"/><path d="M50 30v18m-6-6 6 6 6-6" fill="none" stroke="#ffd84a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  dig: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 56c6-14 20-18 30-10s14 10 22 10z" fill="#fbfdff" stroke="#1b2433" stroke-width="2.5" stroke-linejoin="round"/><path d="M46 6 30 34" stroke="#8a6a4a" stroke-width="5" stroke-linecap="round"/><path d="M22 30l14 8-6 10c-4 3-11 0-12-4z" fill="#9aa7b4" stroke="#1b2433" stroke-width="2.5" stroke-linejoin="round"/><circle cx="14" cy="22" r="4" fill="#fbfdff" stroke="#1b2433" stroke-width="2"/><circle cx="8" cy="34" r="3" fill="#fbfdff" stroke="#1b2433" stroke-width="2"/></svg>`,
   none: `<svg viewBox="0 0 64 64" aria-hidden="true" opacity="0.55">${HAND}</svg>`,
 };
 
@@ -52,8 +55,8 @@ export function iconFor(a: Action): ActionIcon {
 }
 
 /** 2장 운반 행동 → 그림 */
-export function sewingIcon(kind: 'grab' | 'handover' | 'release' | 'latch' | 'door' | 'clear' | 'none'): ActionIcon {
-  return ({ grab: 'pick', handover: 'swap', release: 'drop', clear: 'latch', latch: 'latch', door: 'door', none: 'none' } as const)[kind];
+export function sewingIcon(kind: 'grab' | 'handover' | 'release' | 'latch' | 'door' | 'climb' | 'bolt' | 'shovel' | 'dig' | 'none'): ActionIcon {
+  return ({ grab: 'pick', handover: 'swap', release: 'drop', latch: 'latch', door: 'door', climb: 'climb', bolt: 'latch', shovel: 'shovel', dig: 'dig', none: 'none' } as const)[kind];
 }
 
 export function iconSvg(icon: ActionIcon): string {

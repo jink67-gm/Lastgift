@@ -15,6 +15,38 @@ const CAMERA_PITCH = Math.atan(1 / Math.SQRT2);
 const VIEW_HEIGHT = 12;
 const MAX_ELVES = 4;
 
+/** ㄱ자 통로 안(앞을 가리는 헛간을 반투명하게) */
+function inCorridor(x: number, z: number): boolean {
+  const C = CH2.corridor;
+  return (z > C.hz0 - 0.3 && z < C.hz1 + 0.6 && x > -1.6 && x < C.vx1 + 0.4) || (x > C.vx0 - 0.6 && x < C.vx1 + 0.4 && z > C.hz0 && z < C.entryZ + 1.2);
+}
+
+/** 담 넘기 높이(진행 0~1): 상자 위로 올라섰다가(0.35 m) 울타리를 넘어(1.25 m) 내려선다 */
+function climbHeight(t: number): number {
+  if (t < 0.3) return 0.92 * Math.sin((t / 0.3) * Math.PI * 0.5) ** 2;
+  if (t < 0.75) return 0.92 + 0.4 * Math.sin(((t - 0.3) / 0.45) * Math.PI);
+  return 0.92 * (1 - (t - 0.75) / 0.25) ** 1.6;
+}
+
+const SHOVEL_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05, 0, 0));
+
+/** 삽: 나무 자루 + 손잡이 + 쇠 날(원점은 자루 가운데) */
+function createShovel(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: '#8a6a4a', roughness: 0.9 });
+  const steel = new THREE.MeshStandardMaterial({ color: '#9aa7b4', metalness: 0.5, roughness: 0.45 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 8), wood);
+  g.add(shaft);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.05), wood);
+  grip.position.y = 0.56;
+  g.add(grip);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.03), steel);
+  blade.position.y = -0.68;
+  g.add(blade);
+  g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+  return g;
+}
+
 export interface DrawOptions {
   frame: number;
   elapsed: number;
@@ -119,6 +151,15 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
     return cur;
   };
 
+  // 삽(울타리에 기대 있다가 집으면 두 손에)
+  const shovel = createShovel();
+  scene.add(shovel);
+  const cf = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  /** 요정별 마지막 삽질 시각(팔을 한 번 내리찍는다) */
+  const digAt = new Map<string, number>();
+  const acting = new Map<string, string | null>();
+  let lastDig = { snow: -1, by: '' };
+
   const v = new THREE.Vector3();
   return {
     setLow(low) {
@@ -131,6 +172,11 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
     },
     draw(s, o) {
       const k = o.smooth ? 1 - Math.exp(-o.frame * 15) : 1;
+      if (s.route && s.route.snow !== lastDig.snow) {
+        if (lastDig.snow > s.route.snow && s.route.shovel !== null) digAt.set(s.route.shovel, o.elapsed);
+        else if (lastDig.snow > s.route.snow) digAt.set(lastDig.by, o.elapsed);
+        lastDig = { snow: s.route.snow, by: s.route.shovel ?? lastDig.by };
+      } else if (s.route?.shovel) lastDig.by = s.route.shovel;
       const c = s.crate;
       const cs = follow('crate', c.x, c.z, c.yaw, k);
       const height = c.lifted ? 0.35 : c.place === 'stand' ? 0.47 : c.place === 'bench' ? 0.855 : 0;
@@ -151,9 +197,31 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         }
         const ps = follow(p.id, p.x, p.z, p.facing, k);
         e.root.visible = true;
-        e.root.position.set(ps.x, 0, ps.z);
+        // 담 넘기: 상자 위로 폴짝 → 담 너머로 내려선다(높이만 화면에서 만든다)
+        const climb = s.route?.climb?.id === p.id ? s.route.climb.t : -1;
+        const hop = climb >= 0 ? climbHeight(climb) : 0;
+        e.root.position.set(ps.x, hop, ps.z);
         e.root.rotation.y = ps.yaw;
-        e.animate(o.elapsed, p.moving, { carry: p.holding !== null ? (s.crate.lifted ? 'heavy' : 'grip') : 'none', act: 0, tired: needsSwap(s, p) });
+        const shoveling = s.route?.shovel === p.id;
+        const wantAct = climb >= 0 ? 'HitRecieve' : null;
+        if (acting.get(p.id) !== wantAct) {
+          acting.set(p.id, wantAct);
+          e.act?.(wantAct);
+        }
+        e.animate(o.elapsed, p.moving && climb < 0, {
+          carry: p.holding !== null ? (s.crate.lifted ? 'heavy' : 'grip') : shoveling ? 'light' : 'none',
+          act: shoveling ? Math.max(0, Math.sin(Math.min(1, (o.elapsed - (digAt.get(p.id) ?? -9)) / 0.4) * Math.PI)) : 0,
+          tired: needsSwap(s, p),
+        });
+        if (shoveling) {
+          e.root.updateMatrixWorld(true);
+          const f = e.carryFrame?.(cf.pos, cf.quat) ? cf : null;
+          if (f) {
+            shovel.position.copy(f.pos);
+            // 두 손에 비스듬히: 날이 앞 아래로
+            shovel.quaternion.copy(f.quat).multiply(SHOVEL_TILT);
+          }
+        }
         bars[i]!.group.position.set(ps.x, 2.05, ps.z);
         bars[i]!.group.quaternion.copy(camera.quaternion);
         bars[i]!.set(p.stamina, needsSwap(s, p), p.holding !== null || p.stamina < 100);
@@ -171,11 +239,10 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         if (a.kind === 'grab' || a.kind === 'handover') {
           const g = gripPos(cs, a.handle);
           ring.position.set(g.x, 0.03 + i * 0.005, g.z);
-        } else if (a.kind === 'latch') ring.position.set(CH2.latch.x, 0.03, CH2.latch.z);
-        else if (a.kind === 'clear') {
-          const control = a.target === 'gate' ? CH2.laneGate.control : CH2.fabricCart.control;
-          ring.position.set(control.x, 0.03, control.z);
-        }
+        } else if (a.kind === 'bolt') ring.position.set(CH2.bolt.x, 0.03, CH2.bolt.z);
+        else if (a.kind === 'shovel') ring.position.set(s.route?.shovel ? ps.x : CH2.shovel.x, 0.03, s.route?.shovel ? ps.z : CH2.shovel.z);
+        else if (a.kind === 'dig') ring.position.set(CH2.snow.x, 0.03, CH2.snow.z);
+        else if (a.kind === 'climb' && s.route) ring.position.set(s.route.box.x, 0.03, s.route.box.z);
         else if (a.kind === 'door') ring.position.set(CH2.door.x, 0.03, CH2.door.z);
         ring.scale.setScalar(0.8 + Math.sin(o.elapsed * 6) * 0.05);
       });
@@ -184,11 +251,20 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const inPassage = (z: number) => z < CH2.door.z + 0.7 && z > CH2.boundaryZ - 2;
       const seeThrough = s.players.some((p) => p.connected && inPassage(p.z)) || inPassage(c.z);
       const reveal = s.space === 'workshop' ? 'open' : seeThrough ? 'glimpse' : 'hidden';
-      const gateOpen = s.route?.gateOpen ?? true;
-      const cartParked = s.route?.cartParked ?? true;
+      const r = s.route;
       const alignment = benchAlignment(s);
       const benchReady = alignment === 'ready' && c.lifted;
-      view.update(o.frame, { doorOpen: s.door.open, latched: s.door.latched, reveal, delivered: s.delivered, timeSec: o.elapsed, seeThrough, gateOpen, cartParked, benchReady });
+      shovel.visible = true;
+      if (!r?.shovel) {
+        // 울타리에 기대 세워 둔 삽
+        shovel.position.set(CH2.shovel.x, 0.62, CH2.fence.z + 0.2);
+        shovel.rotation.set(-0.28, 0, 0.12);
+      }
+      view.update(o.frame, {
+        reveal, delivered: s.delivered, timeSec: o.elapsed, seeThrough, benchReady,
+        gateOpen: r?.gateOpen ?? true, bolt: r?.bolt ?? true, snow: r?.snow ?? 0, box: r?.box ?? null,
+        shedFade: [...s.players.filter((p) => p.connected), c].some((q) => inCorridor(q.x, q.z)),
+      });
 
       // 카메라: 연결된 팀원 중심을 따라가되, 확정된 공간의 범위 안으로 자른다(뒤의 친구도 화면에 남는다)
       const live = s.players.filter((p) => p.connected);

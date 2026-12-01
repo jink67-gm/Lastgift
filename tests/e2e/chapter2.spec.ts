@@ -13,7 +13,7 @@ interface S {
   door: { latched: boolean; open: boolean };
   space: 'yard' | 'workshop';
   transition: number;
-  route?: { gateOpen: boolean; cartParked: boolean };
+  route?: { gateOpen: boolean; bolt: boolean; snow: number; shovel: string | null; box: { x: number; z: number }; climb: unknown };
   delivered: boolean;
 }
 type Ev = { type: string; [k: string]: unknown };
@@ -25,7 +25,6 @@ const KEYS = {
 type Pid = keyof typeof KEYS;
 
 const GRIP = 1.15;
-const STAND = { x: 0, z: 4.4 };
 const BENCH = { x: 0, z: -9, yaw: Math.PI / 2 };
 
 const st = (page: Page) => page.evaluate(() => window.__lastgift.sewing()) as Promise<S>;
@@ -92,6 +91,21 @@ async function carry(page: Page, to: { x: number; z: number; yaw: number }, opts
 }
 
 const count = (e: Ev[], type: string) => e.filter((x) => x.type === type).length;
+
+/** 시험용: 울타리문을 연 상태로, 두 요정이 재봉틀을 든 채 pose에 서 있게 한다 */
+async function placeCarry(page: Page, pose: { x: number; z: number; yaw: number }) {
+  const s = await st(page);
+  const g0 = grip(pose, 0), g1 = grip(pose, 1);
+  const next: S = {
+    ...s,
+    route: s.route ? { ...s.route, bolt: true, snow: 0, gateOpen: true, shovel: null, climb: null } : s.route,
+    crate: { ...s.crate, ...pose, lifted: true, place: 'ground' },
+    handles: ['p0', 'p1'],
+    players: s.players.map((p) => (p.id === 'p0' ? { ...p, ...g0, holding: 0 } : { ...p, ...g1, holding: 1 })),
+  };
+  await page.evaluate((n) => (window.__lastgift as unknown as { setSewing(s: unknown): void }).setSewing(n), next);
+  await page.waitForTimeout(200);
+}
 /** SHOTS=폴더 를 주면 중요한 순간을 찍어 둔다(검수 증빙용) */
 const SHOTS = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.SHOTS;
 const shot = async (page: Page, name: string) => {
@@ -107,57 +121,10 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   await page.waitForFunction(() => !!window.__lastgift?.sewing);
   expect((await page.evaluate(() => window.__lastgift.run())).chapterId).toBe(2);
 
+  // 울타리문 열기·지그재그 마당·ㄱ자 통로는 따로 시험한다(아래 시험, 단위 시험). 여기서는 덧문 앞에서 재봉틀을 든 채 시작한다
+  await placeCarry(page, { x: 0, z: 0.9, yaw: Math.PI });
   let s = await st(page);
-  await walk(page, 'p0', { x: 3.65, z: 24.6 });
-  await walk(page, 'p0', grip(s.crate, 1));
-  await page.keyboard.press('KeyE', { delay: 90 });
-  await walk(page, 'p1', { x: 1.35, z: 24.6 });
-  await walk(page, 'p1', grip(s.crate, 0));
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
-  await carry(page, { x: 1.65, z: 23.65, yaw: Math.PI / 2 });
-  const pivot = grip((await st(page)).crate, 0);
-  await carry(page, { x: pivot.x, z: pivot.z - GRIP, yaw: Math.PI });
-  await carry(page, { ...CH2.relayBay, yaw: Math.PI });
-  s = await st(page);
-  await page.keyboard.press('KeyE', { delay: 90 });
-  await page.keyboard.press('Enter', { delay: 90 });
-  await walk(page, 'p0', { x: 1.8, z: 16 });
-  await walk(page, 'p0', { x: 1.8, z: 18 });
-  await walk(page, 'p0', grip(s.crate, 0));
-  await page.keyboard.press('KeyE', { delay: 90 });
-  await walk(page, 'p1', { x: -0.8, z: 18 });
-  await walk(page, 'p1', { x: -0.8, z: 16 });
-  await walk(page, 'p1', grip(s.crate, 1));
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
-  await page.keyboard.press('Enter', { delay: 90 });
-  await walk(page, 'p1', CH2.laneGate.control);
-  await page.keyboard.press('Enter', { delay: 90 });
-  await walk(page, 'p1', grip(s.crate, 1));
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
-  await carry(page, { x: 0.5, z: 12.8, yaw: Math.PI });
-  await carry(page, { x: 2.25, z: 12.8, yaw: Math.PI });
-  await carry(page, { x: 2.25, z: 8, yaw: Math.PI });
-  await carry(page, { ...STAND, yaw: Math.PI }, { tol: 0.15 });
-
-  // 3) 받침대 → 왼쪽 문틈 → 안쪽 빗장으로 문 열기
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.place).toBe('stand');
-  s = await st(page);
-  await walk(page, 'p1', { x: CH2.doorWalkX, z: 3.1 }, 0.12);
-  await walk(page, 'p1', { x: CH2.doorWalkX, z: 1.04 }, 0.12);
-  await walk(page, 'p1', CH2.latch, 0.25);
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).door.latched).toBe(true);
-  await expect.poll(async () => (await st(page)).door.open).toBe(true);
-  await walk(page, 'p1', { x: CH2.doorWalkX, z: 1.05 });
-  await walk(page, 'p1', { x: CH2.doorWalkX, z: 2.75 });
-  await walk(page, 'p1', grip(s.crate, 1));
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
-  s = await st(page);
+  expect(s.crate.lifted).toBe(true);
   const grabsAfterLift = count(await evs(page), 'grab');
   const releasesAfterLift = count(await evs(page), 'release');
 
@@ -207,15 +174,6 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   expect(await page.evaluate(() => window.__lastgift.savedCheckpoint())).toBeNull();
 
   // 7) 작업대로 옮겨 긴 쪽을 작업대와 맞춘다
-  await carry(page, { x: 0, z: -4.45, yaw: Math.PI });
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.lifted).toBe(false);
-  await walk(page, 'p1', CH2.fabricCart.control);
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).route?.cartParked).toBe(true);
-  await walk(page, 'p1', grip((await st(page)).crate, 1));
-  await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
   await carry(page, { x: 0, z: -7.2, yaw: Math.PI });
   await carry(page, BENCH, { tol: 0.15 });
   s = await st(page);
@@ -231,8 +189,7 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   e = await evs(page);
   expect(count(e, 'delivered')).toBe(1);
   expect(count(e, 'spaceCommitted')).toBe(1);
-  expect(count(e, 'lift')).toBe(5);
-  expect(count(e, 'exhausted')).toBe(0); // 2인 팀이 쉼터(받침대)에서 작업대까지 지치지 않고 간다
+  expect(count(e, 'exhausted')).toBe(0);
   const run = await page.evaluate(() => window.__lastgift.run());
   expect(run.completedChapters).toContain(2);
   expect(run.memories).toEqual([1, 2]);
@@ -247,5 +204,48 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   await page.locator('#clip-skip').click();
   await page.waitForFunction(() => (window.__lastgift as unknown as { clip(): unknown }).clip() === 'done', null, { timeout: 5_000 });
   await expect(page.locator('#clip')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('울타리문: 1P가 나무 상자를 울타리 앞으로 밀어 밟고 넘어가 빗장을 열고, 2P가 삽으로 눈더미를 치우면 문이 열린다', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('/?chapter=2&local&test&quality=low');
+  await page.waitForFunction(() => !!window.__lastgift?.sewing);
+  let s = await st(page);
+  // 1P: 상자 뒤로 가서 위(북쪽)로 민다
+  await walk(page, 'p0', { x: CH2.climbBox.x, z: CH2.climbBox.z + 1.05 });
+  for (let i = 0; i < 60; i++) {
+    s = await st(page);
+    if (Math.abs(s.route!.box.z - (CH2.fence.z + 0.12 + CH2.climbBox.half)) < 0.12) break;
+    await walk(page, 'p0', { x: s.route!.box.x, z: s.route!.box.z + 0.82 }, 0.12);
+    await hold(page, { p0: keysFor('p0', 0, -1) }, 160);
+  }
+  expect(count(await evs(page), 'boxPushed')).toBeGreaterThan(0);
+  // 상자를 밟고 담을 넘는다
+  await page.keyboard.press('KeyE', { delay: 90 });
+  await expect.poll(async () => (await st(page)).players.find((p) => p.id === 'p0')!.z, { timeout: 10_000 }).toBeLessThan(CH2.fence.z);
+  await page.waitForTimeout(1500);
+  // 안쪽 빗장
+  await walk(page, 'p0', { x: CH2.bolt.x - 0.2, z: CH2.bolt.z - 0.35 });
+  await page.keyboard.press('KeyE', { delay: 90 });
+  await expect.poll(async () => (await st(page)).route!.bolt).toBe(true);
+  expect((await st(page)).route!.gateOpen).toBe(false);
+  // 2P: 삽을 들고 눈더미를 세 번 퍼낸다
+  await walk(page, 'p1', { x: CH2.shovel.x, z: CH2.shovel.z + 0.5 });
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).route!.shovel).toBe('p1');
+  await walk(page, 'p1', { x: CH2.snow.x + 0.8, z: CH2.snow.z + 0.7 });
+  for (let n = 0; n < CH2.snow.layers; n++) {
+    await page.keyboard.press('Enter', { delay: 90 });
+    await page.waitForTimeout(700);
+  }
+  await expect.poll(async () => (await st(page)).route!.gateOpen).toBe(true);
+  s = await st(page);
+  expect(s.route!.snow).toBe(0);
+  expect(s.route!.shovel).toBeNull();
+  expect(count(await evs(page), 'gateOpened')).toBe(1);
+  await shot(page, 'ch2_1_gate_open');
   expect(errors).toEqual([]);
 });

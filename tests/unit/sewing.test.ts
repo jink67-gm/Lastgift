@@ -21,6 +21,7 @@ import {
   type SewingState,
 } from '../../src/core/sewing';
 import { CH2 } from '../../src/data/chapter2';
+import { boxAtFence } from '../../src/core/sewing';
 
 const DT = 1 / 60;
 const YAW = Math.PI / 4;
@@ -31,12 +32,8 @@ class Sim {
   events: SewingEvent[] = [];
   constructor(ids: string[], extendedRoute = false) {
     const initial = createSewing(ids);
-    this.s = extendedRoute ? initial : {
-      ...initial,
-      route: undefined,
-      crate: { ...initial.crate, z: initial.crate.z - 14 },
-      players: initial.players.map(p => ({ ...p, z: p.z - 14 })),
-    };
+    // 규칙만 보는 시험: 울타리문 장치(route)를 빼고 뒷골목 빈 눈밭에서 시작한다
+    this.s = extendedRoute ? initial : { ...initial, route: undefined };
   }
   p(id: string) {
     return this.s.players.find((q) => q.id === id)!;
@@ -142,234 +139,158 @@ describe('재봉틀 들기', () => {
   });
 });
 
-describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → 작업실 → 작업대', () => {
-  it('골목을 가로로 든 채 밀면 하역 발판과 돌담에 막히고 교대 전에는 대문을 열 수 없다', () => {
+/** 2장: 나무 상자를 울타리 앞으로 밀고 → 넘어가 빗장 → 삽으로 눈더미 → 문이 열린다 */
+function openGate(sim: Sim) {
+  const r = () => sim.s.route!;
+  // a: 상자 뒤(남쪽)로 돌아가 위(북쪽)로 밀어 울타리에 붙인다
+  sim.walk('a', { x: CH2.climbBox.x, z: CH2.climbBox.z + 1.0 });
+  const up = groundToScreen({ x: 0, z: -1 }, YAW);
+  for (let i = 0; i < 6 / DT && !boxAtFence(r()); i++) sim.tick({ a: { move: up } });
+  expect(boxAtFence(r())).toBe(true);
+  expect(sim.count('boxPushed')).toBeGreaterThan(0);
+  // 상자를 밟고 담을 넘는다
+  expect(planAction(sim.s, 'a').kind).toBe('climb');
+  sim.press('a');
+  for (let i = 0; i < (CH2.climbSec + 0.1) / DT; i++) sim.tick();
+  expect(sim.p('a').z).toBeLessThan(CH2.fence.z);
+  // 안쪽 빗장
+  sim.walk('a', { x: CH2.bolt.x - 0.2, z: CH2.bolt.z - 0.35 });
+  expect(planAction(sim.s, 'a').kind).toBe('bolt');
+  sim.press('a');
+  expect(r().bolt).toBe(true);
+  expect(r().gateOpen).toBe(false); // 눈더미가 아직
+  // b: 삽을 들고 눈더미를 세 번 퍼낸다
+  sim.walk('b', { x: CH2.shovel.x, z: CH2.shovel.z + 0.5 });
+  expect(planAction(sim.s, 'b').kind).toBe('shovel');
+  sim.press('b');
+  expect(r().shovel).toBe('b');
+  sim.walk('b', { x: CH2.snow.x + 0.8, z: CH2.snow.z + 0.7 });
+  for (let n = 0; n < CH2.snow.layers; n++) {
+    expect(planAction(sim.s, 'b').kind).toBe('dig');
+    sim.press('b');
+    for (let i = 0; i < (CH2.digSec + 0.05) / DT; i++) sim.tick();
+  }
+  expect(r().snow).toBe(0);
+  expect(r().shovel).toBe(null);
+  expect(r().gateOpen).toBe(true);
+  expect(sim.count('gateOpened')).toBe(1);
+}
+
+describe('2장 울타리문: 나무 상자 밟고 넘기 · 안쪽 빗장 · 삽으로 눈더미', () => {
+  it('빗장만 열어서는 안 열리고, 눈더미까지 치우면 문이 열린다', () => {
     const sim = new Sim(['a', 'b'], true);
-    sim.walk('a', { x: 0.5, z: 22.5 });
-    sim.walk('a', { x: 0.5, z: 16.2 });
-    sim.walk('a', CH2.laneGate.control);
-    sim.press('a');
-    expect(sim.s.route?.gateOpen).toBe(false);
-    sim.walk('a', { x: 0.5, z: 16.2 });
-    sim.walk('a', { x: 0.5, z: 22.5 });
-    sim.walk('a', gripPos(sim.s.crate, 0));
-    sim.press('a');
-    sim.walk('b', gripPos(sim.s.crate, 1));
-    sim.press('b');
-    sim.carry({ x: 0.5, z: 22.6, yaw: Math.PI / 2 });
-    const move = groundToScreen({ x: 0, z: -1 }, YAW);
-    for (let i = 0; i < 180; i++) sim.tick({ a: { move }, b: { move } });
-    expect(sim.s.crate.z).toBeGreaterThan(20.5);
+    expect(sim.s.route!.gateOpen).toBe(false);
+    openGate(sim);
   });
 
-  it('한 짝만 열린 덧문은 맨몸으로 지날 수 있지만 재봉틀을 들면 걸린다', () => {
+  it('닫힌 문은 맨몸으로도 못 지나고, 상자가 울타리에 붙지 않으면 넘을 수 없다', () => {
     const sim = new Sim(['a', 'b'], true);
-    const crate = { ...sim.s.crate, x: CH2.doorWalkX, z: 4.45, yaw: Math.PI, lifted: true };
-    sim.s = {
-      ...sim.s,
-      crate,
-      handles: ['a', 'b'],
-      players: sim.s.players.map((p, i) => {
-        const handle = i === 0 ? 0 : 1;
-        return { ...p, ...gripPos(crate, handle), holding: handle };
-      }),
-    };
-    const forward = groundToScreen({ x: 0, z: -1 }, YAW);
-    for (let i = 0; i < 180; i++) sim.tick({ a: { move: forward }, b: { move: forward } });
-    expect(sim.s.crate.z).toBeGreaterThan(2.86);
-    expect(sim.s.door.open).toBe(false);
+    sim.walk('a', { x: 0.9, z: CH2.fence.z + 1.6 });
+    expect(planAction(sim.s, 'a').kind).toBe('none');
+    expect(() => sim.walk('a', { x: 0, z: CH2.fence.z - 1 }, 2)).toThrow();
+    sim.walk('b', { x: CH2.climbBox.x, z: CH2.climbBox.z + 0.95 });
+    expect(planAction(sim.s, 'b').kind).not.toBe('climb');
   });
 
-  it('세 번째 요정은 짐을 든 상태에서도 수레 길이 비어 있으면 수레를 밀 수 있다', () => {
-    const sim = new Sim(['a', 'b', 'c'], true);
-    const crate = { ...sim.s.crate, x: 0, z: -4.45, yaw: Math.PI, lifted: true };
-    sim.s = {
-      ...sim.s,
-      space: 'workshop',
-      crate,
-      handles: ['a', 'b'],
-      players: sim.s.players.map(p => p.id === 'c' ? { ...p, ...CH2.fabricCart.control } : {
-        ...p, ...gripPos(crate, p.id === 'a' ? 0 : 1), holding: p.id === 'a' ? 0 : 1,
-      }),
-    };
-    expect(planAction(sim.s, 'c')).toEqual({ kind: 'clear', target: 'cart' });
-    sim.press('c');
-    expect(sim.s.route?.cartParked).toBe(true);
-    expect(sim.s.crate.lifted).toBe(true);
-  });
-
-  it('앞 요정이 먼저 문을 넘고 뒤 요정이 문턱에서 멈췄다가 따라가도, 같은 재봉틀을 계속 든 채 작업대에 내려놓는다', () => {
+  it('삽을 든 요정은 재봉틀을 잡지 않고, 눈더미에서 멀면 삽을 다시 세워 둔다', () => {
     const sim = new Sim(['a', 'b'], true);
-    sim.walk('a', { x: 3.65, z: 24.5 });
-    sim.walk('a', gripPos(sim.s.crate, 1));
-    sim.press('a');
-    sim.walk('b', { x: 1.35, z: 24.6 });
-    sim.walk('b', gripPos(sim.s.crate, 0));
+    sim.walk('b', { x: CH2.shovel.x, z: CH2.shovel.z + 0.5 });
     sim.press('b');
-    // Hold the inside grip still and swing the other end past the parcel trolley.
-    sim.carry({ x: 1.65, z: 23.65, yaw: Math.PI / 2 });
-    const pivot = gripPos(sim.s.crate, 0);
-    sim.carry({ x: pivot.x, z: pivot.z - 1.15, yaw: Math.PI }, { hold: { 0: true } });
-    expect(gripPos(sim.s.crate, 0).x).toBeCloseTo(pivot.x, 5);
-    sim.carry({ ...CH2.relayBay, yaw: Math.PI });
-    expect(sim.s.route?.relayed).toBeFalsy();
-    sim.press('a'); sim.press('b');
-    const bay = CH2.relayBay;
-    sim.walk('a', { x: bay.x + 1.2, z: bay.z - 1 });
-    sim.walk('a', { x: bay.x + 1.2, z: bay.z + 1 });
-    sim.walk('a', gripPos(sim.s.crate, 0));
-    sim.press('a');
-    sim.walk('b', { x: bay.x - 1.2, z: bay.z + 1 });
-    sim.walk('b', { x: bay.x - 1.2, z: bay.z - 1 });
-    sim.walk('b', gripPos(sim.s.crate, 1));
+    expect(sim.s.route!.shovel).toBe('b');
+    sim.walk('b', { x: CH2.shovel.x + 1.2, z: CH2.shovel.z + 2 });
+    expect(planAction(sim.s, 'b').kind).toBe('shovel');
     sim.press('b');
-    expect(sim.s.route?.relayed).toBe(true);
-    sim.press('b');
-    sim.walk('b', CH2.laneGate.control);
-    sim.press('b');
-    expect(sim.s.route?.gateOpen).toBe(true);
-    sim.walk('b', gripPos(sim.s.crate, 1));
-    sim.press('b');
-    sim.carry({ x: 0.5, z: 12.8, yaw: Math.PI });
-    sim.carry({ x: 2.25, z: 12.8, yaw: Math.PI });
-    sim.carry({ x: 2.25, z: 8, yaw: Math.PI });
-    sim.carry({ x: CH2.stand.x, z: CH2.stand.z, yaw: Math.PI });
-    // 3) 받침대에 내려놓고 b가 안쪽에서 빗장을 풀어 문을 연다
-    sim.press('b');
-    expect(sim.s.crate.place).toBe('stand');
-    expect(sim.s.crate.lifted).toBe(false);
-    sim.walk('b', { x: CH2.doorWalkX, z: 3.1 });
-    sim.walk('b', { x: CH2.doorWalkX, z: 1.04 });
-    sim.walk('b', CH2.latch);
-    sim.press('b');
-    expect(sim.s.door.latched).toBe(true);
-    expect(sim.s.door.open).toBe(true);
-    sim.walk('b', { x: CH2.doorWalkX, z: 1.05 });
-    sim.walk('b', { x: CH2.doorWalkX, z: 2.75 });
-    sim.walk('b', gripPos(sim.s.crate, 1));
-    sim.press('b');
-    expect(sim.s.crate.lifted).toBe(true);
-    expect(sim.count('lift')).toBe(4);
-    const releasesBefore = sim.count('release');
-    const grabsBefore = sim.count('grab');
-    const staminaAt = () => sim.s.players.map((p) => p.stamina);
-
-    // 5) 앞 요정(b)이 문턱을 넘고 통로 끝(작업실 입구)까지 먼저 간다
-    sim.carry({ x: 0, z: -2.6, yaw: Math.PI }, { until: () => sim.p('b').z < CH2.boundaryZ });
-    expect(sim.p('b').z).toBeLessThan(CH2.boundaryZ);
-    expect(sim.p('a').z).toBeGreaterThan(CH2.boundaryZ);
-    expect(sim.s.space).toBe('yard'); // 아직 확정하지 않는다
-    expect(sim.count('spaceCommitted')).toBe(0);
-
-    // 6) 뒤 요정(a)이 문턱 근처에서 멈춘다. 앞 요정이 계속 밀어도 상자·뒤 요정은 끌려가지 않는다(순간이동 없음)
-    const rear = { x: sim.p('a').x, z: sim.p('a').z };
-    const crateBefore = { ...sim.s.crate };
-    const s0 = staminaAt();
-    const up = groundToScreen({ x: 0, z: -1 }, YAW);
-    for (let i = 0; i < 60; i++) sim.tick({ b: { move: up } });
-    // mm 단위까지 제자리(앞 요정 입력이 긴 축과 아주 조금 어긋나면 뒤 손잡이를 축으로 미세하게 돈다)
-    expect(sim.p('a').x).toBeCloseTo(rear.x, 3);
-    expect(sim.p('a').z).toBeCloseTo(rear.z, 3);
-    expect(sim.s.crate.z).toBeCloseTo(crateBefore.z, 3);
-    expect(sim.s.crate.lifted).toBe(true);
-    expect(sim.s.space).toBe('yard');
-    // 옆(통로 벽 쪽)으로 밀어 벽에 막혀도 뒤 요정은 그대로다
-    const side = groundToScreen({ x: -1, z: 0 }, YAW);
-    for (let i = 0; i < 60; i++) sim.tick({ b: { move: side } });
-    expect(sim.p('a').x).toBeCloseTo(rear.x, 3);
-    expect(sim.p('a').z).toBeCloseTo(rear.z, 3);
-    // 체력은 이어서 줄어든다(초기화되지 않는다)
-    staminaAt().forEach((v, i) => expect(v).toBeLessThan(s0[i]!));
-
-    // 7) 뒤 요정이 다시 출발 → 둘 다 넘으면 작업실을 한 번 확정
-    sim.carry({ x: 0, z: -3.4, yaw: Math.PI });
-    expect(allPassed(sim.s)).toBe(true);
-    expect(sim.s.space).toBe('workshop');
-    expect(sim.count('spaceCommitted')).toBe(1);
-    expect(sim.events.find((e) => e.type === 'spaceCommitted')).toEqual({ type: 'spaceCommitted', space: 'workshop', transition: 1 });
-    expect(sim.s.handles).toEqual(['a', 'b']); // 같은 손잡이를 그대로 쥐고 있다
-    expect(sim.count('grab')).toBe(grabsBefore); // 다시 집지 않았다
-    expect(sim.count('release')).toBe(releasesBefore);
-
-    // 8) 작업실 안에서 작업대 쪽으로 옮기고 긴 쪽을 작업대와 맞춘다
-    sim.carry({ x: 0, z: -4.45, yaw: Math.PI });
-    sim.press('b');
-    expect(sim.s.crate.place).toBe('stand');
-    sim.walk('b', CH2.fabricCart.control);
-    sim.press('b');
-    expect(sim.s.route?.cartParked).toBe(true);
-    sim.walk('b', gripPos(sim.s.crate, 1));
-    sim.press('b');
-    sim.carry({ x: 0, z: -7.2, yaw: Math.PI });
-    sim.carry({ x: CH2.bench.x, z: CH2.bench.z, yaw: CH2.bench.yaw });
-    for (let i = 0; i < 120; i++) sim.tick(); // 확정 조건이 계속 참이어도
-    expect(sim.count('spaceCommitted')).toBe(1); // 한 번만
-
-    // 9) 내려놓기
-    sim.press('a');
-    expect(sim.s.delivered).toBe(true);
-    expect(sim.s.crate.place).toBe('bench');
-    expect(sim.count('delivered')).toBe(1);
-    expect(sim.s.handles).toEqual([null, null]);
-    expect(sim.count('exhausted')).toBe(0); // 2인 팀도 쉼터에서 작업대까지 한 번에 닿는다
-  });
-
-  it('맨몸 요정이 먼저 넘으면 작은 대기 구역까지만 가고, 친구가 넘을 때까지 확정하지 않는다', () => {
-    const sim = new Sim(['a', 'b']);
-    // 상자가 경계를 넘어야 하므로, 이 시험에서는 상자를 통로 너머로 미리 옮겨 둔다
-    sim.s = { ...sim.s, crate: { ...sim.s.crate, x: 3.5, z: -4.5, yaw: Math.PI / 2 }, door: { ...sim.s.door, latched: true, open: true } };
-    sim.walk('a', { x: 0, z: 1.5 });
-    sim.walk('a', { x: 0, z: -4.9 });
-    // 대기 구역 끝을 넘어 작업대 쪽으로는 못 간다
-    const down = groundToScreen({ x: 0, z: -1 }, YAW);
-    for (let i = 0; i < 120; i++) sim.tick({ a: { move: down } });
-    expect(sim.p('a').z).toBeGreaterThan(CH2.waitZ);
-    expect(sim.s.space).toBe('yard');
-    sim.walk('b', { x: 0, z: 1.5 });
-    sim.walk('b', { x: -1, z: -3 });
-    expect(sim.s.space).toBe('workshop');
-    expect(sim.count('spaceCommitted')).toBe(1);
-    // 확정 뒤에는 작업대 쪽으로 갈 수 있다
-    sim.walk('a', { x: 2, z: -8 });
-  });
-
-  it('재봉틀이 아직 뒤뜰에 있으면 팀원이 모두 넘어도 확정하지 않는다', () => {
-    const sim = new Sim(['a', 'b']);
-    sim.s = { ...sim.s, door: { ...sim.s.door, latched: true, open: true } };
-    for (const id of ['a', 'b']) {
-      sim.walk(id, { x: 0, z: 1.5 });
-      sim.walk(id, { x: id === 'a' ? -0.8 : 0.8, z: -3 });
-    }
-    expect(sim.s.space).toBe('yard');
+    expect(sim.s.route!.shovel).toBe(null);
   });
 });
 
-describe('덧문·걸쇠', () => {
-  it('문을 밀면 열렸다가 저절로 닫히고, 문틀에 사람이 있으면 닫히지 않는다', () => {
-    const sim = new Sim(['a', 'b']);
-    sim.walk('a', { x: 0, z: 2.9 });
-    expect(planAction(sim.s, 'a').kind).toBe('door');
+describe('§3.2 두 사람 운반: 울타리문 → 지그재그 뒷마당 → ㄱ자 통로 → 작업실 → 작업대', () => {
+  it('좁은 울타리문은 가로로는 못 지나고 세로로 돌려야 지나간다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    openGate(sim);
+    sim.walk('a', { x: 0, z: CH2.fence.z - 1.2 });
+    sim.walk('a', { x: 0, z: CH2.fence.z + 1.2 });
+    sim.walk('a', { x: 2.6, z: 20.2 });
+    sim.walk('a', gripPos(sim.s.crate, 1));
     sim.press('a');
-    expect(sim.s.door.open).toBe(true);
-    // 문틀 안으로 들어가 서 있으면 시간이 지나도 열려 있다
-    sim.walk('a', { x: 0, z: 2.0 });
-    for (let i = 0; i < 6 / DT; i++) sim.tick();
-    expect(sim.s.door.open).toBe(true);
-    // 통로 쪽으로 빠져나가면 닫힌다
-    sim.walk('a', { x: 0, z: 0 });
-    sim.tick();
-    expect(sim.s.door.open).toBe(false);
-    expect(sim.count('doorClosed')).toBe(1);
+    sim.walk('b', { x: -1.6, z: 21 });
+    sim.walk('b', gripPos(sim.s.crate, 0));
+    sim.press('b');
+    expect(sim.s.crate.lifted).toBe(true);
+    // 가로 그대로 밀면 문 앞에서 막힌다
+    sim.carry({ x: 0, z: CH2.fence.z - 0.6, yaw: Math.PI / 2 }, { maxSec: 4, until: () => false });
+    expect(sim.s.crate.z).toBeGreaterThan(CH2.fence.z + 0.3);
+    // 세로로 돌리면 지나간다
+    sim.carry({ x: 0, z: 21.0, yaw: Math.PI });
+    sim.carry({ x: 0, z: 16.6, yaw: Math.PI });
+    expect(sim.s.crate.z).toBeLessThan(CH2.fence.z - 1);
   });
 
-  it('행동 버튼을 누르고 있는 동안 문을 잡고 있다', () => {
-    const sim = new Sim(['a', 'b']);
-    sim.walk('a', { x: -0.3, z: 3.1 }); // 문에 손이 닿되 문틀에는 걸치지 않는 자리
+  it('두 사람이 요리조리 몸을 돌려 지그재그 마당과 ㄱ자 통로를 지나 작업대에 내려놓는다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    openGate(sim);
+    sim.walk('a', { x: 0, z: CH2.fence.z - 1.2 });
+    sim.walk('a', { x: 0, z: CH2.fence.z + 1.2 });
+    sim.walk('a', { x: 2.6, z: 20.2 });
+    sim.walk('a', gripPos(sim.s.crate, 1));
     sim.press('a');
-    for (let i = 0; i < 8 / DT; i++) sim.tick({ a: { actionHeld: true } });
-    expect(sim.s.door.open).toBe(true);
-    for (let i = 0; i < 0.2 / DT; i++) sim.tick();
-    expect(sim.s.door.open).toBe(false);
+    sim.walk('b', { x: -1.6, z: 21 });
+    sim.walk('b', gripPos(sim.s.crate, 0));
+    sim.press('b');
+    const way: { x: number; z: number; yaw: number }[] = [
+      { x: 0, z: 21.0, yaw: Math.PI },
+      { x: 0, z: 16.6, yaw: Math.PI },
+      { x: -1.4, z: 16.2, yaw: Math.PI },
+      { x: -1.4, z: 12.4, yaw: Math.PI },
+      { x: 2.9, z: 12.4, yaw: Math.PI },
+      { x: 2.9, z: 4.2, yaw: Math.PI },
+      { x: 1.9, z: 3.25, yaw: -Math.PI / 2 },
+      { x: 1.15, z: 3.25, yaw: -Math.PI / 2 },
+      // 두 번째 모퉁이: 앞 사람이 덧문으로 고개를 돌리고 뒷사람이 따라 돈다
+      { x: 0.75, z: 2.6, yaw: -2.2 },
+      { x: 0.25, z: 1.4, yaw: -2.75 },
+      { x: 0, z: 0.6, yaw: Math.PI },
+      { x: 0, z: -3.6, yaw: Math.PI },
+      { x: 0, z: -7.6, yaw: Math.PI },
+      { x: CH2.bench.x, z: CH2.bench.z, yaw: CH2.bench.yaw },
+    ];
+    for (const w of way) {
+      // 오래 들면 지치므로 구간마다 내려놓고 쉬었다가 다시 든다(아이들도 그렇게 한다)
+      sim.carry(w, { maxSec: 25 });
+      if (w !== way[way.length - 1]) {
+        if (Math.min(...sim.s.players.map((p) => p.stamina)) < 55) {
+          const holders = [...sim.s.handles] as string[];
+          sim.press(holders[0]!);
+          sim.press(holders[1]!);
+          for (let i = 0; i < 3 / DT; i++) sim.tick();
+          sim.press(holders[0]!);
+          sim.press(holders[1]!);
+          expect(sim.s.crate.lifted).toBe(true);
+        }
+      }
+    }
+    expect(sim.s.space).toBe('workshop');
+    sim.press(sim.s.handles[0]!);
+    expect(sim.s.delivered).toBe(true);
+    expect(sim.count('exhausted')).toBe(0);
+  });
+
+  it('맨몸 요정이 먼저 넘으면 작은 대기 구역까지만 가고, 친구가 넘을 때까지 확정하지 않는다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    sim.s = { ...sim.s, players: sim.s.players.map((p, i) => ({ ...p, x: i ? 0.5 : -0.5, z: 0.8 })) };
+    sim.walk('a', { x: -0.5, z: -3.0 });
+    expect(() => sim.walk('a', { x: -0.5, z: CH2.waitZ - 1 }, 2)).toThrow();
+    expect(sim.s.space).toBe('yard');
+    expect(allPassed(sim.s)).toBe(false);
+  });
+
+  it('재봉틀이 아직 뒤뜰에 있으면 팀원이 모두 넘어도 확정하지 않는다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    sim.s = { ...sim.s, players: sim.s.players.map((p, i) => ({ ...p, x: i ? 0.5 : -0.5, z: 0.8 })) };
+    sim.walk('a', { x: -0.5, z: -3.0 });
+    sim.walk('b', { x: 0.5, z: -3.0 });
+    expect(sim.s.space).toBe('yard');
+    expect(sim.count('spaceCommitted')).toBe(0);
   });
 });
 

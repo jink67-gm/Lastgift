@@ -8,7 +8,7 @@
 // - 팀원(연결 중)과 재봉틀이 모두 통로 끝을 넘으면 작업실을 한 번만 확정한다(체크포인트는 그대로).
 import { moveCircle, obbCorners, obbOverlaps, overlaps, type Collider, type ObbCollider } from './collision';
 import { screenToGround } from './screenSpace';
-import { DELIVERY_OBSTACLES, CH2, CART_SWEEP, HALF_DOOR, HALF_DOOR_CARRY, FABRIC_CART, LANE_GATE_CLOSED, PARKED_FABRIC_CART, type SpaceId } from '../data/chapter2';
+import { BOX_AT_FENCE_Z, boxCollider, CH2, GATE_CLOSED, snowCollider, type SpaceId } from '../data/chapter2';
 import { SEWING_LAYOUTS, type SewingLayout, type SewingLayoutId } from '../data/sewingLayouts';
 
 export const ELF_R = 0.35;
@@ -63,7 +63,25 @@ export interface SewingState {
   /** 공간 전환 번호(포털 이벤트 중복 제거용) */
   transition: number;
   delivered: boolean;
-  route?: { gateOpen: boolean; cartParked: boolean; firstLead?: string; relayed?: boolean };
+  /** 2장 울타리문 열기(밀 수 있는 나무 상자·담 넘기·안쪽 빗장·삽·눈더미) */
+  route?: Ch2Route;
+}
+
+export interface Ch2Route {
+  /** 나무 상자 자리 */
+  box: { x: number; z: number };
+  /** 안쪽 빗장을 열었다 */
+  bolt: boolean;
+  /** 문 앞 눈더미 남은 층(0이면 치웠다) */
+  snow: number;
+  /** 빗장과 눈더미가 모두 끝나 문이 열렸다 */
+  gateOpen: boolean;
+  /** 삽을 든 요정(없으면 울타리에 기대 있다) */
+  shovel: string | null;
+  /** 다음 삽질까지 남은 시간(초) */
+  dig: number;
+  /** 상자를 밟고 담을 넘는 중(한 번에 한 명) */
+  climb: { id: string; t: number; fx: number; fz: number; tx: number; tz: number } | null;
 }
 
 export interface SewingInput {
@@ -87,12 +105,21 @@ export type SewingEvent =
   | { type: 'doorOpened' }
   | { type: 'doorClosed' }
   | { type: 'spaceCommitted'; space: SpaceId; transition: number }
+  | { type: 'boxPushed' }
+  | { type: 'climb'; playerId: string }
+  | { type: 'bolt'; playerId: string }
+  | { type: 'shovel'; playerId: string; on: boolean }
+  | { type: 'dig'; playerId: string; left: number }
+  | { type: 'gateOpened' }
   | { type: 'delivered' };
 
 export type SewingAction =
   | { kind: 'grab'; handle: HandleIndex }
   | { kind: 'handover'; handle: HandleIndex }
-  | { kind: 'clear'; target: 'gate' | 'cart' }
+  | { kind: 'climb' }
+  | { kind: 'bolt' }
+  | { kind: 'shovel' }
+  | { kind: 'dig' }
   | { kind: 'release' }
   | { kind: 'latch' }
   | { kind: 'door' }
@@ -143,7 +170,9 @@ export function createSewing(playerIds: readonly string[], layout: SewingLayoutI
     space: 'yard',
     transition: 0,
     delivered: false,
-    ...(layout === 'ch2' ? { route: { gateOpen: false, cartParked: false } } : {}),
+    ...(layout === 'ch2'
+      ? { route: { box: { x: CH2.climbBox.x, z: CH2.climbBox.z }, bolt: false, snow: CH2.snow.layers, gateOpen: false, shovel: null, dig: 0, climb: null } }
+      : {}),
   };
 }
 
@@ -152,13 +181,68 @@ export function createSewing(playerIds: readonly string[], layout: SewingLayoutI
 function worldColliders(s: SewingState): Collider[] {
   const L = layoutOf(s);
   const out: Collider[] = [...L.walls];
-  if (L.door && !s.door.open) out.push(s.route ? HALF_DOOR : L.door.closed);
+  if (L.door && !s.door.open) out.push(L.door.closed);
   if (L.spaces && s.space === 'yard') out.push(L.spaces.waitWall);
   if (s.route) {
-    out.push(...DELIVERY_OBSTACLES, s.route.cartParked ? PARKED_FABRIC_CART : FABRIC_CART);
-    if (!s.route.gateOpen) out.push(LANE_GATE_CLOSED);
+    if (!s.route.gateOpen) out.push(GATE_CLOSED);
+    if (s.route.snow > 0) out.push(snowCollider(s.route.snow));
   }
   return out;
+}
+
+// ── 2장 울타리문 ─────────────────────────────────────────
+
+/** 나무 상자가 울타리 바깥 면에 붙어 있고 문 자리가 아니다(밟고 넘을 수 있다) */
+export function boxAtFence(r: Ch2Route): boolean {
+  return Math.abs(r.box.z - BOX_AT_FENCE_Z) < 0.16 && Math.abs(r.box.x) > CH2.fence.halfGap + CH2.climbBox.half + 0.1;
+}
+
+/** 담을 넘어 내려설 자리(안쪽이면 안, 바깥이면 밖) */
+function climbTarget(s: SewingState, p: CarryPlayer): { x: number; z: number } | null {
+  const r = s.route;
+  if (!r || r.climb || !boxAtFence(r)) return null;
+  const inside = p.z < CH2.fence.z;
+  if (!inside) {
+    // 바깥: 상자 바로 뒤(남쪽)나 옆에 서서 → 안쪽 상자 맞은편으로
+    if (Math.hypot(p.x - r.box.x, p.z - r.box.z) > CH2.climbBox.half + ELF_R + 0.45) return null;
+    return { x: r.box.x, z: CH2.fence.z - 0.85 };
+  }
+  // 안쪽: 상자 맞은편 담 앞에서 → 바깥 상자 뒤로
+  if (Math.hypot(p.x - r.box.x, p.z - (CH2.fence.z - 0.6)) > 0.9) return null;
+  return { x: r.box.x, z: r.box.z + CH2.climbBox.half + ELF_R + 0.15 };
+}
+
+/** 밀 때 걸음 빠르기 비율 */
+const PUSH_SLOW = 0.55;
+
+/** 요정이 delta만큼 걸으면 나무 상자에 부딪히는가 → 상자를 민 새 자리(못 밀면 null). 주로 미는 축 하나로만 움직인다 */
+function pushBox(s: SewingState, p: CarryPlayer, delta: { x: number; z: number }, others: readonly CarryPlayer[]): { x: number; z: number } | null {
+  const r = s.route!;
+  const box = boxCollider(r.box);
+  const ahead = { x: p.x + delta.x * 4, z: p.z + delta.z * 4 };
+  if (!overlaps(ahead, ELF_R, box)) return null;
+  // 상자 가운데 쪽으로 걸을 때만(옆으로 스치면 밀지 않는다)
+  const to = { x: r.box.x - p.x, z: r.box.z - p.z };
+  const along = (to.x * delta.x + to.z * delta.z) / (Math.hypot(to.x, to.z) * Math.hypot(delta.x, delta.z) || 1);
+  if (along < 0.5) return null;
+  const k = PUSH_SLOW;
+  const nb = Math.abs(to.x) > Math.abs(to.z) ? { x: r.box.x + delta.x * k, z: r.box.z } : { x: r.box.x, z: r.box.z + delta.z * k };
+  const c = boxCollider(nb);
+  const L = layoutOf(s);
+  const h = CH2.climbBox.half;
+  if (nb.x - h < L.bounds.minX || nb.x + h > L.bounds.maxX || nb.z - h < L.bounds.minZ || nb.z + h > L.bounds.maxZ) return null;
+  if (worldColliders(s).some((w) => colliderOverlap(c, w))) return null;
+  if (obbOverlaps(crateObb(s.crate), c)) return null;
+  const all = [...others, ...s.players.slice(others.length + 1)];
+  if (all.some((q) => q.connected && q.id !== p.id && overlaps(q, ELF_R, c))) return null;
+  return nb;
+}
+
+/** 상자(축 정렬) 하나와 다른 충돌체가 겹치는가 */
+function colliderOverlap(a: Collider, b: Collider): boolean {
+  if (a.kind !== 'box') return false;
+  if (b.kind === 'circle') return overlaps(b, b.r, a);
+  return obbOverlaps({ kind: 'obb', x: a.x, z: a.z, yaw: 0, ha: a.hz, hb: a.hx }, b);
 }
 
 // ── 미리보기와 실제 판정이 함께 쓰는 행동 선택 ─────────────
@@ -167,6 +251,10 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
   const p = s.players.find((q) => q.id === playerId);
   if (!p || !p.connected || s.delivered) return { kind: 'none' };
   if (p.holding !== null) return { kind: 'release' };
+  const r = s.route;
+  if (r?.climb?.id === p.id) return { kind: 'none' };
+  // 삽을 든 요정: 눈더미 앞이면 퍼내고, 아니면 삽을 울타리에 다시 기대 둔다
+  if (r && r.shovel === p.id) return r.snow > 0 && dist(p, CH2.snow) <= CH2.snow.range ? { kind: 'dig' } : { kind: 'shovel' };
   const options: { d: number; a: SewingAction }[] = [];
   for (const h of [0, 1] as const) {
     const d = dist(p, gripPos(s.crate, h));
@@ -175,26 +263,16 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
     else options.push({ d: d + 0.01, a: { kind: 'handover', handle: h } });
   }
   const L = layoutOf(s);
-  if (s.route && !s.door.open && p.z < CH2.door.z - 0.26 && dist(p, CH2.latch) <= CH2.latch.range) {
-    return { kind: 'latch' };
+  if (r && !r.gateOpen) {
+    if (!r.bolt && p.z < CH2.fence.z && dist(p, CH2.bolt) <= CH2.bolt.range) options.push({ d: dist(p, CH2.bolt), a: { kind: 'bolt' } });
+    if (r.shovel === null && r.snow > 0 && p.z > CH2.fence.z && dist(p, CH2.shovel) <= CH2.shovel.range) options.push({ d: dist(p, CH2.shovel), a: { kind: 'shovel' } });
+    if (climbTarget(s, p)) options.push({ d: 0.5, a: { kind: 'climb' } });
   }
   if (!s.route && L.door && L.latch && !s.door.latched) {
     const dl = dist(p, L.latch);
     if (dl <= L.latch.range) options.push({ d: dl, a: { kind: 'latch' } });
     const dd = dist(p, L.door);
     if (dd <= DOOR_RANGE) options.push({ d: dd + 0.05, a: { kind: 'door' } });
-  }
-  if (s.route && !s.route.gateOpen && s.route.relayed && p.z > CH2.laneGate.z) {
-    const gate = CH2.laneGate.control;
-    const d = dist(p, gate);
-    if (d <= gate.range) options.push({ d, a: { kind: 'clear', target: 'gate' } });
-  }
-  if (s.route && s.space === 'workshop' && !s.route.cartParked) {
-    const cart = CH2.fabricCart.control;
-    const d = dist(p, cart);
-    const occupied = s.players.some(q => q.connected && q.id !== p.id && overlaps(q, ELF_R, CART_SWEEP))
-      || obbOverlaps(crateObb(s.crate), CART_SWEEP);
-    if (d <= cart.range && !occupied) return { kind: 'clear', target: 'cart' };
   }
   options.sort((a, b) => a.d - b.d);
   return options[0]?.a ?? { kind: 'none' };
@@ -220,7 +298,6 @@ function placeFor(s: SewingState): CratePlace {
   const L = layoutOf(s);
   if (benchAlignment(s) === 'ready') return 'bench';
   if (L.stand && dist(s.crate, L.stand) <= L.stand.zone) return 'stand';
-  if (s.route && s.space === 'workshop' && dist(s.crate, CH2.indoorStand) <= CH2.indoorStand.zone) return 'stand';
   return 'ground';
 }
 
@@ -252,7 +329,7 @@ function crateFits(s: SewingState, c: { x: number; z: number; yaw: number }, car
   const world = worldColliders(s);
   const obb = crateObb(c);
   if (world.some((w) => obbOverlaps(obb, w))) return false;
-  if (s.route && !s.door.open && obbOverlaps(obb, HALF_DOOR_CARRY)) return false;
+  if (s.route && obbOverlaps(obb, boxCollider(s.route.box))) return false;
   const free = s.players.filter((q) => q.connected && q.holding === null);
   if (free.some((q) => obbOverlaps(obb, { kind: 'circle', x: q.x, z: q.z, r: ELF_R }))) return false;
   const b = layoutOf(s).bounds;
@@ -262,6 +339,7 @@ function crateFits(s: SewingState, c: { x: number; z: number; yaw: number }, car
     const g = gripPos(c, h);
     if (g.x - ELF_R < b.minX || g.x + ELF_R > b.maxX || g.z - ELF_R < b.minZ || g.z + ELF_R > b.maxZ) return false;
     if (world.some((w) => overlaps(g, ELF_R, w))) return false;
+    if (s.route && overlaps(g, ELF_R, boxCollider(s.route.box))) return false;
     if (free.some((q) => Math.hypot(q.x - g.x, q.z - g.z) < ELF_R * 2)) return false;
   }
   return true;
@@ -385,15 +463,46 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       fx.push({ type: 'handover', from: from.id, to: p.id, handle: a.handle });
     } else if (a.kind === 'release') {
       s = releaseHolder(s, p, fx);
-    } else if (a.kind === 'clear' && s.route) {
-      s = { ...s, route: a.target === 'gate' ? { ...s.route, gateOpen: true } : { ...s.route, cartParked: true } };
+    } else if (a.kind === 'climb' && s.route) {
+      const to = climbTarget(s, p)!;
+      s = { ...s, route: { ...s.route, climb: { id: p.id, t: 0, fx: p.x, fz: p.z, tx: to.x, tz: to.z } } };
+      fx.push({ type: 'climb', playerId: p.id });
+    } else if (a.kind === 'bolt' && s.route) {
+      s = { ...s, route: { ...s.route, bolt: true } };
+      fx.push({ type: 'bolt', playerId: p.id });
+    } else if (a.kind === 'shovel' && s.route) {
+      const on = s.route.shovel !== p.id;
+      s = { ...s, route: { ...s.route, shovel: on ? p.id : null, dig: 0 } };
+      fx.push({ type: 'shovel', playerId: p.id, on });
+    } else if (a.kind === 'dig' && s.route && s.route.dig <= 0) {
+      const left = s.route.snow - 1;
+      // 다 퍼내면 삽은 울타리에 다시 기대 둔다
+      s = { ...s, route: { ...s.route, snow: left, dig: CH2.digSec, shovel: left > 0 ? s.route.shovel : null } };
+      fx.push({ type: 'dig', playerId: p.id, left });
     } else if (a.kind === 'latch') {
-      s = { ...s, door: { ...s.door, latched: true, open: s.route ? true : s.door.open } };
+      s = { ...s, door: { ...s.door, latched: true } };
       fx.push({ type: 'latched', playerId: p.id });
-      if (s.route) fx.push({ type: 'doorOpened' });
     } else if (a.kind === 'door') {
       s = { ...s, door: { ...s.door, openTimer: DOOR_OPEN_SEC } };
     }
+  }
+
+  // 1-1) 2장 울타리문: 담 넘기 진행, 삽질 쉬는 시간, 빗장 + 눈더미가 다 되면 문이 열린다
+  if (s.route) {
+    let r = s.route;
+    if (r.dig > 0) r = { ...r, dig: Math.max(0, r.dig - dt) };
+    if (r.climb) {
+      const c = r.climb;
+      const t = c.t + dt / CH2.climbSec;
+      const k = Math.min(1, t);
+      s = { ...s, players: s.players.map((q) => (q.id === c.id ? { ...q, x: c.fx + (c.tx - c.fx) * k, z: c.fz + (c.tz - c.fz) * k, facing: Math.atan2(c.tx - c.fx, c.tz - c.fz), moving: true } : q)) };
+      r = { ...r, climb: t >= 1 ? null : { ...c, t } };
+    }
+    if (!r.gateOpen && r.bolt && r.snow <= 0) {
+      r = { ...r, gateOpen: true };
+      fx.push({ type: 'gateOpened' });
+    }
+    if (r !== s.route) s = { ...s, route: r };
   }
 
   // 2) 두 손잡이가 다 잡히면 든다(작업대에 놓인 뒤에는 들지 않는다)
@@ -402,15 +511,6 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     if (!tired) {
       s = { ...s, crate: { ...s.crate, lifted: true } };
       fx.push({ type: 'lift' });
-    }
-  }
-
-  // Track the heavy end by handle, including a direct handover in a larger team.
-  if (s.route && !s.route.relayed && s.crate.lifted && s.handles[1]) {
-    const lead = s.handles[1];
-    if (!s.route.firstLead) s = { ...s, route: { ...s.route, firstLead: lead } };
-    else if (s.route.firstLead !== lead && dist(s.crate, CH2.relayBay) <= CH2.relayBay.radius) {
-      s = { ...s, route: { ...s.route, relayed: true } };
     }
   }
 
@@ -424,17 +524,37 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
   const carriers = s.players.filter((p) => p.holding !== null);
   const L = layoutOf(s);
   const freeBlockers: Collider[] = [...world, ...(L.benchCollider ? [L.benchCollider] : []), crateObb(s.crate), ...carriers.map((c) => ({ kind: 'circle', x: c.x, z: c.z, r: ELF_R }) as Collider)];
-  s = {
-    ...s,
-    players: s.players.map((p) => {
-      if (p.holding !== null || !p.connected) return p;
-      const g = screenToGround(inputs[p.id]?.move ?? { x: 0, y: 0 }, Math.PI / 4);
-      const sp = Math.hypot(g.x, g.z);
-      if (sp === 0) return p.moving ? { ...p, moving: false } : p;
-      const next = moveCircle(p, { x: g.x * FREE_SPEED * dt, z: g.z * FREE_SPEED * dt }, ELF_R, freeBlockers, L.bounds);
-      return { ...p, x: next.x, z: next.z, facing: Math.atan2(g.x, g.z), moving: true };
-    }),
-  };
+  const climber = s.route?.climb?.id;
+  let pushed = false;
+  const moved: CarryPlayer[] = [];
+  for (const p of s.players) {
+    if (p.holding !== null || !p.connected || p.id === climber) {
+      moved.push(p);
+      continue;
+    }
+    const g = screenToGround(inputs[p.id]?.move ?? { x: 0, y: 0 }, Math.PI / 4);
+    const sp = Math.hypot(g.x, g.z);
+    if (sp === 0) {
+      moved.push(p.moving ? { ...p, moving: false } : p);
+      continue;
+    }
+    const delta = { x: g.x * FREE_SPEED * dt, z: g.z * FREE_SPEED * dt };
+    // 2장: 나무 상자를 향해 걸으면 상자를 민다(조금 느리게, 벽·울타리·다른 요정에 막히면 멈춘다)
+    if (s.route) {
+      const nb = pushBox(s, p, delta, moved);
+      if (nb) {
+        s = { ...s, route: { ...s.route, box: nb } };
+        pushed = true;
+        delta.x *= PUSH_SLOW;
+        delta.z *= PUSH_SLOW;
+      }
+    }
+    const blockers = s.route ? [...freeBlockers, boxCollider(s.route.box)] : freeBlockers;
+    const next = moveCircle(p, delta, ELF_R, blockers, L.bounds);
+    moved.push({ ...p, x: next.x, z: next.z, facing: Math.atan2(g.x, g.z), moving: true });
+  }
+  s = { ...s, players: moved };
+  if (pushed) fx.push({ type: 'boxPushed' });
 
   // 5) 체력: 무게를 든 사람만 준다. 0이면 그 자리에 내려놓는다
   s = {
