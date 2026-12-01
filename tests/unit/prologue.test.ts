@@ -35,20 +35,18 @@ describe('프롤로그 시간표', () => {
     expect(F.white[0]).toBeLessThan(F.end);
     expect(PROLOGUE.crash.quiet[0]).toBeGreaterThanOrEqual(F.end);
   });
-  it('불시착 뒤: 산타가 손을 흔든 다음(무사) 썰매를 받치고, 도토는 눈을 턴 다음 썰매 날로 간다', () => {
+  it('불시착: 고정 사진기로 썰매가 지나간 뒤 화면 밖에서 쿵 → 까맣게 → 누운 요정들에게서 밝아진다', () => {
     const C = PROLOGUE.crash;
-    expect(C.santaWave[0]).toBeGreaterThanOrEqual(C.santaOut[1]);
-    expect(C.santaHold[0]).toBeGreaterThanOrEqual(C.santaWave[1]);
-    expect(C.dotoWalk[0]).toBeGreaterThanOrEqual(C.dotoShake[1]);
-    expect(C.gifts[0]).toBeGreaterThan(C.impact);
-    expect(PROLOGUE.end).toBeGreaterThan(C.santaHold[1]);
+    expect(C.sleigh[0]).toBeGreaterThanOrEqual(C.quiet[1]);
+    expect(C.impact).toBe(C.sleigh[1]);
+    expect(C.black[0]).toBeGreaterThan(C.impact);
+    expect(C.wake[0]).toBeGreaterThan(C.black[1]);
   });
-  it('호흡: 불시착 뒤 쓰러진 요정들을 보여 주는 정적(2초 이상)이 있고, 그 뒤에 일어난다. 전체 30초 이상', () => {
+  it('호흡: 까만 화면은 1초 이상, 깨어난 뒤 일어나고, 이름표는 끝나기 전에. 전체 30초 이상', () => {
     const C = PROLOGUE.crash;
-    expect(C.settle[0]).toBeGreaterThanOrEqual(C.elves[1]);
-    expect(C.settle[1] - C.settle[0]).toBeGreaterThanOrEqual(2);
-    expect(C.elfUp[0]).toBeGreaterThanOrEqual(C.settle[1]);
-    expect(C.santaUp[0]).toBeGreaterThanOrEqual(C.elfUp[1]);
+    expect(C.wake[0] - C.black[1]).toBeGreaterThanOrEqual(1);
+    expect(C.elfUp[0]).toBeGreaterThanOrEqual(C.wake[1]);
+    expect(C.tags[0]).toBeGreaterThanOrEqual(C.elfUp[1]);
     expect(C.tags[1]).toBeLessThanOrEqual(PROLOGUE.fadeOut[0]);
     expect(PROLOGUE.end).toBeGreaterThanOrEqual(30);
   });

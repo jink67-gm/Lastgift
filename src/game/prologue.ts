@@ -118,20 +118,6 @@ function skyDome(): THREE.Group {
   return g;
 }
 
-/** 포물선: a에서 b로, 꼭대기 높이 h */
-function arc(a: THREE.Vector3, b: THREE.Vector3, h: number, u: number, out: THREE.Vector3): THREE.Vector3 {
-  out.lerpVectors(a, b, u);
-  out.y += 4 * h * u * (1 - u);
-  return out;
-}
-
-/** 이차 베지어(a → c 쪽으로 휘어 → b) */
-function bezierArc(a: THREE.Vector3, c: THREE.Vector3, b: THREE.Vector3, u: number, out: THREE.Vector3): THREE.Vector3 {
-  const v = 1 - u;
-  out.set(v * v * a.x + 2 * v * u * c.x + u * u * b.x, v * v * a.y + 2 * v * u * c.y + u * u * b.y, v * v * a.z + 2 * v * u * c.z + u * u * b.z);
-  return out;
-}
-
 export function createPrologue(cast: PrologueCast): Prologue {
   const scene = cast.scene;
   const photo = photoLineup(cast.slots);
@@ -198,49 +184,32 @@ export function createPrologue(cast: PrologueCast): Prologue {
   };
   for (let i = 0; i < N; i++) puffPos[i * 3 + 1] = -100;
 
-  // 썰매 길: 하늘(별빛 끝)에서 내려와 광장을 미끄러져 눈더미에 코를 박는다
+  // 땅 장면은 사진기 하나를 고정해 둔다: 광장 남쪽 낮은 데서 서북쪽 하늘을 본다.
+  // 별빛이 하늘을 긋고 → 썰매가 화면 왼쪽에서 들어와 낮게 가로질러 → 화면 오른쪽 밖(트리 북동 눈더미)으로 사라진다 → 쿵(흔들림) → 까맣게
   const end = sleighBase.pos.clone();
-  // 남서쪽 하늘에서 광장 위로 낮게 들어와(공방·집 위를 지나지 않는다) 동쪽으로 미끄러진다
+  const FIXED = { p: new THREE.Vector3(-2, 1.6, 12), q: new THREE.Vector3(-12, 4.4, -4), fov: 50 };
   const path = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-46, 30, 24),
-    new THREE.Vector3(-24, 15, 12),
-    new THREE.Vector3(-10, 4.2, 1.5),
-    new THREE.Vector3(-2.8, 0.55, -5.0),
+    new THREE.Vector3(-52, 24, -2),
+    new THREE.Vector3(-30, 14, -4),
+    new THREE.Vector3(-12, 6.5, -4.5),
+    new THREE.Vector3(-1, 2.2, -5.6),
     end.clone(),
   ]);
-  // 별빛은 북서쪽 높은 하늘에서 남서쪽으로 하늘을 가로지른다(사진기 오른쪽 위 → 왼쪽 아래)
-  const STREAK_FROM = new THREE.Vector3(-70, 80, -90);
+  // 별빛: 화면 위쪽 하늘에서 왼쪽 아래(썰매 길 처음)로
+  const STREAK_FROM = new THREE.Vector3(-26, 52, -84);
   const STREAK_TO = path.getPointAt(0);
 
-  // 짐칸(썰매 뒤쪽) 자리: 물건·요정이 튀어나오는 곳
-  const cargoAt = new THREE.Vector3(end.x - 1.4, 1.9, end.z);
-  const cargoFrom = cast.cargo.map(() => cargoAt.clone());
   const tmpV = new THREE.Vector3();
   const tmpA = new THREE.Vector3();
   const tmpB = new THREE.Vector3();
-
-  // 인물 자리
-  const santaSeat = new THREE.Vector3(end.x - 1.5, 0.85, end.z);
-  // 산타는 썰매 남쪽으로 내려선다(받치는 자리 바로 옆, 북쪽은 유나네 골목 표식 쪽이라 비운다)
-  const santaHop = new THREE.Vector3(end.x + 1.0, 0, end.z + 2.4);
-  // 도토는 썰매 꼬리 남쪽 눈 속에서 튀어나온다(산타와 떨어지고, 사진기가 가운데 트리 가지 속에 들어가지 않게)
-  // 도토가 눈 속에서 튀어나오는 곳: 썰매 꼬리 서쪽 빈 눈밭(썰매·산타·트리 사이는 좁아 사진기 앞을 가렸다) → 썰매 날 고치는 자리로 걸어간다
-  const dotoPop = new THREE.Vector3(end.x - 3.6, 0, end.z + 0.6);
-  /** 튀어나와 눈을 털 때 보는 쪽(사진기 쪽, 서쪽) */
-  const DOTO_POP_FACING = -1.15;
-  const dotoFix = new THREE.Vector3(cast.dotoFix.x, 0, cast.dotoFix.z);
 
   let t = 0;
   let done = false;
   let photoSaved = false;
   let shake = 0;
   let impacted = false;
-  const landed = cast.elves.map(() => false);
-  /** 썰매에서 튕겨 나가는 순간의 자리(요정들·도토) */
-  const elfFrom = cast.elves.map(() => null as THREE.Vector3 | null);
-  let dotoFrom: THREE.Vector3 | null = null;
+  let laidDown = false;
   let last = { santa: '', doto: '' };
-  let lastT = 0;
   let afterDim = 1;
 
   const camPos = new THREE.Vector3();
@@ -468,6 +437,40 @@ export function createPrologue(cast: PrologueCast): Prologue {
     sleigh.visible = false;
   }
 
+  /** 까만 화면 동안: 모두 플레이 시작 자리에(요정들은 눈밭에 쓰러진 채, 산타는 썰매를 받치고, 도토는 썰매 날 앞) */
+  function layDown(): void {
+    laidDown = true;
+    sleigh.visible = true;
+    sleigh.position.copy(end);
+    sleigh.rotation.set(0, sleighBase.rot.y, cast.sleighHeldTilt, 'YZX');
+    if (cast.snowPile && pileScale) cast.snowPile.scale.copy(pileScale);
+    cast.cargo.forEach((g) => {
+      g.v.visible = true;
+      g.v.position.set(g.to.x, 0, g.to.z);
+      g.v.rotation.set(0, g.to.facing, 0);
+    });
+    cast.elves.forEach((e, i) => {
+      const s = cast.elfStarts[i]!;
+      e.root.visible = true;
+      e.root.scale.setScalar(cast.elfScale);
+      e.root.quaternion.identity();
+      // 사진기(남동쪽) 쪽으로 조금씩 돌아 쓰러져 있다
+      place(e, s.x, 0, s.z, 0.35 + (i % 2 ? 0.4 : -0.35));
+      e.look?.(0);
+      // 쓰러지는 동작을 빨리 끝내 둔다(까만 화면이 밝아질 때는 이미 누워 있다)
+      e.act?.('Death', { once: true, speed: 3 });
+    });
+    cast.santa.root.visible = true;
+    cast.santa.root.quaternion.identity();
+    place(cast.santa, cast.santaHold.x, 0, cast.santaHold.z, cast.santaHold.facing);
+    santaAct(null);
+    cast.doto.root.visible = true;
+    cast.doto.root.scale.setScalar(cast.elfScale);
+    cast.doto.root.quaternion.identity();
+    place(cast.doto, cast.dotoFix.x, 0, cast.dotoFix.z, cast.dotoFix.facing);
+    dotoAct('Interact');
+  }
+
   /** 시각 t의 장면을 놓는다 */
   function pose(dt: number): void {
     if (t < F.end) {
@@ -477,22 +480,23 @@ export function createPrologue(cast: PrologueCast): Prologue {
     if (!flightDone) endFlight();
     ui.finder(false, false);
     ui.card(0, 0);
-    // 하얀 눈보라가 걷히며 땅의 광장(③). 끝에 어둡게
+    // 하얀 눈보라가 걷히며 땅의 광장. 부딪힌 뒤 까맣게 → 쓰러진 요정들에게서 밝아진다 → 끝에 어둡게
     if (t < C.impact) ui.flash(1 - ease(seg(t, [F.end, F.white[1]])));
-    ui.dim(ease(seg(t, P.fadeOut)));
+    else ui.flash(0.35 * (1 - ease(seg(t, [C.impact, C.impact + 0.5]))));
+    const black = t < C.wake[0] ? ease(seg(t, C.black)) : 1 - ease(seg(t, C.wake));
+    ui.dim(Math.max(black, ease(seg(t, P.fadeOut))));
 
-    // ── ② 땅: 눈보라 → 별빛 → 썰매 불시착 ──
     cast.kongi.root.visible = false;
     const storm = t < C.calm[0] ? 1 : 1 - 0.85 * ease(seg(t, C.calm));
     cast.storm(storm);
     const stars = sky.getObjectByName('stars') as THREE.Points | undefined;
     if (stars) (stars.material as THREE.PointsMaterial).opacity = 0.25 + 0.6 * (1 - storm);
+    cast.showGround?.(t >= C.tags[0]);
 
     // 별빛
     const ks = seg(t, C.streak);
     streak.visible = ks > 0 && t < C.sleigh[0] + 0.6;
     if (streak.visible) {
-      // 썰매가 나타나면 별빛은 썰매를 따라가며 사그라든다
       const sp = t < C.sleigh[0] ? streakAt(ks, tmpA) : tmpA.copy(sleigh.position).add(tmpV.set(0, 1.2, 0));
       head.position.copy(sp);
       halo.position.copy(sp);
@@ -504,44 +508,70 @@ export function createPrologue(cast: PrologueCast): Prologue {
       trail.forEach((s, i) => ((s.material as THREE.SpriteMaterial).opacity = 0.75 * (1 - i / TRAIL) * fade * (i / TRAIL < ks * 4 ? 1 : 0)));
     }
 
-    // 썰매
-    const kf = seg(t, C.sleigh);
-    if (t < C.sleigh[0]) {
-      sleigh.visible = false;
-    } else if (kf < 1) {
-      sleigh.visible = true;
-      const u = 1 - Math.pow(1 - kf, 1.5);
-      const p = path.getPointAt(u, tmpB);
-      const tan = path.getTangentAt(Math.min(0.999, u), tmpV);
-      sleigh.position.copy(p);
-      const h = Math.hypot(tan.x, tan.z);
-      const yaw = Math.atan2(-tan.z, tan.x);
-      const nose = Math.atan2(tan.y, h) * 0.8;
-      const settle = seg(kf, [0.85, 1]);
-      sleigh.rotation.set(Math.sin(t * 17) * 0.12 * (1 - kf), yaw * (1 - settle) + sleighBase.rot.y * settle, nose * (1 - settle) + sleighBase.rot.z * settle, 'YZX');
+    if (t < C.black[1]) {
+      // 떨어지는 썰매: 산타는 좌석에, 요정들은 발판에서 옆판을 붙잡고, 도토는 맨 앞에서 (멀리서 보이는 실루엣)
+      cast.cargo.forEach((g) => (g.v.visible = false));
+      const on = t >= C.sleigh[0] && t < C.impact + 0.3;
+      sleigh.visible = on;
+      cast.santa.root.visible = on;
+      cast.doto.root.visible = on;
+      cast.elves.forEach((e) => (e.root.visible = on));
+      if (on) {
+        const u = Math.min(1, 1 - Math.pow(1 - seg(t, C.sleigh), 1.4));
+        path.getPointAt(Math.min(0.999, u), sleigh.position);
+        const tan = path.getTangentAt(Math.min(0.999, u), tmpV);
+        const h = Math.hypot(tan.x, tan.z);
+        sleigh.rotation.set(Math.sin(t * 17) * 0.14, Math.atan2(-tan.z, tan.x), Math.atan2(tan.y, h) * 0.8 - 0.15, 'YZX');
+        sleigh.updateMatrixWorld(true);
+        sleigh.getWorldQuaternion(sleighQ);
+        santaAct('Sit');
+        ride(cast.santa, SEAT.santa);
+        cast.santa.animate(t, false);
+        const n = cast.elves.length;
+        cast.elves.forEach((e, i) => {
+          const z = n > 1 ? -0.42 + (0.84 * i) / (n - 1) : 0;
+          e.root.scale.setScalar(cast.elfScale);
+          ride(e, tmpB.set(SEAT.elves, SEAT.floor, z), -0.2);
+          if (e.root.userData.groundCling !== true) {
+            e.root.userData.groundCling = true;
+            e.act?.('HitRecieve');
+          }
+          e.animate(t, false);
+        });
+        cast.doto.root.scale.setScalar(cast.elfScale);
+        ride(cast.doto, SEAT.doto);
+        dotoAct('HitRecieve');
+        cast.doto.animate(t, false);
+      }
+      if (!impacted && t >= C.impact) {
+        // 화면 밖(오른쪽)에서 쿵: 사진기가 흔들리고 눈보라가 하얗게 인다
+        impacted = true;
+        if (!cast.reduceMotion) shake = 1.3;
+      }
     } else {
-      sleigh.visible = true;
-      sleigh.position.copy(end);
-      // 산타가 받치면 앞이 조금 들린다
-      const hold = ease(seg(t, C.santaHold));
-      const tilt = sleighBase.rot.z + (cast.sleighHeldTilt - sleighBase.rot.z) * hold;
-      const after = seg(t, [C.impact, C.impact + 0.5]);
-      const wobble = Math.sin(after * Math.PI * 3) * 0.06 * (1 - after);
-      sleigh.rotation.set(wobble, sleighBase.rot.y, tilt, 'YZX');
+      if (!laidDown) layDown();
+      // 하나씩 일어나 두리번거린다 → 시작 방향으로 돈다
+      cast.elves.forEach((e, i) => {
+        const spot = cast.elfStarts[i]!;
+        const rise = C.elfUp[0] + i * 0.7;
+        const lie = 0.35 + (i % 2 ? 0.4 : -0.35);
+        let yaw = lie;
+        if (t >= rise) {
+          if (e.root.userData.rose !== true) {
+            e.root.userData.rose = true;
+            if (!e.act?.('GetUp', { once: true })) e.act?.(null, { fade: 1.1 });
+          }
+          const u = seg(t, [rise + 0.9, C.elfUp[1] + 0.6]);
+          yaw = lie + Math.sin(u * Math.PI * 2) * 0.7 * (1 - u) + (spot.facing - lie) * ease(seg(t, [C.elfUp[1] + 0.4, C.tags[0] + 0.6]));
+          e.look?.(0.25 * Math.sin(Math.min(1, (t - rise) / 0.9) * Math.PI));
+        }
+        e.root.rotation.set(0, yaw, 0);
+        e.animate(t, false);
+      });
+      cast.santa.animate(t, false, { carry: 'heavy', act: 0, tired: false });
+      cast.doto.animate(t, false);
     }
-    sleigh.updateMatrixWorld(true);
-    sleigh.getWorldQuaternion(sleighQ);
-    // 떨어진 뒤에야 바닥 표시(점선 원·깔개·썰매 자국)가 보인다
-    cast.showGround?.(t >= C.tags[0]);
-    if (!impacted && t >= C.impact) {
-      impacted = true;
-      burst(end.x + 2.6, 0.8, end.z, 110, 3.2, 1.6);
-      burst(end.x, 0.4, end.z + 1.2, 40, 2.2, 3);
-      if (!cast.reduceMotion) shake = 1;
-    }
-    // 부딪히는 순간 눈 구름이 하얗게 일었다 가라앉는다
-    if (t >= C.impact) ui.flash(0.55 * (1 - ease(seg(t, [C.impact, C.impact + 0.9]))));
-    // 그림 이름표: 사진기가 선물들을 훑을 때 하나씩 톡
+    // 그림 이름표: 사진기가 광장을 훑을 때 하나씩 톡
     cast.tags.forEach((g, i) => {
       const s0 = C.tags[0] + i * 0.4;
       const k = seg(t, [s0, s0 + 0.35]);
@@ -554,182 +584,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
       const to = cast.cargo[i]!.to;
       g.obj.position.set(to.x, g.y, to.z);
     });
-    if (cast.snowPile && pileScale) {
-      const k = seg(t, [C.impact, C.impact + 0.7]);
-      const squash = t < C.impact ? 1 : 1 - 0.3 * Math.sin(k * Math.PI) * (1 - k * 0.5);
-      cast.snowPile.scale.set(pileScale.x * (1 + (1 - squash) * 0.5), pileScale.y * squash, pileScale.z * (1 + (1 - squash) * 0.5));
-    }
 
-    // 물건: 짐칸에서 튀어나와 흩어진다
-    cast.cargo.forEach((g, i) => {
-      const s0 = C.gifts[0] + i * 0.12;
-      const dur = g.heavy ? 0.7 : 0.95;
-      const k = seg(t, [s0, s0 + dur]);
-      g.v.visible = t >= s0;
-      if (!g.v.visible) return;
-      const to = tmpA.set(g.to.x, 0, g.to.z);
-      arc(cargoFrom[i]!, to, g.heavy ? 1.2 : 3.2 + (i % 3) * 0.6, ease(k) * 0.3 + k * 0.7, g.v.position);
-      const spin = (1 - k) * (2 + i);
-      g.v.rotation.set(g.heavy ? 0 : spin * 1.3, g.to.facing + spin, g.heavy ? 0 : spin * 0.7);
-      if (k >= 1 && g.v.userData.puffed !== true) {
-        g.v.userData.puffed = true;
-        burst(g.to.x, 0.1, g.to.z, g.heavy ? 26 : 10, g.heavy ? 1.6 : 1.0, 0.6);
-      }
-    });
-
-    // 요정들: 짐칸에서 튕겨 나가 눈밭에 쓰러진다 → (정적) → 하나씩 일어나 두리번거린다
-    cast.elves.forEach((e, i) => {
-      const s0 = C.elves[0] + i * 0.25;
-      const k = seg(t, [s0, s0 + 0.85]);
-      const spot = cast.elfStarts[i]!;
-      const rise = C.elfUp[0] + i * 0.7;
-      e.look?.(0);
-      if (!sleigh.visible) {
-        e.root.visible = false;
-        return;
-      }
-      e.root.visible = true;
-      e.root.scale.setScalar(cast.elfScale);
-      if (t < s0) {
-        // 썰매에 탄 채 내려온다: 발판에 서서 옆판을 붙잡고(움찔) 버틴다
-        const n = cast.elves.length;
-        const z = n > 1 ? -0.42 + (0.84 * i) / (n - 1) : 0;
-        ride(e, tmpV.set(SEAT.elves, SEAT.floor, z), -0.2);
-        if (e.root.userData.groundCling !== true) {
-          e.root.userData.groundCling = true;
-          e.act?.('HitRecieve');
-        }
-        e.animate(t, false);
-        return;
-      }
-      if (!elfFrom[i]) elfFrom[i] = e.root.position.clone();
-      // 썰매(트리 북동)에서 트리 남쪽 시작 자리로: 곧게 날면 트리 가지를 뚫고 지나가므로 트리 동쪽으로 돌아 떨어진다
-      bezierArc(elfFrom[i]!, tmpV.set(6.6, 4.6, 1.4), tmpA.set(spot.x, 0, spot.z), k, e.root.position);
-      // 공중제비는 떨어지기 직전에 끝나고, 닿기 직전부터 쓰러지는 동작
-      const spin = Math.min(1, k / 0.75);
-      // 쓰러져 있다 일어나 두리번거리는 동안은 사진기(남동쪽) 쪽을 보고, 사진기가 산타에게 간 뒤 시작 방향으로 돈다
-      const toCam = 0.35 + (i % 2 ? 0.4 : -0.35);
-      const back = ease(seg(t, [C.santaUp[0] + 0.6, C.santaUp[0] + 1.6]));
-      let yaw = toCam + (spot.facing - toCam) * back;
-      if (k >= 0.75 && !landed[i]) {
-        landed[i] = true;
-        e.act?.('Death', { once: true, speed: 1.6 });
-      }
-      if (k >= 1 && e.root.userData.puffed !== true) {
-        e.root.userData.puffed = true;
-        burst(spot.x, 0.1, spot.z, 14, 1.0, 0.6);
-      }
-      if (t >= rise) {
-        if (e.root.userData.rose !== true) {
-          e.root.userData.rose = true;
-          // 쓰러진 자세에서 앉고 → 쪼그려 앉고 → 선다(뼈 동작 GetUp, 없는 모델은 천천히 풀기)
-          if (!e.act?.('GetUp', { once: true })) e.act?.(null, { fade: 1.1 });
-        }
-        // 일어나서 두리번(왼쪽·오른쪽을 본다) → 시작 방향
-        const u = seg(t, [rise + 0.9, C.elfUp[1] + 0.4]);
-        yaw += Math.sin(u * Math.PI * 2) * 0.7 * (1 - u);
-        e.look?.(0.25 * Math.sin(Math.min(1, (t - rise) / 0.9) * Math.PI));
-      }
-      e.root.rotation.set(k < 1 ? spin * Math.PI * 2 : 0, yaw, 0);
-      e.animate(t, false);
-    });
-
-    // 산타: 썰매 안에서 일어나 → 북동쪽으로 내려서서 → 손 흔들기(무사) → 썰매 앞을 받친다
-    const santa = cast.santa;
-    santa.look?.(0);
-    if (!sleigh.visible) santa.root.visible = false;
-    else if (t < C.santaUp[0]) {
-      // 좌석에 앉은 채 내려와 부딪힌다 → 부딪힌 뒤에는 좌석에 털썩 기대 고개를 숙이고 있다
-      santa.root.visible = true;
-      santaAct('Sit');
-      ride(santa, SEAT.santa);
-      santa.look?.(t < C.impact ? 0.2 : 0.45);
-      santa.animate(t, false);
-    } else {
-      santa.root.visible = true;
-      const toCam = Math.atan2(camPos.x - santaHop.x, camPos.z - santaHop.z);
-      // 좌석 앞 발판에서 일어선 자리(썰매는 이제 멈춰 있다)
-      const standAt = tmpB.set(-0.45, 0.6, 0).applyMatrix4(sleigh.matrixWorld);
-      santaSeat.copy(standAt);
-      if (t < C.santaOut[0]) {
-        const k = ease(seg(t, C.santaUp));
-        // 좌석에서 어리둥절하게 고개를 저으며 일어선다
-        santa.root.quaternion.identity();
-        place(santa, standAt.x, standAt.y, standAt.z, Math.PI / 2 - 0.4 * k + Math.sin(t * 5) * 0.25 * (1 - k));
-        santaAct(null);
-        santa.look?.(0.35 * (1 - k));
-      } else if (t < C.santaWave[0]) {
-        const k = seg(t, C.santaOut);
-        arc(santaSeat, santaHop, 1.0, ease(k), santa.root.position);
-        santa.root.rotation.set(0, Math.PI / 2 - 0.4 + (toCam - Math.PI / 2 + 0.4) * ease(k), 0);
-        santaAct(null);
-      } else if (t < C.santaHold[0]) {
-        place(santa, santaHop.x, 0, santaHop.z, toCam);
-        santaAct('Wave');
-      } else {
-        const k = ease(seg(t, C.santaHold));
-        const h = cast.santaHold;
-        place(santa, santaHop.x + (h.x - santaHop.x) * k, 0, santaHop.z + (h.z - santaHop.z) * k, toCam + (h.facing - toCam) * k);
-        santaAct(null);
-      }
-      const holding = t >= C.santaHold[0] + 0.3;
-      santa.animate(t, t >= C.santaHold[0] && t < C.santaHold[1] - 0.3, { carry: holding ? 'heavy' : 'none', act: 0, tired: false });
-    }
-
-    // 도토: 눈더미에서 쑥 → 몸을 부르르 털고 → 썰매 날 앞으로 가 살핀다
-    const doto = cast.doto;
-    if (!sleigh.visible) doto.root.visible = false;
-    else if (t < C.impact) {
-      // 맨 앞 길잡이 자리에 탄 채 내려온다(고글, 앞을 붙잡고)
-      doto.root.visible = true;
-      doto.root.scale.setScalar(cast.elfScale);
-      ride(doto, SEAT.doto);
-      dotoAct('HitRecieve');
-      doto.animate(t, false);
-    } else if (t < C.dotoUp[0]) {
-      // 부딪히는 순간 높이 튕겨 올라 공중제비를 돌며 썰매 꼬리 너머 눈밭에 머리부터 쑥(눈 속에 묻힌다)
-      const s = cast.elfScale;
-      if (!dotoFrom) dotoFrom = doto.root.position.clone();
-      const k = seg(t, [C.impact, C.impact + 0.9]);
-      doto.root.visible = k < 1;
-      tmpA.set(dotoPop.x, -1.4 * s * ease(seg(k, [0.8, 1])), dotoPop.z);
-      arc(dotoFrom, tmpA, 3.4, k, doto.root.position);
-      doto.root.rotation.set(0, DOTO_POP_FACING, k * Math.PI * 2.5);
-      if (k >= 0.85 && doto.root.userData.dived !== true) {
-        doto.root.userData.dived = true;
-        burst(dotoPop.x, 0.2, dotoPop.z, 22, 1.4, 0.6);
-      }
-      dotoAct(null);
-      doto.animate(t, false);
-    } else {
-      doto.root.visible = true;
-      const s = cast.elfScale;
-      doto.root.scale.setScalar(s);
-      if (t < C.dotoShake[0]) {
-        const k = ease(seg(t, C.dotoUp));
-        place(doto, dotoPop.x, -1.4 * s * (1 - k), dotoPop.z, DOTO_POP_FACING);
-        dotoAct(null);
-        doto.animate(t, false);
-      } else if (t < C.dotoWalk[0]) {
-        const k = seg(t, C.dotoShake);
-        place(doto, dotoPop.x, Math.abs(Math.sin(k * Math.PI * 6)) * 0.05, dotoPop.z, DOTO_POP_FACING + Math.sin(t * 38) * 0.4 * (1 - k));
-        if (Math.floor(lastT * 10) !== Math.floor(t * 10)) burst(dotoPop.x, 1.2 * s, dotoPop.z, 5, 1.6, 0.5);
-        doto.animate(t, false);
-      } else {
-        const k = seg(t, C.dotoWalk);
-        const dx = dotoFix.x - dotoPop.x;
-        const dz = dotoFix.z - dotoPop.z;
-        const walking = k < 1;
-        const facing = walking ? Math.atan2(dx, dz) : cast.dotoFix.facing;
-        place(doto, dotoPop.x + dx * k, 0, dotoPop.z + dz * k, facing);
-        if (walking) dotoAct(null);
-        else dotoAct('Interact');
-        doto.animate(t, walking);
-      }
-    }
-
-    // 사진기: 장면마다 한 컷, 컷 사이는 부드럽게 옮긴다
-    const shot = shotAt(t, ks);
+    const shot = shotAt(t);
     setCam(shot.p.x, shot.p.y, shot.p.z, shot.q.x, shot.q.y, shot.q.z);
     camera.fov = shot.fov;
   }
@@ -741,95 +597,27 @@ export function createPrologue(cast: PrologueCast): Prologue {
     cast.elfStarts.forEach((s) => m.add(V(s.x, 0, s.z)));
     return m.multiplyScalar(1 / Math.max(1, cast.elfStarts.length));
   };
-  const SKY0 = V(-34, 18, -12);
-  /** 컷 목록: 시작 시각, 앞 컷에서 옮겨 오는 시간, 그 시각의 사진기 */
-  const SHOTS: { at: number; blend: number; get: (t: number, ks: number) => Shot }[] = [
-    // 폭풍 전 고요: 아무도 없는 광장(썰매 자리)을 보다가 하늘로 고개를 든다
-    {
-      at: F.end,
-      blend: 0,
-      get: (t) => {
-        const k = ease(seg(t, C.quiet));
-        return { p: V(15, 3.4, 13).lerp(V(10, 1.8, 10), k), q: V(1, 1.2, -4).lerp(SKY0, k), fov: 54 };
-      },
-    },
-    // 별빛을 반쯤 따라간다
-    { at: C.streak[0], blend: 0, get: (_t, ks) => ({ p: V(10, 1.8, 10), q: SKY0.clone().lerp(streakAt(ks, V(0, 0, 0)), 0.55 * Math.min(1, ks * 3)), fov: 54 }) },
-    // 내려오는 썰매를 가운데에 두고 따라간다(조금 앞서 본다)
-    {
-      at: C.sleigh[0],
-      blend: 0,
-      get: (t) => {
-        const k = ease(seg(t, C.sleigh));
-        const ahead = path.getPointAt(Math.min(1, 1 - Math.pow(1 - seg(t, C.sleigh), 1.5) + 0.08), V(0, 0, 0));
-        const from = SKY0.clone().lerp(streakAt(1, V(0, 0, 0)), 0.55);
-        return { p: V(10, 1.8, 10).lerp(V(10.5, 5.2, 7.5), k), q: from.lerp(ahead, ease(Math.min(1, seg(t, C.sleigh) * 3))), fov: 54 - 10 * k };
-      },
-    },
-    // 부딪힘: 썰매와 흩어지는 짐
-    { at: C.impact, blend: 0, get: () => ({ p: V(10.5, 5.2, 7.5), q: end.clone(), fov: 44 }) },
-    // 눈 구름이 가라앉는 동안 쓰러진 요정들에게 낮게, 천천히 다가간다
-    {
-      at: C.settle[0] - 0.3,
-      blend: 1.4,
-      get: (t) => {
-        const m = elfMid();
-        const k = ease(seg(t, [C.settle[0], C.elfUp[1]]));
-        const up = ease(seg(t, C.elfUp));
-        // 누워 있을 때는 바짝, 일어나면 한 걸음 물러나 둘 다 머리끝까지 들어오게
-        const p = m.clone().add(V(1.6, 0.55, 3.4).lerp(V(1.0, 0.5, 2.3), k)).add(V(0.4, 0.4, 1.6).multiplyScalar(up));
-        return { p, q: m.clone().add(V(0, 0.25 + 0.55 * up, 0)), fov: 40 };
-      },
-    },
-    // 산타: 썰매 안에서 모자가 쑥 → 일어나 내려서 손을 흔든다
-    {
-      at: C.santaUp[0],
-      blend: 0.9,
-      get: () => ({ p: V(10.5, 3.2, -0.6), q: cast.santa.root.position.clone().add(V(0, 2.6, 0)), fov: 44 }),
-    },
-    // 내려선 산타가 손을 흔든다: 오른쪽으로 비켜서서(가로등 lampA가 산타 앞을 가리지 않게) 조금 더 가까이
-    {
-      at: C.santaOut[1] - 0.3,
-      blend: 0.9,
-      get: () => ({ p: V(11.2, 3.0, -4.2), q: santaHop.clone().add(V(0, 2.5, 0)), fov: 44 }),
-    },
-    // 도토: 눈더미에서 튀어나와 눈을 털고 썰매 날로
-    {
-      at: C.dotoUp[0] + 0.2,
-      blend: 0, // 바로 끊어 넘긴다(산타 컷에서 옮겨 가면 사진기가 썰매를 뚫고 지나갔다)
-      get: () => {
-        const d = cast.doto.root.position;
-        // 남서쪽에 고정한 사진기(썰매를 비스듬히): 도토가 썰매 꼬리 서쪽 눈에서 튀어나와 → 썰매 날로 걸어가는 것을 한 화면에.
-        // 뒤로 썰매 옆면과 (썰매 너머) 산타, 트리는 사진기 오른쪽 뒤라 화면 밖.
-        // 예전(남쪽·동남쪽, 도토를 따라감)에는 트리 가지·장식 공·화단 턱·산타 다리가 화면 앞을 크게 가렸다
-        void d;
-        // 자루 둘이 썰매 꼬리 서쪽으로 옮겨 온 뒤로는 남동쪽(트리와 썰매 사이)에서 북서쪽을 본다: 자루는 도토 뒤 배경에, 산타는 화면 밖
-        return { p: V(dotoPop.x + 2.6, 1.3, dotoPop.z + 3.6), q: V(dotoPop.x + 0.8, 0.7, dotoPop.z + 0.4), fov: 42 };
-      },
-    },
-    // 산타가 썰매를 받치는 동안 물러나며 흩어진 선물(이름표)을 훑고 광장 전체로
-    {
-      at: C.santaHold[0],
-      blend: 1.2,
-      get: (t) => {
-        const k = ease(seg(t, [C.santaHold[0], P.fadeOut[1]]));
-        return { p: V(10.5, 5.5, 6.5).lerp(V(12.5, 11, 12.5), k), q: V(4, 1.2, -4.5).lerp(V(2.5, 0.6, -2.2), k), fov: 44 };
-      },
-    },
-  ];
-  function shotAt(t: number, ks: number): Shot {
-    let i = 0;
-    while (i + 1 < SHOTS.length && t >= SHOTS[i + 1]!.at) i++;
-    const cur = SHOTS[i]!.get(t, ks);
-    const sh = SHOTS[i]!;
-    if (i > 0 && sh.blend > 0 && t < sh.at + sh.blend) {
-      const prev = SHOTS[i - 1]!.get(t, ks);
-      const k = ease((t - sh.at) / sh.blend);
-      cur.p.lerpVectors(prev.p, cur.p, k);
-      cur.q.lerpVectors(prev.q, cur.q, k);
-      cur.fov = prev.fov + (cur.fov - prev.fov) * k;
-    }
-    return cur;
+  function shotAt(t: number): Shot {
+    // ① 고정: 빈 광장 → 별빛 → 썰매가 왼쪽에서 들어와 오른쪽 밖으로
+    if (t < C.wake[0]) return { p: FIXED.p.clone(), q: FIXED.q.clone(), fov: FIXED.fov };
+    const m = elfMid();
+    // ② 눈밭에 누운 요정들 곁에 낮게 → 일어나면 한 걸음 물러나 머리끝까지
+    const low = (tt: number): Shot => {
+      const k = ease(seg(tt, [C.wake[0], C.elfUp[1]]));
+      const up = ease(seg(tt, C.elfUp));
+      const p = m.clone().add(V(1.6, 0.5, 3.2).lerp(V(1.0, 0.5, 2.3), k)).add(V(0.4, 0.4, 1.6).multiplyScalar(up));
+      return { p, q: m.clone().add(V(0, 0.25 + 0.55 * up, 0)), fov: 40 };
+    };
+    // ③ 물러나며 광장 전체(썰매를 받친 산타·썰매 날 앞 도토·흩어진 선물과 이름표)
+    const wide = (tt: number): Shot => {
+      const k = ease(seg(tt, [C.tags[0], P.fadeOut[1]]));
+      return { p: V(10.5, 5.5, 9.5).lerp(V(12.5, 11, 12.5), k), q: V(3, 1.2, -2.5).lerp(V(2.5, 0.6, -2.2), k), fov: 44 };
+    };
+    const at = C.tags[0] - 0.6;
+    if (t < at) return low(t);
+    const a = low(t), b = wide(t);
+    const k = ease(seg(t, [at, at + 1.6]));
+    return { p: a.p.lerp(b.p, k), q: a.q.lerp(b.q, k), fov: a.fov + (b.fov - a.fov) * k };
   }
 
   function updatePuffs(dt: number): void {
@@ -915,7 +703,6 @@ export function createPrologue(cast: PrologueCast): Prologue {
         ui.dim(afterDim);
         return;
       }
-      lastT = t;
       t += dt;
       if (t >= P.end) {
         finish();
