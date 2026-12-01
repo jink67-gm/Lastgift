@@ -133,7 +133,7 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { sorting?: unknown } }).__lastgift?.sorting, null, { timeout: 30_000 });
 
   // 1P: 스케치북 → 썰매 옆 물고기 자루(유나네). 트리 동쪽으로 돌아 썰매 남쪽, 자루 쪽(북쪽)을 보며 걸어 들어와 넣는다
-  const toYuna = [{ x: 2.7, z: -3.55 }, { x: 0.3, z: -3.9 }, { x: -0.9, z: -4.4 }];
+  const toYuna = [{ x: 2.7, z: -3.55 }, { x: 0.3, z: -3.9 }, { x: -0.3, z: -4.35 }, { x: -0.95, z: -4.55 }];
   await bring(page, 'p0', 'sketchbook', [{ x: 6.6, z: 1.0 }, { x: 4.8, z: -2.4 }, ...toYuna], MARK.yuna);
   let s = await st(page);
   expect(s.items.find((i) => i.id === 'sketchbook')!.sorted).toBe(true);
@@ -149,7 +149,7 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   expect(count(await evs(page), 'wrong')).toBe(1);
 
   // 2P: 색연필 통 → 물고기 자루(트리 서쪽으로 돌아 북쪽, 화단과 자루 사이 길로), 수리 상자 → 트리 집 자루(할머니 댁)
-  await bring(page, 'p1', 'pencils', [{ x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }, { x: -1.8, z: -4.0 }, { x: -1.4, z: -4.4 }], MARK.yuna);
+  await bring(page, 'p1', 'pencils', [{ x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }, { x: -1.8, z: -4.0 }, { x: -1.45, z: -4.5 }], MARK.yuna);
   await walk(page, 'p1', [{ x: -1.8, z: -4.0 }, { x: -3.7, z: -3.0 }]);
   await bring(page, 'p1', 'repair', [{ x: -3.2, z: -3.6 }, { x: -0.4, z: -4.4 }, { x: 0.0, z: -5.5 }, { x: -0.2, z: -6.0 }], MARK.grandma);
   // 1P: 축구공 → 눈사람 깔개(민재네, 자루 없이 깔개 위에): 트리와 썰매 사이를 지나 서북쪽으로

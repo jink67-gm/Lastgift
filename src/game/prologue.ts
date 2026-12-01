@@ -187,7 +187,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
   // 땅 장면은 사진기 하나를 고정해 둔다: 광장 남쪽 낮은 데서 서북쪽 하늘을 본다.
   // 별빛이 하늘을 긋고 → 썰매가 화면 왼쪽에서 들어와 낮게 가로질러 → 화면 오른쪽 밖(트리 북동 눈더미)으로 사라진다 → 쿵(흔들림) → 까맣게
   const end = sleighBase.pos.clone();
-  const FIXED = { p: new THREE.Vector3(-2, 1.6, 12), q: new THREE.Vector3(-12, 4.4, -4), fov: 50 };
+  const FIXED = { p: new THREE.Vector3(-2, 1.6, 12), q: new THREE.Vector3(-12, 6.2, -4), fov: 52 };
   const path = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-52, 24, -2),
     new THREE.Vector3(-30, 14, -4),
