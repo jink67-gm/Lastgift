@@ -30,12 +30,12 @@ export interface Marker {
  * 자루는 자루 둘레 1.1 m 안에 놓거나 자루를 보고 놓으면 자루 속으로 들어간다(core/sorting).
  */
 export const MARKERS: readonly Marker[] = [
-  // 자루 둘은 트리 앞(사진기 쪽 남쪽 눈밭)에 나란히: 요정들이 깨어나 처음 보는 자리. 예전에는 썰매 옆·뒤에 끼어 잘 안 보였다
-  { dest: 'yuna', x: -1.6, z: 4.7, r: 1.1, sack: true, signX: -1.6, signZ: 4.7 },
+  // 자루 둘은 트리 앞(사진기가 있는 남동쪽 눈밭)에 나란히: 요정들이 깨어나 처음 보는 자리. 예전에는 썰매 옆·뒤에 끼어 잘 안 보였다
+  { dest: 'yuna', x: 2.5, z: 4.0, r: 1.1, sack: true, signX: 2.5, signZ: 4.0 },
   { dest: 'tailor', x: -3.0, z: -4.1, r: 1.0, sack: false, signX: -3.0, signZ: -5.45 },
   // 눈사람 깔개는 트리 집 자루 서북쪽(썰매 남쪽은 도토·산타와 붙어 카메라 쪽 산타가 가렸다)
   { dest: 'minjae', x: -2.4, z: -7.9, r: 1.0, sack: false, signX: -3.25, signZ: -8.65 },
-  { dest: 'grandma', x: 1.6, z: 4.7, r: 1.1, sack: true, signX: 1.6, signZ: 4.7 },
+  { dest: 'grandma', x: 4.0, z: 2.5, r: 1.1, sack: true, signX: 4.0, signZ: 2.5 },
 ];
 
 /** 길 찾기: 그 장으로 가는 골목 입구 그림 표지판(판정 없음, data/plaza ALLEYS) */
