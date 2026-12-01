@@ -384,7 +384,9 @@ const STOOP_Y = YUNA_HOME.stoop;
 /** 초인종: 현관문 테두리(돌기둥) 오른쪽 벽, 창가와의 사이(문짝이 아니라 벽에 단다). 높이는 사람 기준 문간 바닥에서 1.4 m */
 export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 1.68, y: STOOP_Y + 1.15 * HUMAN_M, r: 1.1 };
 /** 현관 센서등(문 왼쪽 위): 요정이 현관 가까이(SENSOR_ZONE) 오면 켜지고 유나가 곧장 창밖을 본다. 눈뭉치로 덮으면 SENSOR_MELT초 꺼진다 */
-export const SENSOR = { s: YARD.back - 0.1, t: PORCH.t - 1.65, y: STOOP_Y + 1.95 * HUMAN_M, r: 0.95 }; // 사람 기준 문간 바닥에서 2.4 m(문 위쪽 옆)
+export const PORCH_CANOPY = { width: 3.55, depth: 1.64, wallY: 7.02, lipY: 6.42 };
+/** 처마 아래 감지기 위치는 모델과 투척 판정이 함께 쓴다. */
+export const SENSOR = { s: YARD.back - PORCH_CANOPY.depth + 0.09, t: PORCH.t - 0.94, y: PORCH_CANOPY.lipY - 0.25, r: 0.95 };
 export const SENSOR_ZONE = 4.0;
 export const SENSOR_MELT = 30;
 /** 왼쪽 외벽의 방수 스위치. 지면에서 손이 닿고, 출입문 조작 범위와 떨어져 있다. */

@@ -21,6 +21,7 @@ import {
   PORCH,
   SENSOR,
   PORCH_SWITCH,
+  PORCH_CANOPY,
   BUCKET,
   GATES,
   GATE_HALF,
@@ -465,6 +466,25 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
 
   for (const side of [-1, 1]) box(0.16, doorHeight + 0.16, 0.23, side * (doorHalf + 0.06), stoop + doorHeight / 2, front + 0.02, trim);
   box(doorWidth + 0.38, 0.2, 0.26, 0, stoop + doorHeight + 0.08, front + 0.02, trim);
+  // 문 앞 눈을 막아 주는 외벽 지지형 처마.
+  const { width, depth, wallY, lipY } = PORCH_CANOPY;
+  const slopeDepth = Math.hypot(depth, wallY - lipY);
+  const canopyAngle = Math.atan2(wallY - lipY, depth);
+  const canopy = box(width, 0.17, slopeDepth, 0, (wallY + lipY) / 2, front + depth / 2, roof);
+  canopy.rotation.x = canopyAngle;
+  const snowCap = new THREE.Mesh(roundedBox(width - 0.4, 0.14, slopeDepth - 0.26), snowMat);
+  snowCap.position.set(0, canopy.position.y + 0.13, canopy.position.z - 0.045);
+  snowCap.rotation.x = canopyAngle;
+  group.add(snowCap);
+  box(width + 0.025, 0.21, 0.15, 0, lipY, front + depth, trim);
+  const braceDepth = depth * 0.78;
+  const braceRise = 0.64;
+  for (const side of [-1, 1]) {
+    const x = side * 1.48;
+    box(0.13, 0.86, 0.1, x, lipY - 0.14, front + 0.043, wood);
+    const brace = box(0.13, 0.13, Math.hypot(braceDepth, braceRise), x, lipY - 0.2, front + braceDepth / 2, wood);
+    brace.rotation.x = -Math.atan2(braceRise, braceDepth);
+  }
   const leaf = new THREE.Group();
   leaf.position.set(-doorHalf, stoop, front - 0.035);
   group.add(leaf);
@@ -905,8 +925,8 @@ function porchSensor() {
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 0.16, 16), std('#3b3f4a', { roughness: 0.5, metalness: 0.5 }));
   cap.position.y = 0.32;
   lamp.add(cap);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.5), std('#3b3f4a'));
-  arm.position.set(0, 0.38, -0.25);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.19, 10), std('#3b3f4a'));
+  arm.position.y = 0.45;
   lamp.add(arm);
   const pool = warmPool(4.2);
   (pool.material as THREE.MeshBasicMaterial).opacity = 0;
@@ -1245,17 +1265,17 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   dy.group.rotation.y = YAW.back;
   dy.group.visible = false;
   root.add(dy.group);
-  // 현관 센서등(문 위)과 감지기(문 왼쪽 위)
+  // 처마 아래에 조명과 감지기를 고정한다.
   const ps = porchSensor();
   const wallSwitch = porchSwitchBox();
   wallSwitch.group.position.copy(at(PORCH_SWITCH.s, PORCH_SWITCH.t, PORCH_SWITCH.y));
   wallSwitch.group.rotation.y = YAW.back;
   root.add(wallSwitch.group);
   root.add(footprints([W(53.3, -8.1), W(55.35, -6.15), W(57.6, -5.2)]));
-  ps.lamp.position.copy(at(door.s - 0.14, PORCH.t, stoopY + YUNA_HOME.doorHeight + 0.48));
+  ps.lamp.position.copy(at(door.s - PORCH_CANOPY.depth + 0.35, PORCH.t, PORCH_CANOPY.lipY - 0.44));
   ps.lamp.rotation.y = YAW.back;
   root.add(ps.lamp);
-  ps.sensor.position.copy(at(SENSOR.s - 0.06, SENSOR.t, SENSOR.y));
+  ps.sensor.position.copy(at(SENSOR.s, SENSOR.t, SENSOR.y));
   ps.sensor.rotation.y = YAW.back;
   root.add(ps.sensor);
   ps.pool.position.copy(at(door.s - 2.0, PORCH.t, 0.02));
