@@ -142,7 +142,7 @@ describe('1장 규칙', () => {
 });
 
 import { gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, throwTarget, CAUGHT_PAUSE, GAZE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
-import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, SENSOR_MELT, THROW, UNPACK_SEC, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
+import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, SENSOR_MELT, THROW, UNPACK_SEC, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
 
 /** 골목 좌표에 요정을 세운 상태 */
 function at(s: Ch1State, id: string, ls: number, lt: number, facing = Math.PI * 1.25): Ch1State {
@@ -358,6 +358,29 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     r = step(s, { p0: idle, p1: idle }, DT);
     expect(r.events.some((e) => e.type === 'porchLight')).toBe(false);
     expect(gazeOf(r.state).phase).toBe('away');
+  });
+  it('양동이로 시선을 돌리는 동안 눈사람 옆을 지나 스위치로 현관 센서등을 잠시 끈다', () => {
+    let s = at(looking(), 'p0', 53.35, -8);
+    s = at(s, 'p1', 51.1, 6);
+    expect(planAction(s, 'p0').kind).toBe('drop');
+    const bucket = W(BUCKET.s, BUCKET.t);
+    s = { ...s, balls: [{ from: 'p1', x0: bucket.x, z0: bucket.z, x1: bucket.x, z1: bucket.z, t: 0, dur: DT, target: 'bucket' }] };
+    const distraction = step(s, { p0: idle, p1: idle }, DT);
+    expect(distraction.events.some((e) => e.type === 'bucketHit')).toBe(true);
+    const crossing = walkPath(distraction.state, [[54.8, -6], [57.6, -5.15]], 3);
+    expect(crossing.events).not.toContain('caught');
+    expect(planAction(crossing.state, 'p0')).toEqual({ kind: 'porchSwitch' });
+    const pressed = press(crossing.state);
+    expect(pressed.events).toContainEqual({ type: 'porchSwitch', playerId: 'p0' });
+    expect(pressed.state.switchOff).toBeCloseTo(PORCH_SWITCH.offSec - DT);
+    expect(pressed.state.items.find((i) => i.id === SACK)!.carriedBy).toBe('p0');
+    expect(press(pressed.state).events).not.toContainEqual({ type: 'porchSwitch', playerId: 'p0' });
+
+    s = at({ ...pressed.state, peer: 0, lightCool: 0 }, 'p0', PORCH.s - 2, PORCH.t);
+    const off = step(s, { p0: idle, p1: idle }, DT);
+    expect(off.events.some((e) => e.type === 'porchLight')).toBe(false);
+    const restored = step({ ...off.state, switchOff: DT / 2 }, { p0: idle, p1: idle }, DT);
+    expect(restored.events).toContainEqual({ type: 'porchLight', playerId: 'p0' });
   });
   it('창문 톡: 창가의 유나가 창 쪽만 한동안 본다 — 반대쪽(왼쪽)은 움직여도 괜찮고, 창 쪽에서 움직이면 들킨다', () => {
     let s = createChapter1(['p0', 'p1'], 7);

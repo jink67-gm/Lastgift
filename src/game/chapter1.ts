@@ -83,6 +83,7 @@ function iconOf(a: Ch1Action): ActionIcon {
   if (a.kind === 'gate') return 'latch';
   if (a.kind === 'snowball') return 'snowball';
   if (a.kind === 'throw') return 'throw';
+  if (a.kind === 'porchSwitch') return 'switch';
   return 'none';
 }
 
@@ -568,7 +569,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const el = elves[PLAYERS.indexOf(e.playerId)];
       if (!el?.act?.('Throw', { once: true, fade: 0.1 })) el?.act?.('Interact', { once: true });
     }
-    if (e.type === 'gateOpened' || e.type === 'gateLocked' || e.type === 'snowball') {
+    if (e.type === 'gateOpened' || e.type === 'gateLocked' || e.type === 'snowball' || e.type === 'porchSwitch') {
       const i = PLAYERS.indexOf(e.playerId);
       elves[i]?.act?.('Interact', { once: true });
     }
@@ -676,7 +677,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     // 초인종: 눈뭉치에 맞으면 단추가 잠깐 빛난다
     space.ringBell(Math.min(1, (elapsed - bellAt) / 1.2));
     // 현관 센서등: 켜짐(요정이 다가옴) · 눈 덮임(녹으며 줄어든다)
-    space.setPorchLight((state.lightOn ?? 0) > 0 ? 1 : 0, Math.min(1, (state.sensorOff ?? 0) / SENSOR_MELT));
+    const switchSeconds = Math.ceil(state.switchOff ?? 0);
+    space.setPorchLight((state.lightOn ?? 0) > 0 ? 1 : 0, Math.min(1, (state.sensorOff ?? 0) / SENSOR_MELT), switchSeconds > 0);
     // 자루 열기 진행 고리(현관 발판 위)
     state.players.forEach((p, i) => {
       const ur = unpackRings[i]!;
@@ -695,10 +697,15 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
         elves[i]?.act?.('Interact');
       }
     });
-    aimHint.hidden = !run.canPlay || !aimedPlayer() || ending >= 0;
-    if (!aimHint.hidden) aimHint.textContent = controls.touchMode
-      ? '마당을 누르고 끌어 조준 · 오래 누를수록 멀리'
-      : '마우스로 조준 · F를 오래 누를수록 멀리 · 떼면 던지기';
+    const canThrow = !!aimedPlayer();
+    aimHint.hidden = !run.canPlay || ending >= 0 || (!canThrow && !switchSeconds && actionIcon !== 'switch');
+    if (!aimHint.hidden) {
+      if (switchSeconds) aimHint.textContent = `센서등 꺼짐 · ${switchSeconds}초`;
+      else if (actionIcon === 'switch') aimHint.textContent = '현관 센서등 끄기';
+      else aimHint.textContent = controls.touchMode
+        ? '마당을 누르고 끌어 조준 · 오래 누를수록 멀리'
+        : '마우스로 조준 · F를 오래 누를수록 멀리 · 떼면 던지기';
+    }
     // 눈뭉치: 손에 쥔 것 · 힘 모을 때 떨어질 자리 · 날아가는 것 · 떨어진 자국
     state.players.forEach((p, i) => {
       const e = elves[i]!;

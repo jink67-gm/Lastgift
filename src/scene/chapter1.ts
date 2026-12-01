@@ -20,6 +20,7 @@ import {
   GIFT_OFFSETS,
   PORCH,
   SENSOR,
+  PORCH_SWITCH,
   BUCKET,
   GATES,
   GATE_HALF,
@@ -867,8 +868,36 @@ function doorbellPlate(): { group: THREE.Group; press(k: number): void } {
   };
 }
 
+function porchSwitchBox() {
+  const group = new THREE.Group();
+  const metal = std('#495868', { roughness: 0.75 });
+  const inset = std('#263441');
+  const cap = std('#b6c3c7');
+  const amber = new THREE.MeshBasicMaterial({ color: '#ffca70' });
+  const pipeLength = PORCH_SWITCH.y - 0.22;
+  const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, pipeLength, 8), metal);
+  conduit.position.set(0, -pipeLength / 2, -0.045);
+  const body = new THREE.Mesh(roundedBox(0.63, 0.76, 0.23), metal);
+  const hood = new THREE.Mesh(roundedBox(0.72, 0.09, 0.33), cap);
+  hood.position.set(0, 0.385, 0.04);
+  const seal = new THREE.Mesh(roundedBox(0.32, 0.36, 0.06), inset);
+  seal.position.set(0, -0.075, 0.13);
+  const lever = new THREE.Mesh(roundedBox(0.18, 0.22, 0.1), cap);
+  lever.position.set(0, -0.03, 0.19);
+  const status = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), amber);
+  status.position.set(0, 0.2, 0.127);
+  group.add(conduit, body, hood, seal, lever, status);
+  return {
+    group,
+    setOff(off: boolean) {
+      lever.rotation.x = off ? 0.53 : -0.53;
+      amber.color.set(off ? '#35464d' : '#ffca70');
+    },
+  };
+}
+
 /** 현관 센서등: 문 위 둥근 등 + 옆 작은 감지기(빨간 불). light(on), cover(k: 눈 덮임 0~1) */
-function porchSensor(): { lamp: THREE.Group; sensor: THREE.Group; set(on: number, cover: number): void } {
+function porchSensor() {
   const lamp = new THREE.Group();
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd36b', emissiveIntensity: 0.05, roughness: 0.4 });
   const globe = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), lampMat);
@@ -899,15 +928,16 @@ function porchSensor(): { lamp: THREE.Group; sensor: THREE.Group; set(on: number
   return {
     lamp,
     sensor,
-    set(on, cover) {
-      lampMat.emissiveIntensity = 0.05 + 2.2 * on;
+    set(on: number, cover: number, cutPower: boolean) {
+      lampMat.color.set(cutPower ? '#6d737d' : '#fff3c4');
+      lampMat.emissiveIntensity = cutPower ? 0 : 0.05 + 2.2 * on;
       (pool.material as THREE.MeshBasicMaterial).opacity = 0.75 * on;
       snow.visible = cover > 0.02;
       snow.scale.set(1.1 * (0.4 + 0.6 * cover), 0.8 * (0.4 + 0.6 * cover), 0.7);
-      ledMat.color.set(cover > 0.02 ? '#555555' : '#ff3b30');
+      ledMat.color.set(cover > 0.02 || cutPower ? '#555555' : '#ff3b30');
     },
     pool,
-  } as { lamp: THREE.Group; sensor: THREE.Group; set(on: number, cover: number): void; pool: THREE.Mesh };
+  };
 }
 
 /** 현관에 나온 유나(그림책 화풍 세움판, 발끝까지): look -1·0·1 세 장(두리번) */
@@ -966,7 +996,7 @@ export interface Ch1Scene {
   /** 초인종이 눌린 뒤 지난 비율(0~1, 단추가 빛난다) */
   ringBell(k: number): void;
   /** 현관 센서등: on 0~1(켜짐), cover 0~1(눈에 덮인 정도) */
-  setPorchLight(on: number, cover: number): void;
+  setPorchLight(on: number, cover: number, cutPower: boolean): void;
   /** 현관문 가운데(월드, 끝 장면 사진기가 먼저 보는 곳) */
   doorCenter: THREE.Vector3;
   /** 현관문: open 0(닫힘)~1(열림), yunaLook: 문간 유나가 보는 쪽(-1·0·1), null이면 유나 없음 */
@@ -1216,7 +1246,12 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   dy.group.visible = false;
   root.add(dy.group);
   // 현관 센서등(문 위)과 감지기(문 왼쪽 위)
-  const ps = porchSensor() as ReturnType<typeof porchSensor> & { pool: THREE.Mesh };
+  const ps = porchSensor();
+  const wallSwitch = porchSwitchBox();
+  wallSwitch.group.position.copy(at(PORCH_SWITCH.s, PORCH_SWITCH.t, PORCH_SWITCH.y));
+  wallSwitch.group.rotation.y = YAW.back;
+  root.add(wallSwitch.group);
+  root.add(footprints([W(53.3, -8.1), W(55.35, -6.15), W(57.6, -5.2)]));
   ps.lamp.position.copy(at(door.s - 0.14, PORCH.t, stoopY + YUNA_HOME.doorHeight + 0.48));
   ps.lamp.rotation.y = YAW.back;
   root.add(ps.lamp);
@@ -1239,8 +1274,9 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     ringBell(k) {
       bellPlate.press(k);
     },
-    setPorchLight(on, cover) {
-      ps.set(on, cover);
+    setPorchLight(on, cover, cutPower) {
+      ps.set(on, cover, cutPower);
+      wallSwitch.setOff(cutPower);
     },
     setDoor(open, yunaLook, smile) {
       home.leaf.rotation.y = 1.53 * open;

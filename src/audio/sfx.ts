@@ -244,6 +244,7 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'sensorCovered':
       return 'ok';
     case 'porchLight':
+    case 'porchSwitch':
       return 'switch';
     case 'snowball':
       return 'pick';

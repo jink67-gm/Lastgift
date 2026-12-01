@@ -387,6 +387,8 @@ export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 1.68, y: STOOP_Y + 1.
 export const SENSOR = { s: YARD.back - 0.1, t: PORCH.t - 1.65, y: STOOP_Y + 1.95 * HUMAN_M, r: 0.95 }; // 사람 기준 문간 바닥에서 2.4 m(문 위쪽 옆)
 export const SENSOR_ZONE = 4.0;
 export const SENSOR_MELT = 30;
+/** 왼쪽 외벽의 방수 스위치. 지면에서 손이 닿고, 출입문 조작 범위와 떨어져 있다. */
+export const PORCH_SWITCH = { s: YARD.back - 0.13, t: -5.05, y: 1.28, reach: 2.25, offSec: 12 };
 /** 유나 방 창문(눈뭉치로 톡): 유나가 PEER.sec초 동안 창 쪽(골목 좌표 t > PEER.sideT)만 본다 */
 export const WINDOW_TARGET = { s: YARD.back - 0.08, t: YUNA_WINDOW.t, y: YUNA_WINDOW.sill + YUNA_WINDOW.height / 2, r: 1.5 };
 export const PEER = { sec: 4.4, sideT: 2.0 };
