@@ -32,6 +32,7 @@ const CARRY_LOWER = 0.45;
 /** 들고 있는 물건 자리를 두 손 가운데에서 앞으로(m, 요정 크기 1 기준) */
 const CARRY_AHEAD = 0.07;
 const Z = new THREE.Vector3(0, 0, 1);
+const Y = new THREE.Vector3(0, 1, 0);
 
 /** 팀 옷 형상에 원통 UV(머리 축 기준)를 한 번 만들어 둔다 */
 const uvDone = new WeakSet<THREE.BufferGeometry>();
@@ -147,6 +148,10 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
   const touched = [B.ul, B.ur, B.fl, B.fr, B.spine, B.head, B.thl, B.thr, B.shl, B.shr].filter((b): b is THREE.Bone => !!b);
   const clean = touched.map((b) => b.quaternion.clone());
   let speed = 0;
+  /** 걷기 세기(0~1): 서고 걷기 사이를 부드럽게(몸 들썩임·기울기·엉덩이 흔들기) */
+  let walkW = 0;
+  /** 보이는 방향(라디안): 판정 방향이 8방향으로 툭 바뀌어도 몸은 빠르게 돌아선다 */
+  let shownYaw = NaN;
   const lastPos = new THREE.Vector3(NaN, 0, 0);
   const _wp = new THREE.Vector3();
 
@@ -327,6 +332,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
       }
       lastPos.copy(_wp);
       const scale = root.getWorldScale(_ax).y || 1;
+      const scale0 = scale;
       const g = gait === 'carryWalk' ? GAIT.carryWalk : GAIT.walk;
       // 막혀서 제자리걸음일 때는 천천히(속도 1)
       const rate = moving ? Math.min(GAIT.maxRate, Math.max(1, speed / scale / g.natural)) : 1;
@@ -359,8 +365,34 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
       const w = procW * procW * (3 - 2 * procW);
       const kind = proc ?? lastProc;
       model.rotation.x = 0;
+      model.rotation.z = 0;
       model.position.y = baseY;
       model.position.z = 0;
+      // ── 자연스러운 걸음(목각 인형처럼 딱딱하지 않게) ──
+      // 1) 돌아설 때 몸이 툭 꺾이지 않고 빠르게 돌아선다(판정·발자국은 그대로, 보이는 몸만)
+      const rootYaw = _eul.setFromQuaternion(root.getWorldQuaternion(_q), 'YXZ').y;
+      if (!Number.isFinite(shownYaw) || dt === 0 || Math.abs(_eul.x) > 0.3 || Math.abs(_eul.z) > 0.3) shownYaw = rootYaw;
+      let dy = rootYaw - shownYaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      shownYaw += dy * (1 - Math.exp(-dt * 16));
+      const lag = Math.atan2(Math.sin(shownYaw - rootYaw), Math.cos(shownYaw - rootYaw));
+      model.rotation.y = Math.abs(lag) < 1.2 ? lag : 0;
+      // 2) 걷기 세기: 걷기 시작·멈춤이 부드럽게
+      const walking = moving && !clipOverride && (gait === 'walk' || gait === 'carryWalk');
+      walkW += ((walking ? Math.min(1, speed / Math.max(0.3, scale0 * 1.2)) : 0) - walkW) * (1 - Math.exp(-dt * 10));
+      // 3) 발을 디딜 때마다 몸이 살짝 들썩이고, 앞으로 조금 기울고, 엉덩이가 좌우로 흔들리며 윗몸·고개는 반대로 비튼다
+      if (walkW > 0.01) {
+        const act = gait === 'carryWalk' ? A.carryWalk : A.walk;
+        const dur = act?.getClip().duration || 1;
+        const ph = ((act?.time ?? timeSec) / dur) * Math.PI * 2;
+        const heavy = gait === 'carryWalk';
+        model.position.y += (heavy ? 0.018 : 0.04) * Math.abs(Math.cos(ph)) * walkW;
+        model.rotation.x = (heavy ? 0.03 : 0.1) * walkW;
+        model.rotation.z = (heavy ? 0.03 : 0.06) * Math.sin(ph) * walkW;
+        turn(B.spine, Y, (heavy ? 0.04 : 0.14) * Math.sin(ph) * walkW);
+        turn(B.head, Y, -0.1 * Math.sin(ph) * walkW);
+        turn(B.head, X, -0.06 * walkW);
+      }
       if (w > 0.002 && kind) {
         if (kind === 'Wave') {
           // 오른팔을 옆으로 높이 들고 아래팔을 흔든다
