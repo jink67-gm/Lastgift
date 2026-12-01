@@ -22,6 +22,7 @@ import {
   SENSOR,
   PORCH_SWITCH,
   PORCH_CANOPY,
+  PORCH_STEPS,
   BUCKET,
   GATES,
   GATE_HALF,
@@ -379,7 +380,7 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
   const roof = std('#924936');
   const wood = std('#265566');
   const panel = std('#326779');
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material, parent = group) => {
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material | THREE.Material[], parent = group) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -495,9 +496,9 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), std('#c69c57', { metalness: 0.35 }));
   knob.position.set(doorWidth - 0.25, 2.12, 0.2);
   leaf.add(knob);
-  for (let step = 0; step < 3; step++) {
-    const depth = 2.2 - step * 0.41;
-    box(3.68 - step * 0.14, stoop / 3, depth, 0, (step + 0.5) * stoop / 3, front + depth / 2, step === 2 ? trim : stone);
+  for (const step of PORCH_STEPS) {
+    const riser = stoop / PORCH_STEPS.length;
+    box(step.width, riser, step.depth, 0, step.height - riser / 2, front + step.depth / 2, [stone, stone, trim, stone, stone, stone]);
   }
   return { group, leaf };
 }

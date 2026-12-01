@@ -11,7 +11,7 @@ import { createChapter1, gazeOf, planAction, step, targetAt, throwTarget, TARGET
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter } from '../data/chapters';
-import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, UNPACK_SEC, WINDOW_TARGET, CH1_BOUNDS, CH1_START, THROW, W, YARD, YUNA_WINDOW, toLane } from '../data/chapter1';
+import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, UNPACK_SEC, WINDOW_TARGET, CH1_BOUNDS, CH1_START, THROW, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
@@ -311,16 +311,17 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   const holdTween = createHoldTween();
   const cf = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
   const fader = createOcclusionFader(scene, camera);
-  const shown = new Map<string, { x: number; z: number; yaw: number }>();
+  const shown = new Map<string, { x: number; y: number; z: number; yaw: number }>();
   const follow = (id: string, x: number, z: number, yaw: number, k: number) => {
     let v = shown.get(id);
     if (!v || Math.hypot(v.x - x, v.z - z) > 3) {
-      v = { x, z, yaw };
+      v = { x, y: porchGroundY({ x, z }), z, yaw };
       shown.set(id, v);
       return v;
     }
     v.x += (x - v.x) * k;
     v.z += (z - v.z) * k;
+    v.y += (porchGroundY(v) - v.y) * k;
     const d = Math.atan2(Math.sin(yaw - v.yaw), Math.cos(yaw - v.yaw));
     v.yaw += d * k;
     return v;
@@ -561,7 +562,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const m = new THREE.Mesh(new THREE.CircleGeometry(0.45, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }));
       m.rotation.x = -Math.PI / 2;
       m.scale.set(1.3, 0.8, 1);
-      m.position.set(e.x, 0.03, e.z);
+      m.position.set(e.x, porchGroundY(e) + 0.03, e.z);
       scene.add(m);
       splats.push({ m, at: elapsed });
     }
@@ -592,7 +593,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
-      e.root.position.set(ps.x, 0, ps.z);
+      e.root.position.set(ps.x, ps.y, ps.z);
       e.root.rotation.y = ps.yaw;
       const held = state.items.find((it) => it.carriedBy === p.id);
       const since = elapsed - (actAt.get(p.id) ?? -9);
@@ -608,7 +609,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const pm = paperMaps[i]!;
       pm.visible = p.mapOpen;
       if (p.mapOpen) {
-        placeOnHands(pm, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
+        const measured = e.carryFrame?.(cf.pos, cf.quat);
+        placeOnHands(pm, measured ? cf : null, ps, ELF_SCALE);
+        if (!measured) pm.position.y += ps.y;
         pm.rotateX(-0.6);
       }
       maps.set(i, p.mapOpen && (!net || p.id === ME), ELF_LOOKS[i]!.hat); // 여러 기기: 내 지도만 내 화면에
@@ -618,7 +621,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const ring = rings[i]!;
       const tgt = a.kind === 'pick' ? state.items.find((q) => q.id === a.itemId)! : null;
       ring.visible = tgt !== null;
-      if (tgt) ring.position.set(tgt.x, 0.03 + i * 0.005, tgt.z);
+      if (tgt) ring.position.set(tgt.x, porchGroundY(tgt) + 0.03 + i * 0.005, tgt.z);
       ring.scale.setScalar(0.8 + Math.sin(elapsed * 6) * 0.05);
     });
     for (const it of state.items) {
@@ -636,7 +639,10 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
             sackRoot.scale.setScalar(1);
           }
         }
-        if (sackOn < 0) placeOnGround(sackRoot, it.x, it.z);
+        if (sackOn < 0) {
+          placeOnGround(sackRoot, it.x, it.z);
+          sackRoot.position.y = porchGroundY(it);
+        }
         sackBody.scale.set(state.packed ? 1 : 1.1, state.packed ? 1 : 0.5, state.packed ? 1 : 1.1);
         continue;
       }
@@ -644,7 +650,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       if (idx >= 0) {
         const e = elves[idx]!;
         const ps = shown.get(state.players[idx]!.id)!;
-        placeOnHands(g.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
+        const measured = e.carryFrame?.(cf.pos, cf.quat);
+        placeOnHands(g.v, measured ? cf : null, ps, ELF_SCALE);
+        if (!measured) g.v.position.y += ps.y;
       } else if (state.placed.includes(it.id)) {
         // 현관에 놓은 선물: 계단 윗단, 문 바로 앞(눈밭 바닥이 아니라)
         const k = CH1_START.items.findIndex((q) => q.id === it.id);
@@ -652,7 +660,10 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
         placeOnGround(g.v, d.x, d.z);
         g.v.position.y = d.y;
         g.v.rotation.y = YAW_BACK + (k ? -0.25 : 0.2);
-      } else placeOnGround(g.v, it.x, it.z);
+      } else {
+        placeOnGround(g.v, it.x, it.z);
+        g.v.position.y = porchGroundY(it);
+      }
       holdTween.apply(it.id, g.v, idx >= 0, elapsed);
     }
     const actionIcon = iconOf(mine);
@@ -692,7 +703,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
         }
         // 머리 위에 사진기를 보게 띄운다(계단에 가리지 않게)
         const ps = shown.get(p.id) ?? p;
-        ur.position.set(ps.x, 2.3 * ELF_SCALE, ps.z);
+        ur.position.set(ps.x, elves[i]!.root.position.y + 2.3 * ELF_SCALE, ps.z);
         ur.quaternion.copy(camera.quaternion);
         elves[i]?.act?.('Interact');
       }
@@ -714,7 +725,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       if (p.snowball) {
         const ps = shown.get(p.id) ?? p;
         if (e.hands?.(_hl, _hr)) hb.position.copy(_hr).add(new THREE.Vector3(0, 0.08, 0));
-        else hb.position.set(ps.x, 1.2 * ELF_SCALE, ps.z);
+        else hb.position.set(ps.x, e.root.position.y + 1.2 * ELF_SCALE, ps.z);
       }
       const ar = aimRings[i]!;
       ar.visible = p.charge !== undefined;
@@ -723,7 +734,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
         const tg = throwTarget(p, power);
         const target = TARGETS.find((candidate) => candidate.id === targetAt(tg));
         ar.rotation.set(target ? 0 : -Math.PI / 2, target ? CAMERA_YAW : 0, 0);
-        ar.position.set(tg.x, target?.y ?? 0.04, tg.z);
+        ar.position.set(tg.x, target?.y ?? porchGroundY(tg) + 0.04, tg.z);
         ar.scale.setScalar(0.85 + Math.sin(elapsed * 10) * 0.08);
       }
     });
@@ -740,8 +751,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const u = Math.min(1, b.t / b.dur);
       const dist = Math.hypot(b.x1 - b.x0, b.z1 - b.z0);
       // 초인종에 맞는 눈뭉치는 초인종 높이에서 끝난다(빗나가면 땅까지)
-      const endY = b.target === 'doorbell' ? DOORBELL.y : b.target === 'sensor' ? SENSOR.y : b.target === 'window' ? WINDOW_TARGET.y : b.target === 'bucket' ? BUCKET.y : 0;
-      m.position.set(b.x0 + (b.x1 - b.x0) * u, 1.3 * ELF_SCALE * (1 - u) + endY * u + 4 * (1 + dist * 0.12) * u * (1 - u), b.z0 + (b.z1 - b.z0) * u);
+      const endY = b.target === 'doorbell' ? DOORBELL.y : b.target === 'sensor' ? SENSOR.y : b.target === 'window' ? WINDOW_TARGET.y : b.target === 'bucket' ? BUCKET.y : porchGroundY({ x: b.x1, z: b.z1 });
+      const startY = porchGroundY({ x: b.x0, z: b.z0 }) + 1.3 * ELF_SCALE;
+      m.position.set(b.x0 + (b.x1 - b.x0) * u, startY * (1 - u) + endY * u + 4 * (1 + dist * 0.12) * u * (1 - u), b.z0 + (b.z1 - b.z0) * u);
     });
     for (let k = splats.length - 1; k >= 0; k--) {
       const sp = splats[k]!;
@@ -812,7 +824,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     marks.update(
       state.players.map((p, i) => {
         const ps = shown.get(p.id) ?? p;
-        const v = new THREE.Vector3(ps.x, 0.7 * ELF_SCALE, ps.z).project(camera);
+        const v = new THREE.Vector3(ps.x, elves[i]!.root.position.y + 0.7 * ELF_SCALE, ps.z).project(camera);
         return { x: ((v.x + 1) / 2) * host.clientWidth, y: ((1 - v.y) / 2) * host.clientHeight, color: ELF_LOOKS[i]!.hat };
       }),
       host.clientWidth,

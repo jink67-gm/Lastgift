@@ -42,7 +42,7 @@ export const HOUSE_HALF = { w: (5.9 * HOUSE_SCALE) / 2, d: (6.0 * HOUSE_SCALE) /
 /** 문: 집 모델 기준 +x(집을 마주 본 사람의 오른쪽)로 0.8 */
 const DOOR_OFF = 0.8 * HOUSE_SCALE;
 /** 유나네 단층 집. 치수는 사람용 현관문을 기준으로 잡는다. */
-export const YUNA_HOME = { halfWidth: 6.45, halfDepth: 6.53, wallHeight: 7.15, stoop: 0.9, doorWidth: 2.25, doorHeight: TOWN.doorOpening };
+export const YUNA_HOME = { halfWidth: 6.45, halfDepth: 6.53, wallHeight: 7.15, stoop: 0.6, doorWidth: 2.25, doorHeight: TOWN.doorOpening };
 const YUNA_HALF = { w: YUNA_HOME.halfWidth, d: YUNA_HOME.halfDepth };
 /** 유나네 앞마당 깊이(담 ~ 집 앞면) */
 const YUNA_YARD_DEPTH = 17;
@@ -347,8 +347,27 @@ export const CH1_SIZES = { mailbox: TOWN.mailbox, lowWall: LOW_WALL_H, fence: TO
 export const YUNA_EYE = { s: YARD.back + 0.2, t: YUNA_WINDOW.t };
 
 export const BUCKET = { s: 52, t: 12, y: 0.65, r: 1.25, snowRadius: 3 };
+/** 현관의 넓은 첫 디딤판부터 매트가 놓이는 윗단까지. */
+export const PORCH_STEPS = [
+  { width: 4.8, depth: 3.28, height: YUNA_HOME.stoop / 3 },
+  { width: 4.53, depth: 2.49, height: YUNA_HOME.stoop * 2 / 3 },
+  { width: 4.26, depth: 1.67, height: YUNA_HOME.stoop },
+] as const;
+
+export function porchGroundY(position: { x: number; z: number }): number {
+  const { s, t } = toLane(position);
+  const depth = YARD.back - s;
+  const side = Math.abs(t - PORCH.t);
+  if (depth < 0 || depth > PORCH_STEPS[0].depth || side > PORCH_STEPS[0].width / 2) return 0;
+  let height = 0;
+  for (const step of PORCH_STEPS) {
+    if (depth <= step.depth && side <= step.width / 2) height = step.height;
+  }
+  return height;
+}
+
 export const GARDEN_PATH = [
-  P(YARD.front - 0.4, 8.6), P(45.8, 9.4), P(49, 7.4), P(52.5, 3.2), P(55.2, 1.3), P(YARD.back - 2.5, -0.2),
+  P(YARD.front - 0.4, 8.6), P(45.8, 9.4), P(49, 7.4), P(52.5, 3.2), P(55.2, 1.3), P(YARD.back - PORCH_STEPS[0].depth - 0.15, 0),
 ];
 
 /** 엄폐물 생김새 */

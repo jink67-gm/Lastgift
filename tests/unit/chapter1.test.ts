@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createChapter1, planAction, SACK, step, type Ch1State } from '../../src/core/chapter1';
-import { CH1_HOUSES, GATES, LANDMARKS, LANE_HALF, MAP_FEATURES, STREETS, W, YARD, gateById, mailboxOf, toLane } from '../../src/data/chapter1';
+import { CH1_HOUSES, GATES, LANDMARKS, LANE_HALF, MAP_FEATURES, PORCH_STEPS, STREETS, W, YARD, gateById, mailboxOf, porchGroundY, toLane } from '../../src/data/chapter1';
 
 const DT = 1 / 60;
 const idle = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
@@ -42,6 +42,14 @@ function walkTo(s0: Ch1State, s: number, t: number, sec = 30): { state: Ch1State
 }
 
 describe('1장 공간', () => {
+  it('현관 계단은 바닥에서 매트까지 낮은 세 단으로 이어진다', () => {
+    const profiles = [3.5, 3.1, 2.25, 1.1].map((depth) => porchGroundY(W(YARD.back - depth, 0)));
+    expect(profiles).toEqual([0, ...PORCH_STEPS.map((step) => step.height)]);
+    const onLanding = at(createChapter1(['p0', 'p1']), 'p0', YARD.back - 0.6, 0);
+    expect(planAction(onLanding, 'p0')).toEqual({ kind: 'place', itemId: SACK });
+    expect(porchGroundY(W(YARD.back - 0.9, 2.19))).toBe(PORCH_STEPS[1].height);
+    expect(porchGroundY(W(YARD.back - 0.9, 2.5))).toBe(0);
+  });
   it('지도와 모두 맞는 집은 유나네 하나뿐(물고기 우편함·대문 왼쪽, 풍차 화분·문 오른쪽, 낮은 담)', () => {
     const match = CH1_HOUSES.filter(
       (h) => h.mail === MAP_FEATURES.mail && h.mailSide === MAP_FEATURES.mailSide && h.pot === MAP_FEATURES.pot && h.potSide === MAP_FEATURES.potSide && !!h.lowWall,

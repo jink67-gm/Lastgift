@@ -41,6 +41,8 @@ import {
   THROW,
   OUTSIDE_GATE,
   PORCH,
+  porchGroundY,
+  YUNA_HOME,
   W,
   YUNA_EYE,
   ch1Colliders,
@@ -360,6 +362,10 @@ export function planAction(s: Ch1State, playerId: string): Ch1Action {
   }
   const held = s.items.find((i) => i.carriedBy === playerId);
   if (held) {
+    if (held.id === SACK) {
+      const height = porchGroundY(p);
+      if (height === YUNA_HOME.stoop || (height > 0 && inPorch(p))) return { kind: 'place', itemId: held.id };
+    }
     const a = planCarry(playerId, p, s.items, collidersOf(s), CH1_BOUNDS);
     if (a.kind === 'drop' && inPorch(a)) return { kind: 'place', itemId: a.itemId };
     // 자루를 든 요정은 배달 역할: 눈을 뭉치지 못한다(던지기는 빈손 친구가)
@@ -407,9 +413,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       s = { ...s, items: applyAction(p.id, s.items, { kind: 'pick', itemId: a.itemId }) as Item[] };
       fx.push({ type: 'pick', playerId: p.id, itemId: a.itemId });
     } else if (a.kind === 'drop' || a.kind === 'place') {
-      const me = s.players.find((q) => q.id === p.id)!;
-      const plan = planCarry(p.id, me, s.items, collidersOf(s), CH1_BOUNDS);
-      if (a.kind === 'place' && a.itemId === SACK && plan.kind === 'drop') {
+      if (a.kind === 'place' && a.itemId === SACK) {
         // 현관 발판: 자루를 열기 시작한다(누르고 있어야 꺼낸다). 이미 꺼냈으면 아무것도 안 한다
         if (s.packed) {
           s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, unpack: 0, moving: false } : q)) };
@@ -417,6 +421,8 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
         }
         continue;
       }
+      const me = s.players.find((q) => q.id === p.id)!;
+      const plan = planCarry(p.id, me, s.items, collidersOf(s), CH1_BOUNDS);
       if (plan.kind === 'drop') {
         s = { ...s, items: applyAction(p.id, s.items, plan) as Item[] };
         fx.push({ type: 'drop', playerId: p.id, itemId: a.itemId });
