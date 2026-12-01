@@ -154,7 +154,7 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   await bring(page, 'p1', 'repair', [{ x: -6.6, z: -1.0 }, { x: -6.6, z: 3.2 }, { x: -1.0, z: 6.6 }, { x: 4.0, z: 5.6 }, { x: 4.0, z: 3.35 }], MARK.grandma);
   // 1P: 축구공 → 눈사람 깔개(민재네, 자루 없이 깔개 위에): 트리와 썰매 사이를 지나 서북쪽으로
   await walk(page, 'p0', [{ x: 4.8, z: -2.4 }]);
-  await bring(page, 'p0', 'ball', [{ x: 2.7, z: -3.55 }, { x: 0.0, z: -3.7 }, { x: -2.2, z: -4.3 }, { x: -2.4, z: -6.4 }, { x: -2.4, z: -7.0 }], MARK.minjae);
+  await bring(page, 'p0', 'ball', [{ x: 2.7, z: -3.55 }, { x: 0.0, z: -3.7 }, { x: -0.6, z: -6.1 }, { x: -1.9, z: -7.4 }], MARK.minjae);
   s = await st(page);
   expect(s.items.every((i) => i.sorted)).toBe(true);
   expect(s.complete).toBe(false); // 재봉틀이 아직
