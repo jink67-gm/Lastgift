@@ -803,7 +803,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
         // 뒤로 썰매 옆면과 (썰매 너머) 산타, 트리는 사진기 오른쪽 뒤라 화면 밖.
         // 예전(남쪽·동남쪽, 도토를 따라감)에는 트리 가지·장식 공·화단 턱·산타 다리가 화면 앞을 크게 가렸다
         void d;
-        return { p: V(end.x - 6.4, 1.6, end.z + 3.4), q: V(end.x - 2.6, 0.8, end.z + 1.25), fov: 38 };
+        // 자루 둘이 썰매 꼬리 서쪽으로 옮겨 온 뒤로는 남동쪽(트리와 썰매 사이)에서 북서쪽을 본다: 자루는 도토 뒤 배경에, 산타는 화면 밖
+        return { p: V(dotoPop.x + 2.6, 1.3, dotoPop.z + 3.6), q: V(dotoPop.x + 0.8, 0.7, dotoPop.z + 0.4), fov: 42 };
       },
     },
     // 산타가 썰매를 받치는 동안 물러나며 흩어진 선물(이름표)을 훑고 광장 전체로

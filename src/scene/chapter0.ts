@@ -234,6 +234,7 @@ export function createMarkers(): MarkerView {
       board.position.y = 1.55;
       board.name = 'sackTag';
       sack.add(board);
+      mats.push(board);
       root.add(sack);
       sacks.set(m.dest, { obj: sack, n: 0, bump: 0 });
     } else {
