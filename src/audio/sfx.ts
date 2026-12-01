@@ -230,9 +230,10 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
       return 'click';
     case 'doorOpened':
     case 'doorClosed':
-    case 'gateOpened':
     case 'map':
       return 'click';
+    case 'gateOpened':
+      return 'ok';
     case 'bucketHit':
       return 'bucket';
     case 'doorbell':
@@ -247,7 +248,13 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'porchSwitch':
       return 'switch';
     case 'snowball':
+    case 'shovel':
+    case 'climb':
       return 'pick';
+    case 'dig':
+      return 'drop';
+    case 'bolt':
+      return 'switch';
     case 'splat':
       return 'drop';
     case 'stockingChecked':
