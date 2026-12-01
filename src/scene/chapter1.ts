@@ -14,6 +14,7 @@ import {
   YAW,
   YUNA_WINDOW,
   COVERS,
+  YARD_BENCH,
   GARDEN_PATH,
   DOORBELL,
   DELIVERY_MAT,
@@ -818,6 +819,34 @@ function snowbank(): THREE.Group {
   return g;
 }
 
+function gardenBench(): THREE.Group {
+  const group = new THREE.Group();
+  const { width, depth, height } = YARD_BENCH;
+  const frame = std('#373f46', { roughness: 0.7 });
+  const wood = [std('#805137'), std('#9c6747')];
+  const plank = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(roundedBox(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    group.add(mesh);
+  };
+  for (const side of [-1, 1]) {
+    const x = side * (width / 2 - 0.2);
+    plank(0.16, 0.62, 0.17, x, 0.31, depth / 2 - 0.14, frame);
+    plank(0.16, height - 0.07, 0.17, x, (height - 0.07) / 2, -depth / 2 + 0.16, frame);
+  }
+  for (let slat = 0; slat < 3; slat++) {
+    plank(width, 0.12, 0.3, 0, 0.63, -0.25 + 0.32 * slat, wood[slat % 2]!);
+  }
+  for (let slat = 0; slat < 4; slat++) {
+    plank(width, 0.183, 0.15, 0, 0.76 + 0.198 * slat, -depth / 2 + 0.1, wood[slat % 2]!);
+  }
+  plank(width * 0.78, 0.09, 0.17, -0.14, height - 0.01, -depth / 2 + 0.1, snowMat);
+  plank(width * 0.47, 0.1, 0.54, 0.42, 0.72, -0.09, snowMat);
+  group.add(contactShadow(width + 0.45, depth + 0.4, 0.28));
+  return group;
+}
+
 function logs(): THREE.Group {
   const g = new THREE.Group();
   const bark = std('#70492f'), cut = std('#c69566');
@@ -1210,7 +1239,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   bucket.rotation.y = YAW.back;
   root.add(bucket);
   root.add(steppingStones(GARDEN_PATH));
-  const makers = { snowbank, snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs } as const;
+  const makers = { bench: gardenBench, snowbank, snowman: () => gardenSnowman(models), tree: () => gardenTree(models), bush: gardenBush, logs } as const;
   for (const c of COVERS) {
     const o = makers[c.kind]();
     o.position.copy(at(c.s, c.t));

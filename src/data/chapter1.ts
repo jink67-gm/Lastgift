@@ -371,7 +371,8 @@ export const GARDEN_PATH = [
 ];
 
 /** 엄폐물 생김새 */
-export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'snowbank';
+export type CoverKind = 'snowman' | 'tree' | 'bush' | 'logs' | 'snowbank' | 'bench';
+export const YARD_BENCH = { width: 2.28, depth: 1.16, height: 1.46 };
 /**
  * 앞마당 엄폐물(골목 좌표, 반지름): 길 모퉁이·갈래 끝·담 밑에(길 위는 비운다). 그 뒤에서 **앉아야** 숨는다.
  */
@@ -383,6 +384,7 @@ export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: numbe
   { id: 'eastDrift', kind: 'snowbank', s: 57.6, t: 12.4, r: 1.45 },
   { id: 'bushB', kind: 'bush', s: 57.6, t: 4.2, r: 0.9 }, // 현관과 창가 사이
   { id: 'logs', kind: 'logs', s: 52.4, t: 5.6, r: 1.1 }, // 열린 마당의 두 번째 엄폐물
+  { id: 'westBench', kind: 'bench', s: 50.9, t: -4.8, r: 0.96 },
 ];
 
 /** 창 바로 아래(유나가 내려다보지 못하는 곳) */
@@ -431,6 +433,9 @@ export function inPorch(p: { x: number; z: number }): boolean {
 /** 엄폐물 충돌(요정이 지나가지 못한다) */
 export const COVER_COLLIDERS: readonly Collider[] = COVERS.map((c) => {
   const p = W(c.s, c.t);
+  if (c.kind === 'bench') {
+    return { kind: 'obb', ...p, yaw: YAW.forward, ha: YARD_BENCH.depth / 2, hb: YARD_BENCH.width / 2 };
+  }
   return { kind: 'circle', x: p.x, z: p.z, r: c.r * 0.8 };
 });
 const BUCKET_COLLIDER: Collider = { kind: 'circle', ...W(BUCKET.s, BUCKET.t), r: 0.55 };
