@@ -28,7 +28,7 @@ type Pid = keyof typeof KEYS;
 const GRIP = 1.15;
 // 둥근 광장(docs/PLAZA_PLAN.md): 표식 = 골목 입구(반지름 13)
 // 썰매 옆 놓는 자리(data/chapter0 MARKERS): 유나네·할머니 댁은 자루(가운데), 민재네·수선집은 깔개
-const MARK = { yuna: { x: 1.2, z: -4.75 }, tailor: { x: -3.0, z: -4.1 }, minjae: { x: -2.4, z: -7.9 }, grandma: { x: -0.7, z: -6.3 } };
+const MARK = { yuna: { x: -1.3, z: -5.3 }, tailor: { x: -3.0, z: -4.1 }, minjae: { x: -2.4, z: -7.9 }, grandma: { x: -0.3, z: -7.0 } };
 
 function keysFor(pid: Pid, gx: number, gz: number): string[] {
   const sx = (gx - gz) / Math.SQRT2, sy = -(gx + gz) / Math.SQRT2;
@@ -133,14 +133,14 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { sorting?: unknown } }).__lastgift?.sorting, null, { timeout: 30_000 });
 
   // 1P: 스케치북 → 썰매 옆 물고기 자루(유나네). 트리 동쪽으로 돌아 썰매 남쪽, 자루 쪽(북쪽)을 보며 걸어 들어와 넣는다
-  const toYuna = [{ x: 2.7, z: -3.55 }, { x: 1.2, z: -3.55 }, { x: 1.2, z: -3.95 }];
+  const toYuna = [{ x: 2.7, z: -3.55 }, { x: 0.3, z: -3.9 }, { x: -0.9, z: -4.4 }];
   await bring(page, 'p0', 'sketchbook', [{ x: 6.6, z: 1.0 }, { x: 4.8, z: -2.4 }, ...toYuna], MARK.yuna);
   let s = await st(page);
   expect(s.items.find((i) => i.id === 'sketchbook')!.sorted).toBe(true);
   if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_10_sack.png' }); // 점검 촬영(SHOTS=1)
 
   // 1P: 축구공을 일부러 물고기 자루에 → 원래 자리로 돌아간다
-  await walk(page, 'p0', [{ x: 1.2, z: -3.55 }, { x: 2.7, z: -3.55 }, { x: 4.8, z: -2.4 }]);
+  await walk(page, 'p0', [{ x: 0.3, z: -3.9 }, { x: 2.7, z: -3.55 }, { x: 4.8, z: -2.4 }]);
   await bring(page, 'p0', 'ball', [{ x: 4.8, z: -2.4 }, ...toYuna], MARK.yuna);
   s = await st(page);
   const ball = s.items.find((i) => i.id === 'ball')!;
@@ -149,12 +149,12 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   expect(count(await evs(page), 'wrong')).toBe(1);
 
   // 2P: 색연필 통 → 물고기 자루(트리 서쪽으로 돌아 북쪽, 화단과 자루 사이 길로), 수리 상자 → 트리 집 자루(할머니 댁)
-  await bring(page, 'p1', 'pencils', [{ x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }, { x: -1.2, z: -3.7 }, { x: 0.3, z: -3.6 }, { x: 1.2, z: -3.55 }, { x: 1.2, z: -3.95 }], MARK.yuna);
-  await walk(page, 'p1', [{ x: 1.2, z: -3.55 }, { x: -1.2, z: -3.7 }, { x: -3.7, z: -3.0 }]);
-  await bring(page, 'p1', 'repair', [{ x: -3.2, z: -3.6 }, { x: -0.7, z: -4.6 }, { x: -0.7, z: -5.4 }], MARK.grandma);
+  await bring(page, 'p1', 'pencils', [{ x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }, { x: -1.8, z: -4.0 }, { x: -1.4, z: -4.4 }], MARK.yuna);
+  await walk(page, 'p1', [{ x: -1.8, z: -4.0 }, { x: -3.7, z: -3.0 }]);
+  await bring(page, 'p1', 'repair', [{ x: -3.2, z: -3.6 }, { x: -0.4, z: -4.4 }, { x: 0.0, z: -5.5 }, { x: -0.2, z: -6.0 }], MARK.grandma);
   // 1P: 축구공 → 눈사람 깔개(민재네, 자루 없이 깔개 위에): 트리와 썰매 사이를 지나 서북쪽으로
   await walk(page, 'p0', [{ x: 4.8, z: -2.4 }]);
-  await bring(page, 'p0', 'ball', [{ x: 2.7, z: -3.55 }, { x: 0.0, z: -3.7 }, { x: -1.4, z: -4.6 }, { x: -2.4, z: -6.6 }, { x: -2.4, z: -7.05 }], MARK.minjae);
+  await bring(page, 'p0', 'ball', [{ x: 2.7, z: -3.55 }, { x: 0.0, z: -3.7 }, { x: -2.2, z: -4.3 }, { x: -2.2, z: -6.4 }, { x: -2.4, z: -7.05 }], MARK.minjae);
   s = await st(page);
   expect(s.items.every((i) => i.sorted)).toBe(true);
   expect(s.complete).toBe(false); // 재봉틀이 아직
@@ -165,7 +165,7 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   await walk(page, 'p0', [{ x: -4.2, z: -7.0 }, grip(c, 1)], 0.25);
   await press(page, 'p0');
   expect((await st(page)).sewing.crate.lifted).toBe(false);
-  await walk(page, 'p1', [{ x: -0.7, z: -4.6 }, { x: -3.4, z: -4.6 }, { x: -5.5, z: -5.2 }, { x: -7.9, z: -5.6 }, grip(c, 0)], 0.25);
+  await walk(page, 'p1', [{ x: 0.0, z: -5.5 }, { x: -0.4, z: -4.3 }, { x: -3.4, z: -4.3 }, { x: -5.5, z: -5.2 }, { x: -7.9, z: -5.6 }, grip(c, 0)], 0.25);
   await press(page, 'p1');
   expect((await st(page)).sewing.crate.lifted).toBe(true);
   await carry(page, { x: -3.0, z: -4.1, yaw: Math.PI / 2 });

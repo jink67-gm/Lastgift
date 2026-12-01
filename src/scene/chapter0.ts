@@ -141,6 +141,8 @@ export interface MarkerView {
   fill(dest: Dest, n: number): void;
   /** 자루 하나(그 장을 시작할 때 등에 멜 자루). 없으면 null */
   sack(dest: Dest): THREE.Object3D | null;
+  /** 바닥 점선 원·깔개·깔개 팻말 보이기(프롤로그: 썰매가 떨어진 뒤에 나타난다) */
+  showMats(on: boolean): void;
   update(dt: number): void;
 }
 
@@ -187,6 +189,7 @@ export function createMarkers(): MarkerView {
   const root = new THREE.Group();
   const rings = new Map<Dest, { mat: THREE.MeshBasicMaterial; t: number; ok: boolean }>();
   const sacks = new Map<Dest, { obj: THREE.Group; n: number; bump: number }>();
+  const mats: THREE.Object3D[] = [];
   MARKERS.forEach((m, i) => {
     // 바닥: 점선 원(+ 깔개면 가운데 그림)
     const floorTex = canvasTexture((g, n) => {
@@ -213,6 +216,7 @@ export function createMarkers(): MarkerView {
     disc.rotation.z = Math.PI / 4; // 카메라(대각선) 쪽에서 똑바로 보이게
     disc.position.set(m.x, 0.015, m.z);
     root.add(disc);
+    mats.push(disc);
     const glow = new THREE.MeshBasicMaterial({ color: '#5fd36a', transparent: true, opacity: 0, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(m.r * 0.92, m.r * 1.08, 40), glow);
     ring.rotation.x = -Math.PI / 2;
@@ -241,6 +245,7 @@ export function createMarkers(): MarkerView {
       board.scale.set(0.8, 0.8, 1);
       board.position.set(m.signX, 1.25, m.signZ);
       root.add(board);
+      mats.push(pole, board);
     }
   });
   // 길 찾기: 골목 입구 그림 표지판(기둥 + 그림판, 판정 없음)
@@ -269,6 +274,9 @@ export function createMarkers(): MarkerView {
     },
     sack(dest) {
       return sacks.get(dest)?.obj ?? null;
+    },
+    showMats(on) {
+      for (const o of mats) o.visible = on;
     },
     update(dt) {
       for (const r of rings.values()) {

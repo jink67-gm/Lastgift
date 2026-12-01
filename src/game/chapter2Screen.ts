@@ -38,14 +38,6 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   host.appendChild(renderer.domElement);
 
-  const objective = document.createElement('div');
-  Object.assign(objective.style, {
-    position: 'absolute', bottom: '12px', left: '50%', transform: 'translateX(-50%)', zIndex: '2',
-    width: 'max-content', maxWidth: '54vw', padding: '6px 12px', textAlign: 'center',
-    background: '#17243ae8', color: '#fff3d9', borderRadius: '8px', fontSize: 'clamp(11px, 2.8vw, 14px)',
-    pointerEvents: 'none',
-  });
-  host.appendChild(objective);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#17243a');
   scene.add(new THREE.HemisphereLight('#acbfe2', '#7886aa', 0.85));
@@ -196,20 +188,6 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const cartParked = s.route?.cartParked ?? true;
       const alignment = benchAlignment(s);
       const benchReady = alignment === 'ready' && c.lifted;
-      const instruction = s.delivered || !o.canPlay ? '' : !gateOpen ? s.route?.relayed ? '황동 레버를 당겨 수선집 마당 대문 열기'
-        : c.z > 22.4 && !c.lifted ? '재봉틀의 양쪽 손잡이를 잡고 손수레 옆 골목으로 가요'
-        : c.z > 18.6 ? '담 모퉁이에서 한 명은 멈추고 짝은 돌아요 · 짐을 세로로 통과시키기'
-        : '노란 하역칸에서 교대 · 다른 요정이 금색 손잡이를 잡고 함께 들어요'
-        : s.space === 'workshop' ? benchReady ? '재봉틀을 작업대에 내려요.'
-          : !cartParked && c.z > CH2.fabricCart.z ? '길을 막은 원단 수레는 옆으로 밀 수 있어요.'
-          : '재봉틀을 작업대의 두 나무 받침에 가로로 놓아요.'
-        : c.z > 8.6 ? '건조대 오른쪽 길로 재봉틀을 옮겨요.'
-        : s.door.open ? '두 요정이 함께 재봉틀을 들고 작업실로 가요.'
-        : '왼쪽 문틈은 빈손으로 지나갈 수 있어요. 안쪽 빗장을 올려 문을 넓혀요.';
-      if (objective.textContent !== instruction) objective.textContent = instruction;
-      objective.hidden = !instruction;
-      objective.style.bottom = document.body.classList.contains('touch-on')
-        ? 'calc(env(safe-area-inset-bottom) + 128px)' : '12px';
       view.update(o.frame, { doorOpen: s.door.open, latched: s.door.latched, reveal, delivered: s.delivered, timeSec: o.elapsed, seeThrough, gateOpen, cartParked, benchReady });
 
       // 카메라: 연결된 팀원 중심을 따라가되, 확정된 공간의 범위 안으로 자른다(뒤의 친구도 화면에 남는다)

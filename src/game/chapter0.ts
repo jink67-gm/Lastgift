@@ -111,7 +111,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   scene.add(markers.root);
   // 썰매에서 떨어진 물건이 미끄러진 자국: 자국 끝에 주울 물건이 있다
   const sleighAt = PLAZA_PROPS.find((p) => p.kind === 'sleigh')!;
-  scene.add(createSkidTrails(sleighAt, [...SORT_GIFTS, CH0.crateStart]));
+  const skidTrails = createSkidTrails(sleighAt, [...SORT_GIFTS, CH0.crateStart]);
+  scene.add(skidTrails);
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 700);
   const camOffset = new THREE.Vector3(Math.sin(CAMERA_YAW) * Math.cos(CAMERA_PITCH), Math.sin(CAMERA_PITCH), Math.cos(CAMERA_YAW) * Math.cos(CAMERA_PITCH)).multiplyScalar(40);
@@ -295,7 +296,17 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       cargo: [
         { v: crate, to: { x: CH0.crateStart.x, z: CH0.crateStart.z, facing: CH0.crateStart.yaw - Math.PI / 2 }, heavy: true },
         ...SORT_GIFTS.map((g) => ({ v: gifts.get(g.id)!.v, to: { x: g.x, z: g.z, facing: 0 } })),
+        // 그림 자루 둘도 썰매에서 굴러 나온다(떨어지기 전에는 광장에 없다)
+        ...(['yuna', 'grandma'] as const).map((d) => {
+          const m = markerOf(d);
+          return { v: markers.sack(d)!, to: { x: m.signX, z: m.signZ, facing: markers.sack(d)!.rotation.y }, heavy: true };
+        }),
       ],
+      // 바닥 점선 원·깔개·썰매 자국: 떨어진 뒤에 보인다
+      showGround: (on) => {
+        markers.showMats(on);
+        skidTrails.visible = on;
+      },
       tags: [{ obj: crateTag, y: 1.05 }, ...SORT_GIFTS.map((g) => ({ obj: gifts.get(g.id)!.tag, y: 0.95 }))],
       sleighHeldTilt,
       reduceMotion,
