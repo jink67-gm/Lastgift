@@ -349,9 +349,9 @@ export const YUNA_EYE = { s: YARD.back + 0.2, t: YUNA_WINDOW.t };
 export const BUCKET = { s: 52, t: 12, y: 0.65, r: 1.25, snowRadius: 3 };
 /** 현관의 넓은 첫 디딤판부터 매트가 놓이는 윗단까지. */
 export const PORCH_STEPS = [
-  { width: 4.8, depth: 3.28, height: YUNA_HOME.stoop / 3 },
-  { width: 4.53, depth: 2.49, height: YUNA_HOME.stoop * 2 / 3 },
-  { width: 4.26, depth: 1.67, height: YUNA_HOME.stoop },
+  { width: 4.4, depth: 3.32, height: YUNA_HOME.stoop / 3 },
+  { width: 4.4, depth: 2.57, height: YUNA_HOME.stoop * 2 / 3 },
+  { width: 4.4, depth: 1.82, height: YUNA_HOME.stoop },
 ] as const;
 
 export function porchGroundY(position: { x: number; z: number }): number {
@@ -382,7 +382,7 @@ export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: numbe
   { id: 'treeA', kind: 'tree', s: 50.6, t: 13.7, r: 0.95 }, // 창가 앞 틈 옆
   { id: 'westDrift', kind: 'snowbank', s: 57.7, t: -9.3, r: 0.98 },
   { id: 'eastDrift', kind: 'snowbank', s: 57.6, t: 12.4, r: 1.45 },
-  { id: 'bushB', kind: 'bush', s: 57.6, t: 4.2, r: 0.9 }, // 현관과 창가 사이
+  { id: 'bushB', kind: 'bush', s: 57.3, t: 8.8, r: 0.9 }, // 창빛이 비치는 자리에서 벗어난 오른쪽 울타리 앞
   { id: 'logs', kind: 'logs', s: 52.4, t: 5.6, r: 1.1 }, // 열린 마당의 두 번째 엄폐물
   { id: 'westBench', kind: 'bench', s: 50.9, t: -4.8, r: 0.96 },
 ];

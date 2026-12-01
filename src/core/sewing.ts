@@ -8,7 +8,7 @@
 // - 팀원(연결 중)과 재봉틀이 모두 통로 끝을 넘으면 작업실을 한 번만 확정한다(체크포인트는 그대로).
 import { moveCircle, obbCorners, obbOverlaps, overlaps, type Collider, type ObbCollider } from './collision';
 import { screenToGround } from './screenSpace';
-import type { SpaceId } from '../data/chapter2';
+import { DELIVERY_OBSTACLES, CH2, FABRIC_CART, LANE_GATE_CLOSED, PARKED_FABRIC_CART, type SpaceId } from '../data/chapter2';
 import { SEWING_LAYOUTS, type SewingLayout, type SewingLayoutId } from '../data/sewingLayouts';
 
 export const ELF_R = 0.35;
@@ -63,6 +63,7 @@ export interface SewingState {
   /** 공간 전환 번호(포털 이벤트 중복 제거용) */
   transition: number;
   delivered: boolean;
+  route?: { gateOpen: boolean; cartParked: boolean; firstLead?: string; relayed?: boolean };
 }
 
 export interface SewingInput {
@@ -91,6 +92,7 @@ export type SewingEvent =
 export type SewingAction =
   | { kind: 'grab'; handle: HandleIndex }
   | { kind: 'handover'; handle: HandleIndex }
+  | { kind: 'clear'; target: 'gate' | 'cart' }
   | { kind: 'release' }
   | { kind: 'latch' }
   | { kind: 'door' }
@@ -141,6 +143,7 @@ export function createSewing(playerIds: readonly string[], layout: SewingLayoutI
     space: 'yard',
     transition: 0,
     delivered: false,
+    ...(layout === 'ch2' ? { route: { gateOpen: false, cartParked: false } } : {}),
   };
 }
 
@@ -151,6 +154,10 @@ function worldColliders(s: SewingState): Collider[] {
   const out: Collider[] = [...L.walls];
   if (L.door && !s.door.open) out.push(L.door.closed);
   if (L.spaces && s.space === 'yard') out.push(L.spaces.waitWall);
+  if (s.route) {
+    out.push(...DELIVERY_OBSTACLES, s.route.cartParked ? PARKED_FABRIC_CART : FABRIC_CART);
+    if (!s.route.gateOpen) out.push(LANE_GATE_CLOSED);
+  }
   return out;
 }
 
@@ -174,6 +181,18 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
     const dd = dist(p, L.door);
     if (dd <= DOOR_RANGE) options.push({ d: dd + 0.05, a: { kind: 'door' } });
   }
+  if (s.route && !s.route.gateOpen && s.route.relayed && p.z > CH2.laneGate.z) {
+    const gate = CH2.laneGate.control;
+    const d = dist(p, gate);
+    if (d <= gate.range) options.push({ d, a: { kind: 'clear', target: 'gate' } });
+  }
+  if (s.route && s.space === 'workshop' && !s.route.cartParked) {
+    const cart = CH2.fabricCart.control;
+    const d = dist(p, cart);
+    const occupied = s.players.some(q => q.connected && overlaps(q, ELF_R, PARKED_FABRIC_CART))
+      || obbOverlaps(crateObb(s.crate), PARKED_FABRIC_CART);
+    if (d <= cart.range && !occupied) options.push({ d, a: { kind: 'clear', target: 'cart' } });
+  }
   options.sort((a, b) => a.d - b.d);
   return options[0]?.a ?? { kind: 'none' };
 }
@@ -186,12 +205,18 @@ function angleDiffMod(a: number, b: number, period: number): number {
   return Math.min(d, period - d);
 }
 
+export function benchAlignment(s: SewingState): 'blocked' | 'approach' | 'turn' | 'ready' {
+  const { bench, spaces } = layoutOf(s);
+  if ((s.route && !s.route.cartParked) || (spaces && s.space !== 'workshop')) return 'blocked';
+  if (dist(s.crate, bench) > bench.zone) return 'approach';
+  if (angleDiffMod(s.crate.yaw, bench.yaw, Math.PI) > bench.yawTolerance) return 'turn';
+  return 'ready';
+}
+
 function placeFor(s: SewingState): CratePlace {
-  const c = s.crate;
   const L = layoutOf(s);
-  const b = L.bench;
-  if ((!L.spaces || s.space === 'workshop') && dist(c, b) <= b.zone && angleDiffMod(c.yaw, b.yaw, Math.PI) <= b.yawTolerance) return 'bench';
-  if (L.stand && dist(c, L.stand) <= L.stand.zone) return 'stand';
+  if (benchAlignment(s) === 'ready') return 'bench';
+  if (L.stand && dist(s.crate, L.stand) <= L.stand.zone) return 'stand';
   return 'ground';
 }
 
@@ -311,7 +336,7 @@ function snapCarriers(s: SewingState, before: Crate): SewingState {
     players: s.players.map((p) => {
       if (p.holding === null) return p;
       const g = gripPos(s.crate, p.holding);
-      return { ...p, x: g.x, z: g.z, facing: Math.atan2(s.crate.x - g.x, s.crate.z - g.z), moving: moved };
+      return { ...p, x: g.x, z: g.z, facing: Math.atan2(s.crate.x - g.x, s.crate.z - g.z), moving: moved && dist(p, g) > 1e-6 };
     }),
   };
 }
@@ -355,6 +380,8 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       fx.push({ type: 'handover', from: from.id, to: p.id, handle: a.handle });
     } else if (a.kind === 'release') {
       s = releaseHolder(s, p, fx);
+    } else if (a.kind === 'clear' && s.route) {
+      s = { ...s, route: a.target === 'gate' ? { ...s.route, gateOpen: true } : { ...s.route, cartParked: true } };
     } else if (a.kind === 'latch') {
       s = { ...s, door: { ...s.door, latched: true } };
       fx.push({ type: 'latched', playerId: p.id });
@@ -369,6 +396,15 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     if (!tired) {
       s = { ...s, crate: { ...s.crate, lifted: true } };
       fx.push({ type: 'lift' });
+    }
+  }
+
+  // Track the heavy end by handle, including a direct handover in a larger team.
+  if (s.route && !s.route.relayed && s.crate.lifted && s.handles[1]) {
+    const lead = s.handles[1];
+    if (!s.route.firstLead) s = { ...s, route: { ...s.route, firstLead: lead } };
+    else if (s.route.firstLead !== lead && dist(s.crate, CH2.relayBay) <= CH2.relayBay.radius) {
+      s = { ...s, route: { ...s.route, relayed: true } };
     }
   }
 

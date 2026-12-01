@@ -169,6 +169,7 @@ export function createSack(accent: string, seed = 1): THREE.Group {
   g.add(top);
   const tie = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.03, 6, 14), new THREE.MeshStandardMaterial({ color: accent, roughness: 0.6 }));
   tie.rotation.x = Math.PI / 2;
+  tie.name = 'sackTie';
   tie.position.y = 0.79;
   g.add(tie);
   g.traverse((o) => {

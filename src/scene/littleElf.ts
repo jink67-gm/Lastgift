@@ -177,6 +177,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
   let crouchW = 0;
   // 등에 멘 자루
   let pack: THREE.Object3D | null = null;
+  let packTie: THREE.Object3D | null = null;
   let packT = Infinity; // 메기 시작부터 흐른 시간(Infinity = 이미 멤)
   const packFrom = new THREE.Vector3();
   const packFromQ = new THREE.Quaternion();
@@ -261,6 +262,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
         if (old) {
           old.parent?.remove(old);
           pack = null;
+          packTie = null;
         }
         return old;
       }
@@ -274,6 +276,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
       packFromS = obj.getWorldScale(_pk).y / (root.getWorldScale(_c1).y || 1);
       root.add(obj);
       pack = obj;
+      packTie = obj.getObjectByName('sackTie') ?? null;
       packT = o.sling ? 0 : Infinity;
       if (o.sling) {
         procT = 0;
@@ -509,6 +512,12 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
           turn(B.ur, X, -1.35 * grip);
           turn(B.ur, Z, -0.35 * grip);
           turn(B.fr, X, -2.0 * grip);
+          // Match the visible knot to the animated palm after the arm pose and sack scale are final.
+          if (B.gr && packTie) {
+            root.worldToLocal(B.gr.getWorldPosition(_sp));
+            root.worldToLocal(packTie.getWorldPosition(_pk));
+            pack.position.addScaledVector(_sp.sub(_pk), grip);
+          }
         }
       }
     },

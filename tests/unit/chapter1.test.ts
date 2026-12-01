@@ -47,7 +47,7 @@ describe('1장 공간', () => {
     expect(profiles).toEqual([0, ...PORCH_STEPS.map((step) => step.height)]);
     const onLanding = at(createChapter1(['p0', 'p1']), 'p0', YARD.back - 0.6, 0);
     expect(planAction(onLanding, 'p0')).toEqual({ kind: 'place', itemId: SACK });
-    expect(porchGroundY(W(YARD.back - 0.9, 2.19))).toBe(PORCH_STEPS[1].height);
+    expect(porchGroundY(W(YARD.back - 0.9, 2.19))).toBe(PORCH_STEPS[2].height);
     expect(porchGroundY(W(YARD.back - 0.9, 2.5))).toBe(0);
   });
   it('지도와 모두 맞는 집은 유나네 하나뿐(물고기 우편함·대문 왼쪽, 풍차 화분·문 오른쪽, 낮은 담)', () => {

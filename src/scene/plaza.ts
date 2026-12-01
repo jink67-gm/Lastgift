@@ -215,6 +215,9 @@ export function townLamp(): THREE.Group {
   const snow = mesh(new THREE.ConeGeometry(0.3, 0.16, 4), mat('#f7fbff', { roughness: 1 }), 0, top + 0.62, 0);
   snow.rotation.y = Math.PI / 4;
   g.add(snow);
+  const pool = warmPool(3.4);
+  pool.position.y = 0.025;
+  g.add(pool);
   return g;
 }
 
@@ -251,9 +254,6 @@ function build(p: Prop, models: Models, lampLights: { n: number; max: number }):
     case 'candyCane': return kenneyProp(models, 'candyCane', 2.6) ?? new THREE.Group(); // 요정 키쯤
     case 'lamp': {
       const g = townLamp();
-      const pool = warmPool(1.6);
-      pool.position.y = 0.003;
-      g.add(pool);
       // 빛은 세 개까지만, 낮음 품질에서는 없음(점광원이 0장 낮음 FPS를 가장 많이 깎았다: 5.9 → 11.4). 바닥 빛 웅덩이는 남긴다
       if (lampLights.n++ < lampLights.max) {
         const light = new THREE.PointLight('#ffd98a', 14, 13, 1.6);

@@ -147,7 +147,8 @@ function startLocal(models: Models, opts?: StoryOptions): void {
     acc += frame;
     run.frame(now);
     const live = run.canPlay && !sewing.delivered;
-    const i1 = mergeIntents(k1.sample(), controls.touch.sample());
+    // Sample action edges only when they can be sent or consumed by a simulation tick.
+    const i1 = guest || acc >= SIM_DT ? mergeIntents(k1.sample(), controls.touch.sample()) : IDLE_INTENT;
     if (guest) {
       // 참가자: 입력만 보내고 방장 상태를 그린다
       net!.sendIntent(live ? i1 : IDLE_INTENT);
@@ -157,20 +158,23 @@ function startLocal(models: Models, opts?: StoryOptions): void {
       elapsed += frame;
       acc = 0;
     }
-    let inputs: Record<string, SewingInput> = net
-      ? net.inputs(i1, live)
-      : live
-        ? { p0: toSewingInput(i1), p1: toSewingInput(k2.sample()) }
-        : { p0: idle, p1: idle };
-    while (acc >= SIM_DT) {
-      const r = step(sewing, inputs, SIM_DT);
-      sewing = r.state;
-      for (const e of r.events) onEvent(e);
-      net?.emit(r.events);
-      // 행동은 첫 틱에서만 쓴다(같은 입력을 두 번 쓰지 않는다)
-      inputs = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, { ...v, actionDown: false }]));
-      acc -= SIM_DT;
-      elapsed += SIM_DT;
+    if (!guest && acc >= SIM_DT) {
+      const i2 = k2.sample();
+      let inputs: Record<string, SewingInput> = net
+        ? net.inputs(i1, live)
+        : live
+          ? { p0: toSewingInput(i1), p1: toSewingInput(i2) }
+          : { p0: idle, p1: idle };
+      while (acc >= SIM_DT) {
+        const r = step(sewing, inputs, SIM_DT);
+        sewing = r.state;
+        for (const e of r.events) onEvent(e);
+        net?.emit(r.events);
+        // 행동은 첫 틱에서만 쓴다(같은 입력을 두 번 쓰지 않는다)
+        inputs = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, { ...v, actionDown: false }]));
+        acc -= SIM_DT;
+        elapsed += SIM_DT;
+      }
     }
     if (!guest) net?.publish(2, sewing);
     // 끝: 재봉틀을 내려놓고 잠깐 뒤 → 빨간 코트 장면(영상 또는 손그림) → 이야기 모드면 3장으로

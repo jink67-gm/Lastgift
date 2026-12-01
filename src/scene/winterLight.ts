@@ -1,5 +1,5 @@
-// 밝은 겨울 밤 조명(연출 가이드 §6): 눈의 밝은 면은 크림색, 그늘은 옅은 청회색, 사람 사는 곳은 살구색.
-// - 하늘빛(청회색)이 그늘을 채우고, 따뜻한 주광 하나가 실제 그림자를 만든다(그림자는 화면을 따라다닌다).
+// 겨울 저녁의 푸른 눈과 따뜻한 마을 조명.
+// - 하늘빛(청회색)이 그늘을 채우고, 은은한 달빛 하나가 실제 그림자를 만든다(그림자는 화면을 따라다닌다).
 // - 발밑 원형 그림자는 그대로 둔다(그림자를 끈 저사양에서도 위치가 보이게).
 import * as THREE from 'three';
 
@@ -15,13 +15,13 @@ export interface WinterLight {
 const KEY_DIR = new THREE.Vector3(-5, 14, 7).normalize().multiplyScalar(30);
 
 export function createWinterLight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opts: { shadows: boolean; mapSize: number }): WinterLight {
-  const bgDay = new THREE.Color('#223049');
+  const bgNight = new THREE.Color('#17243a');
   const bgStorm = new THREE.Color('#0a1020');
-  scene.background = bgDay.clone();
-  // 그늘은 옅은 청회색: 바닥 반사색을 밝게 해 그늘이 요정 실루엣보다 먼저 눈에 띄지 않게
-  const hemi = new THREE.HemisphereLight('#c8d6f0', '#98a6c2', 1.55);
+  scene.background = bgNight.clone();
+  // 눈의 반사광으로 그늘 속 요정의 실루엣을 살린다
+  const hemi = new THREE.HemisphereLight('#acbfe2', '#7886aa', 0.85);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight('#fff0db', 2.5);
+  const key = new THREE.DirectionalLight('#c9d8f4', 1.05);
   scene.add(key);
   scene.add(key.target);
   let shadowsOn = false;
@@ -46,10 +46,10 @@ export function createWinterLight(scene: THREE.Scene, renderer: THREE.WebGLRende
   return {
     setStorm(k) {
       const t = Math.min(1, Math.max(0, k));
-      (scene.background as THREE.Color).copy(bgDay).lerp(bgStorm, t);
-      hemi.intensity = 1.55 - 0.85 * t;
-      hemi.color.set('#c8d6f0').lerp(new THREE.Color('#7f93c4'), t);
-      key.intensity = 2.5 - 1.7 * t;
+      (scene.background as THREE.Color).copy(bgNight).lerp(bgStorm, t);
+      hemi.intensity = 0.85 - 0.36 * t;
+      hemi.color.set('#acbfe2').lerp(new THREE.Color('#7f93c4'), t);
+      key.intensity = 1.05 - 0.56 * t;
     },
     setShadows(on, root) {
       if (on === shadowsOn) return;

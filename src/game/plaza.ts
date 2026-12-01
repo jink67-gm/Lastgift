@@ -35,9 +35,9 @@ export function startPlaza(models: Models): void {
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#1b2433');
-  scene.add(new THREE.HemisphereLight('#dfe9ff', '#3a4660', 1.6));
-  const moon = new THREE.DirectionalLight('#ffffff', 1.3);
+  scene.background = new THREE.Color('#17243a');
+  scene.add(new THREE.HemisphereLight('#acbfe2', '#7886aa', 0.85));
+  const moon = new THREE.DirectionalLight('#c9d8f4', 1.05);
   moon.position.set(-8, 16, 6);
   scene.add(moon);
   // ?quality=low: 눈결 없이(저사양·자동 시험)

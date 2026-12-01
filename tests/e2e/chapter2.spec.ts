@@ -1,5 +1,6 @@
 // 2장 수선집: 한 키보드를 둘이 나눠 잡고(1P WASD+E, 2P 방향키+Enter) 재봉틀을 작업대까지 옮긴다.
 // 테스트는 상태를 읽어 "어느 키를 얼마나 누를지"만 정하고, 실제 움직임은 진짜 키 입력으로 일어난다.
+import { CH2 } from '../../src/data/chapter2';
 import { CARRY_SPEED } from '../../src/core/sewing';
 import { expect, test, type Page } from '@playwright/test';
 import './hook';
@@ -12,6 +13,7 @@ interface S {
   door: { latched: boolean; open: boolean };
   space: 'yard' | 'workshop';
   transition: number;
+  route?: { gateOpen: boolean; cartParked: boolean };
   delivered: boolean;
 }
 type Ev = { type: string; [k: string]: unknown };
@@ -102,44 +104,60 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto('/?chapter=2&local&test');
+  await page.goto('/?chapter=2&local&test&quality=low');
   await page.waitForFunction(() => !!window.__lastgift?.sewing);
   expect((await page.evaluate(() => window.__lastgift.run())).chapterId).toBe(2);
 
-  // 1) 뒤뜰: 1P가 손잡이 0, 2P가 손잡이 1을 잡는다
   let s = await st(page);
-  await walk(page, 'p0', grip(s.crate, 0));
-  await page.keyboard.press('KeyE');
-  await walk(page, 'p1', grip(s.crate, 1));
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(100);
+  await walk(page, 'p0', { x: 3.65, z: 24.6 });
+  await walk(page, 'p0', grip(s.crate, 1));
+  await page.keyboard.press('KeyE', { delay: 90 });
+  await walk(page, 'p1', { x: 1.35, z: 24.6 });
+  await walk(page, 'p1', grip(s.crate, 0));
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
+  await carry(page, { x: 1.65, z: 23.65, yaw: Math.PI / 2 });
+  const pivot = grip((await st(page)).crate, 0);
+  await carry(page, { x: pivot.x, z: pivot.z - GRIP, yaw: Math.PI });
+  await carry(page, { ...CH2.relayBay, yaw: Math.PI });
   s = await st(page);
-  expect(s.crate.lifted).toBe(true);
-  expect(s.handles).toEqual(['p0', 'p1']);
-  expect(s.door.open).toBe(false);
-
-  // 2) 문 앞 받침대로 옮기고 긴 쪽을 문 방향으로 튼다(앞 = 2P)
-  await carry(page, { ...STAND, yaw: Math.PI / 2 });
+  await page.keyboard.press('KeyE', { delay: 90 });
+  await page.keyboard.press('Enter', { delay: 90 });
+  await walk(page, 'p0', { x: 1.8, z: 16 });
+  await walk(page, 'p0', { x: 1.8, z: 18 });
+  await walk(page, 'p0', grip(s.crate, 0));
+  await page.keyboard.press('KeyE', { delay: 90 });
+  await walk(page, 'p1', { x: -0.8, z: 18 });
+  await walk(page, 'p1', { x: -0.8, z: 16 });
+  await walk(page, 'p1', grip(s.crate, 1));
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await walk(page, 'p1', CH2.laneGate.control);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await walk(page, 'p1', grip(s.crate, 1));
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
+  await carry(page, { x: 0.5, z: 12.8, yaw: Math.PI });
+  await carry(page, { x: 2.25, z: 12.8, yaw: Math.PI });
+  await carry(page, { x: 2.25, z: 8, yaw: Math.PI });
   await carry(page, { ...STAND, yaw: Math.PI }, { tol: 0.15 });
 
   // 3) 받침대에 내려놓고, 2P가 걸쇠를 건 뒤 다시 함께 든다
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(100);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.place).toBe('stand');
   s = await st(page);
-  expect(s.crate.place).toBe('stand');
   await walk(page, 'p1', LATCH, 0.3);
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(100);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).door.latched).toBe(true);
   s = await st(page);
-  expect(s.door.latched).toBe(true);
   expect(s.door.open).toBe(true);
   await page.waitForTimeout(400);
   await shot(page, 'ch2_1_latched');
   await walk(page, 'p1', grip(s.crate, 1));
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(100);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
   s = await st(page);
-  expect(s.crate.lifted).toBe(true);
   const grabsAfterLift = count(await evs(page), 'grab');
   const releasesAfterLift = count(await evs(page), 'release');
 
@@ -189,6 +207,15 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   expect(await page.evaluate(() => window.__lastgift.savedCheckpoint())).toBeNull();
 
   // 7) 작업대로 옮겨 긴 쪽을 작업대와 맞춘다
+  await carry(page, { x: 0, z: -4.45, yaw: Math.PI });
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.lifted).toBe(false);
+  await walk(page, 'p1', CH2.fabricCart.control);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).route?.cartParked).toBe(true);
+  await walk(page, 'p1', grip((await st(page)).crate, 1));
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).crate.lifted).toBe(true);
   await carry(page, { x: 0, z: -7.2, yaw: Math.PI });
   await carry(page, BENCH, { tol: 0.15 });
   s = await st(page);
@@ -196,15 +223,14 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   expect(s.handles).toEqual(['p0', 'p1']);
 
   // 8) 1P가 E로 내려놓는다 → 작업대 위, 2장 완료(기억 2), 이때 처음으로 체크포인트 저장
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(200);
+  await page.keyboard.press('KeyE', { delay: 90 });
+  await expect.poll(async () => (await st(page)).delivered).toBe(true);
   s = await st(page);
-  expect(s.delivered).toBe(true);
   expect(s.crate.place).toBe('bench');
   e = await evs(page);
   expect(count(e, 'delivered')).toBe(1);
   expect(count(e, 'spaceCommitted')).toBe(1);
-  expect(count(e, 'lift')).toBe(2); // 처음 한 번 + 받침대에서 다시 한 번
+  expect(count(e, 'lift')).toBe(5);
   expect(count(e, 'exhausted')).toBe(0); // 2인 팀이 쉼터(받침대)에서 작업대까지 지치지 않고 간다
   const run = await page.evaluate(() => window.__lastgift.run());
   expect(run.completedChapters).toContain(2);

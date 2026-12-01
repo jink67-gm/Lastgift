@@ -29,8 +29,14 @@ const idle: SewingInput = { move: { x: 0, y: 0 }, actionDown: false, actionHeld:
 class Sim {
   s: SewingState;
   events: SewingEvent[] = [];
-  constructor(ids: string[]) {
-    this.s = createSewing(ids);
+  constructor(ids: string[], extendedRoute = false) {
+    const initial = createSewing(ids);
+    this.s = extendedRoute ? initial : {
+      ...initial,
+      route: undefined,
+      crate: { ...initial.crate, z: initial.crate.z - 14 },
+      players: initial.players.map(p => ({ ...p, z: p.z - 14 })),
+    };
   }
   p(id: string) {
     return this.s.players.find((q) => q.id === id)!;
@@ -137,20 +143,61 @@ describe('재봉틀 들기', () => {
 });
 
 describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → 작업실 → 작업대', () => {
-  it('앞 요정이 먼저 문을 넘고 뒤 요정이 문턱에서 멈췄다가 따라가도, 같은 재봉틀을 계속 든 채 작업대에 내려놓는다', () => {
-    const sim = new Sim(['a', 'b']);
-    // 1) 뒤뜰에서 양끝 잡기
+  it('골목을 가로로 든 채 밀면 하역 발판과 돌담에 막히고 교대 전에는 대문을 열 수 없다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    sim.walk('a', { x: 0.5, z: 22.5 });
+    sim.walk('a', { x: 0.5, z: 16.2 });
+    sim.walk('a', CH2.laneGate.control);
+    sim.press('a');
+    expect(sim.s.route?.gateOpen).toBe(false);
+    sim.walk('a', { x: 0.5, z: 16.2 });
+    sim.walk('a', { x: 0.5, z: 22.5 });
     sim.walk('a', gripPos(sim.s.crate, 0));
     sim.press('a');
     sim.walk('b', gripPos(sim.s.crate, 1));
     sim.press('b');
-    expect(sim.s.crate.lifted).toBe(true);
+    sim.carry({ x: 0.5, z: 22.6, yaw: Math.PI / 2 });
+    const move = groundToScreen({ x: 0, z: -1 }, YAW);
+    for (let i = 0; i < 180; i++) sim.tick({ a: { move }, b: { move } });
+    expect(sim.s.crate.z).toBeGreaterThan(20.5);
+  });
 
-    // 덧문은 닫혀 있고 저절로 열리지 않는다
-    expect(sim.s.door.open).toBe(false);
-
-    // 2) 문 앞 받침대까지 옮기고 긴 쪽을 문 방향(−z)으로 튼다. 앞 = 손잡이 1(b)
-    sim.carry({ x: CH2.stand.x, z: CH2.stand.z, yaw: Math.PI / 2 });
+  it('앞 요정이 먼저 문을 넘고 뒤 요정이 문턱에서 멈췄다가 따라가도, 같은 재봉틀을 계속 든 채 작업대에 내려놓는다', () => {
+    const sim = new Sim(['a', 'b'], true);
+    sim.walk('a', { x: 3.65, z: 24.5 });
+    sim.walk('a', gripPos(sim.s.crate, 1));
+    sim.press('a');
+    sim.walk('b', { x: 1.35, z: 24.6 });
+    sim.walk('b', gripPos(sim.s.crate, 0));
+    sim.press('b');
+    // Hold the inside grip still and swing the other end past the parcel trolley.
+    sim.carry({ x: 1.65, z: 23.65, yaw: Math.PI / 2 });
+    const pivot = gripPos(sim.s.crate, 0);
+    sim.carry({ x: pivot.x, z: pivot.z - 1.15, yaw: Math.PI }, { hold: { 0: true } });
+    expect(gripPos(sim.s.crate, 0).x).toBeCloseTo(pivot.x, 5);
+    sim.carry({ ...CH2.relayBay, yaw: Math.PI });
+    expect(sim.s.route?.relayed).toBeFalsy();
+    sim.press('a'); sim.press('b');
+    const bay = CH2.relayBay;
+    sim.walk('a', { x: bay.x + 1.2, z: bay.z - 1 });
+    sim.walk('a', { x: bay.x + 1.2, z: bay.z + 1 });
+    sim.walk('a', gripPos(sim.s.crate, 0));
+    sim.press('a');
+    sim.walk('b', { x: bay.x - 1.2, z: bay.z + 1 });
+    sim.walk('b', { x: bay.x - 1.2, z: bay.z - 1 });
+    sim.walk('b', gripPos(sim.s.crate, 1));
+    sim.press('b');
+    expect(sim.s.route?.relayed).toBe(true);
+    sim.press('b');
+    sim.walk('b', CH2.laneGate.control);
+    sim.press('b');
+    expect(sim.s.route?.gateOpen).toBe(true);
+    sim.walk('b', gripPos(sim.s.crate, 1));
+    sim.press('b');
+    sim.carry({ x: 0.5, z: 12.8, yaw: Math.PI });
+    sim.carry({ x: 2.25, z: 12.8, yaw: Math.PI });
+    sim.carry({ x: 2.25, z: 8, yaw: Math.PI });
+    sim.carry({ x: CH2.stand.x, z: CH2.stand.z, yaw: Math.PI });
     sim.carry({ x: CH2.stand.x, z: CH2.stand.z, yaw: Math.PI });
     // 3) 받침대에 내려놓고 쉬는 동안 b가 걸쇠를 건다
     sim.press('b');
@@ -165,7 +212,8 @@ describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → �
     sim.walk('b', gripPos(sim.s.crate, 1));
     sim.press('b');
     expect(sim.s.crate.lifted).toBe(true);
-    expect(sim.count('lift')).toBe(2);
+    expect(sim.count('lift')).toBe(4);
+    const releasesBefore = sim.count('release');
     const grabsBefore = sim.count('grab');
     const staminaAt = () => sim.s.players.map((p) => p.stamina);
 
@@ -204,9 +252,16 @@ describe('§3.2 두 사람 운반: 받침대·걸쇠 → 덧문 → 통로 → �
     expect(sim.events.find((e) => e.type === 'spaceCommitted')).toEqual({ type: 'spaceCommitted', space: 'workshop', transition: 1 });
     expect(sim.s.handles).toEqual(['a', 'b']); // 같은 손잡이를 그대로 쥐고 있다
     expect(sim.count('grab')).toBe(grabsBefore); // 다시 집지 않았다
-    expect(sim.count('release')).toBe(1); // 받침대에서 한 번뿐
+    expect(sim.count('release')).toBe(releasesBefore);
 
     // 8) 작업실 안에서 작업대 쪽으로 옮기고 긴 쪽을 작업대와 맞춘다
+    sim.carry({ x: 0, z: -4.45, yaw: Math.PI });
+    sim.press('b');
+    sim.walk('b', CH2.fabricCart.control);
+    sim.press('b');
+    expect(sim.s.route?.cartParked).toBe(true);
+    sim.walk('b', gripPos(sim.s.crate, 1));
+    sim.press('b');
     sim.carry({ x: 0, z: -7.2, yaw: Math.PI });
     sim.carry({ x: CH2.bench.x, z: CH2.bench.z, yaw: CH2.bench.yaw });
     for (let i = 0; i < 120; i++) sim.tick(); // 확정 조건이 계속 참이어도

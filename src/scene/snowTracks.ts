@@ -1,0 +1,67 @@
+import * as THREE from 'three';
+import { porchGroundY } from '../data/chapter1';
+
+export function createSnowTracks() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d')!;
+  // Shallow, two-piece boot impression with a lip of displaced powder.
+  for (const [y, rx, ry] of [[29, 17, 22], [58, 13, 11]] as const) {
+    for (const [offset, color] of [[2, '#e7eff9'], [0, '#8c9bb3']] as const) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(24 + offset, y + offset, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const capacity = 512;
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.25, 0.42),
+    new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0.82, depthWrite: false, roughness: 1 }), capacity);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const stamp = new THREE.Object3D();
+  stamp.rotation.order = 'YXZ';
+  stamp.rotation.x = -Math.PI / 2;
+  const walkers = new Map<string, { x: number; z: number; remainder: number; side: number }>();
+  let next = 0;
+  return {
+    mesh,
+    forget(id: string) { walkers.delete(id); },
+    reset() { walkers.clear(); mesh.count = next = 0; },
+    walk(id: string, x: number, z: number, crouching: boolean) {
+      const prev = walkers.get(id);
+      if (!prev || Math.hypot(x - prev.x, z - prev.z) > 3) {
+        walkers.set(id, { x, z, remainder: 0, side: 1 });
+        return;
+      }
+      const dx = x - prev.x, dz = z - prev.z;
+      const distance = Math.hypot(dx, dz);
+      if (!distance) return;
+      const stride = crouching ? 0.37 : 0.52;
+      const ux = dx / distance, uz = dz / distance;
+      let along = Math.max(0, stride - prev.remainder);
+      while (along <= distance) {
+        const foot = { x: prev.x + ux * along + uz * prev.side * 0.105, z: prev.z + uz * along - ux * prev.side * 0.105 };
+        if (porchGroundY(foot) === 0) {
+          stamp.position.set(foot.x, 0.018, foot.z);
+          stamp.rotation.y = Math.atan2(-ux, -uz) + prev.side * 0.07;
+          stamp.updateMatrix();
+          mesh.setMatrixAt(next, stamp.matrix);
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.count = Math.min(mesh.count + 1, capacity);
+          next = (next + 1) % capacity;
+        }
+        prev.side *= -1;
+        along += stride;
+      }
+      prev.remainder = distance + stride - along;
+      prev.x = x;
+      prev.z = z;
+    },
+  };
+}

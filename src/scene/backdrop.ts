@@ -32,7 +32,7 @@ function sky(): THREE.Group {
   const R = 240;
   const geo = new THREE.SphereGeometry(R, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.6);
   const top = new THREE.Color('#0d1836');
-  const horizon = new THREE.Color('#5e7099');
+  const horizon = new THREE.Color('#38496c');
   const col: number[] = [];
   const p = geo.attributes.position!;
   for (let i = 0; i < p.count; i++) {
@@ -230,5 +230,5 @@ export function createBackdrop(models: Models, o: BackdropOptions): THREE.Group 
 
 /** 먼 곳을 하늘빛으로 옅게(놀이 사진기는 60 m 떨어져 있어 놀이 공간에는 닿지 않는다) */
 export function addHaze(scene: THREE.Scene): void {
-  scene.fog = new THREE.Fog('#5a6a93', 110, 340);
+  scene.fog = new THREE.Fog('#38496c', 110, 340);
 }

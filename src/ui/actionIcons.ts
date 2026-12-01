@@ -52,8 +52,8 @@ export function iconFor(a: Action): ActionIcon {
 }
 
 /** 2장 운반 행동 → 그림 */
-export function sewingIcon(kind: 'grab' | 'handover' | 'release' | 'latch' | 'door' | 'none'): ActionIcon {
-  return ({ grab: 'pick', handover: 'swap', release: 'drop', latch: 'latch', door: 'door', none: 'none' } as const)[kind];
+export function sewingIcon(kind: 'grab' | 'handover' | 'release' | 'latch' | 'door' | 'clear' | 'none'): ActionIcon {
+  return ({ grab: 'pick', handover: 'swap', release: 'drop', clear: 'latch', latch: 'latch', door: 'door', none: 'none' } as const)[kind];
 }
 
 export function iconSvg(icon: ActionIcon): string {

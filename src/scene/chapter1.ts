@@ -497,10 +497,26 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), std('#c69c57', { metalness: 0.35 }));
   knob.position.set(doorWidth - 0.25, 2.12, 0.2);
   leaf.add(knob);
-  for (const step of PORCH_STEPS) {
-    const riser = stoop / PORCH_STEPS.length;
-    box(step.width, riser, step.depth, 0, step.height - riser / 2, front + step.depth / 2, [stone, stone, trim, stone, stone, stone]);
-  }
+  // 줄눈을 엇갈려 깐 석판. 각 단의 앞코만 받침돌보다 살짝 내민다.
+  const bedding = std('#847d73');
+  const slabs = ['#bcb3a2', '#c4bba9', '#b8b0a1'].map((color) => std(color, { roughness: 0.95 }));
+  PORCH_STEPS.forEach((step, row) => {
+    const back = PORCH_STEPS[row + 1]?.depth ?? 0;
+    const run = step.depth - back;
+    const centerZ = front + back + run / 2;
+    const cap = 0.085;
+    const baseHeight = step.height - cap;
+    box(step.width - 0.06, baseHeight, run - 0.035, 0, baseHeight / 2, centerZ - 0.0175, bedding);
+    const cuts = row % 2 ? [0, 0.25, 0.75, 1] : [0, 0.35, 0.68, 1];
+    for (let i = 1; i < cuts.length; i++) {
+      const left = cuts[i - 1]! * step.width;
+      const right = cuts[i]! * step.width;
+      const slab = new THREE.Mesh(roundedBox(right - left - 0.018, cap, run), slabs[(row + i) % slabs.length]);
+      slab.position.set((left + right - step.width) / 2, step.height - cap / 2, centerZ);
+      slab.castShadow = slab.receiveShadow = true;
+      group.add(slab);
+    }
+  });
   return { group, leaf };
 }
 
@@ -841,8 +857,6 @@ function gardenBench(): THREE.Group {
   for (let slat = 0; slat < 4; slat++) {
     plank(width, 0.183, 0.15, 0, 0.76 + 0.198 * slat, -depth / 2 + 0.1, wood[slat % 2]!);
   }
-  plank(width * 0.78, 0.09, 0.17, -0.14, height - 0.01, -depth / 2 + 0.1, snowMat);
-  plank(width * 0.47, 0.1, 0.54, 0.42, 0.72, -0.09, snowMat);
   group.add(contactShadow(width + 0.45, depth + 0.4, 0.28));
   return group;
 }
@@ -952,6 +966,9 @@ function porchSensor() {
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd36b', emissiveIntensity: 0.05, roughness: 0.4 });
   const globe = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), lampMat);
   lamp.add(globe);
+  const spill = new THREE.PointLight('#ffd599', 0, 9, 2);
+  spill.position.y = -0.32;
+  lamp.add(spill);
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 0.16, 16), std('#3b3f4a', { roughness: 0.5, metalness: 0.5 }));
   cap.position.y = 0.32;
   lamp.add(cap);
@@ -981,7 +998,8 @@ function porchSensor() {
     set(on: number, cover: number, cutPower: boolean) {
       lampMat.color.set(cutPower ? '#6d737d' : '#fff3c4');
       lampMat.emissiveIntensity = cutPower ? 0 : 0.05 + 2.2 * on;
-      (pool.material as THREE.MeshBasicMaterial).opacity = 0.75 * on;
+      spill.intensity = cutPower ? 0 : 17 * on;
+      (pool.material as THREE.MeshBasicMaterial).opacity = cutPower ? 0 : 0.75 * on;
       snow.visible = cover > 0.02;
       snow.scale.set(1.1 * (0.4 + 0.6 * cover), 0.8 * (0.4 + 0.6 * cover), 0.7);
       ledMat.color.set(cover > 0.02 || cutPower ? '#555555' : '#ff3b30');
@@ -1081,7 +1099,6 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     [{ s: mid(U.s0, U.s1), t: U.t0 + 3 }, { s: mid(U.s0, U.s1) + 0.4, t: -8 }, { s: mid(U.s0, U.s1), t: U.t1 - 2.5 }],
   ];
   for (const r of roads) root.add(packedPath(base, detail, { width: 3.0, points: r.map((p) => W(p.s, p.t)) }));
-  root.add(footprints([W(-12, -0.6), W(-6, -0.3), W(2, 0.2), W(9, -0.4)]));
 
   // 돌 아치
   const arch = stoneArch();

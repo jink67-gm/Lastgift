@@ -93,7 +93,7 @@ export function applySnowSurface(mats: { mat: THREE.MeshStandardMaterial; w: num
 // ─── 리본(길·자국) ─────────────────────────────────────────────────────
 
 /** 땅 위 곡선을 따라가는 띠. u = 폭 방향 0~1, v = 길이(m) / tile */
-function ribbon(points: THREE.Vector3[], width: number, tile: number, y: number): THREE.BufferGeometry {
+export function ribbon(points: THREE.Vector3[], width: number, tile: number, y: number): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
   const n = Math.max(8, Math.ceil(curve.getLength() / 0.4));
   const pos: number[] = [];

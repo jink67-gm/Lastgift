@@ -1,6 +1,7 @@
 // 두~세 기기 시험: 브라우저 창(각자 다른 기기 역할)마다 자기 키보드로 자기 요정을 움직인다.
 // 처음 소개는 Firebase(에뮬레이터), 게임 데이터는 WebRTC로 창끼리 직접. 판정은 방장 창만 한다.
 // 실행: npm run test:net (에뮬레이터를 켜고 규칙을 올린 뒤 실행된다)
+import { CH2 } from '../../src/data/chapter2';
 import { CARRY_SPEED } from '../../src/core/sewing';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
@@ -194,17 +195,36 @@ test('두 기기: 초대 링크로 연결 → 2인 걸쇠 → 앞 요정 먼저�
   let s = await team.st();
   expect(s.players.map((p) => p.id)).toEqual(['p0', 'p1']);
 
-  // 1) 각자 자기 기기에서 손잡이를 잡는다
+  s = await team.st();
+  await team.walk('p0', { x: 3.65, z: 24.6 });
+  await team.walk('p0', grip(s.crate, 1));
+  await team.press('p0');
+  await team.walk('p1', { x: 1.35, z: 24.6 });
+  await team.walk('p1', grip(s.crate, 0));
+  await team.press('p1');
+  await team.carry({ x: 1.65, z: 23.65, yaw: Math.PI / 2 });
+  const pivot = grip((await team.st()).crate, 0);
+  await team.carry({ x: pivot.x, z: pivot.z - GRIP, yaw: Math.PI });
+  await team.carry({ ...CH2.relayBay, yaw: Math.PI });
+  s = await team.st();
+  await team.press('p0');
+  await team.press('p1');
+  await team.walk('p0', { x: 1.8, z: 16 });
+  await team.walk('p0', { x: 1.8, z: 18 });
   await team.walk('p0', grip(s.crate, 0));
   await team.press('p0');
+  await team.walk('p1', { x: -0.8, z: 18 });
+  await team.walk('p1', { x: -0.8, z: 16 });
   await team.walk('p1', grip(s.crate, 1));
   await team.press('p1');
-  s = await team.st();
-  expect(s.crate.lifted).toBe(true);
-  expect(s.handles).toEqual(['p0', 'p1']);
-
-  // 2) 받침대로 옮겨 문 쪽으로 틀기 → 2P가 내려놓고 걸쇠 → 다시 들기
-  await team.carry({ ...STAND, yaw: Math.PI / 2 });
+  await team.press('p1');
+  await team.walk('p1', CH2.laneGate.control);
+  await team.press('p1');
+  await team.walk('p1', grip(s.crate, 1));
+  await team.press('p1');
+  await team.carry({ x: 0.5, z: 12.8, yaw: Math.PI });
+  await team.carry({ x: 2.25, z: 12.8, yaw: Math.PI });
+  await team.carry({ x: 2.25, z: 8, yaw: Math.PI });
   await team.carry({ ...STAND, yaw: Math.PI }, { tol: 0.15 });
   await team.press('p1');
   expect((await team.st()).crate.place).toBe('stand');
@@ -274,6 +294,13 @@ test('두 기기: 초대 링크로 연결 → 2인 걸쇠 → 앞 요정 먼저�
   await team.walk('p1', grip(s.crate, 1));
   await team.press('p1');
   expect((await team.st()).crate.lifted).toBe(true);
+  await team.carry({ x: 0, z: -4.45, yaw: Math.PI });
+  await team.press('p1');
+  await team.walk('p1', CH2.fabricCart.control);
+  await team.press('p1');
+  await team.walk('p1', grip((await team.st()).crate, 1));
+  await team.press('p1');
+  await expect.poll(async () => (await team.st()).crate.lifted).toBe(true);
   await team.carry({ x: 0, z: -7.2, yaw: Math.PI });
   await team.carry(BENCH, { tol: 0.15 });
   await team.press('p0');

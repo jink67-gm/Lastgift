@@ -25,6 +25,7 @@ import type { Models } from '../scene/models';
 import { createOcclusionFader } from '../scene/occlusionFade';
 import { createOutline } from '../scene/outline';
 import { createSnowfall } from '../scene/snowfall';
+import { createSnowTracks } from '../scene/snowTracks';
 import { createWinterLight, setShadows } from '../scene/winterLight';
 import { LocalRun } from '../session/localRun';
 import { createPlayMeter } from '../session/playMeter';
@@ -107,6 +108,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   const space = createChapter1Scene(models, import.meta.env.BASE_URL, low ? 'low' : 'normal');
   setShadows(space.root, true);
   scene.add(space.root);
+  const tracks = createSnowTracks();
+  scene.add(tracks.mesh);
   // 배경: 밤하늘·달·먼 언덕·숲·이웃집(놀이 공간과 사진기 쪽은 비운다)
   scene.add(createBackdrop(models, { center: W(25, 0), forest: [16, 95], trees: 460, keepOut: (p) => { const l = toLane(p); return l.s > -48 && l.s < 85 && l.t > -40 && l.t < 36; } })); // 갈림길 동네 전체(먼 집·숲이 길을 덮지 않게)
   addHaze(scene);
@@ -238,7 +241,11 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   const run: TeamRun = net ? net.bindRun(hud, makeRun) : makeRun();
   run.attachVisibility(document);
   run.onEffect((e) => {
-    if (e.type === 'retry') state = createChapter1(PLAYERS, run.state.seed);
+    if (e.type === 'retry') {
+      tracks.reset();
+      shown.clear();
+      state = createChapter1(PLAYERS, run.state.seed);
+    }
   });
   // 이야기 모드는 이 시도에서 1장에 처음 들어올 때만(시험은 &intro일 때만)
   const wantStory = sto.story ? !sto.introSeen(run.state.runId, 1) && (!params.has('test') || params.has('intro')) : !hadSave && (!params.has('test') || params.has('story'));
@@ -583,16 +590,31 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const i = PLAYERS.indexOf(e.playerId);
       caughtWho = i;
       elves[i]?.act?.('HitRecieve', { once: true });
+      tracks.forget(e.playerId);
       shown.delete(e.playerId); // 마지막 엄폐물 뒤로 바로
     }
   }
 
   function draw(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
+    const carrier = state.items.find(it => it.id === SACK)?.carriedBy;
+    const carrierIndex = carrier ? state.players.findIndex(p => p.id === carrier) : -1;
+    if (carrierIndex !== sackOn) {
+      if (sackOn >= 0) elves[sackOn]!.backpack?.(null);
+      sackOn = carrierIndex >= 0 && elves[carrierIndex]!.backpack?.(sackRoot) ? carrierIndex : -1;
+      if (sackOn < 0) {
+        scene.add(sackRoot);
+        sackRoot.quaternion.identity();
+        sackRoot.scale.setScalar(1);
+      }
+    }
+    sackBody.scale.set(state.packed ? 1 : 1.1, state.packed ? 1 : 0.5, state.packed ? 1 : 1.1);
     let mine: Ch1Action = { kind: 'none' };
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
+      if (p.connected) tracks.walk(p.id, ps.x, ps.z, !!p.crouching);
+      else tracks.forget(p.id);
       e.root.position.set(ps.x, ps.y, ps.z);
       e.root.rotation.y = ps.yaw;
       const held = state.items.find((it) => it.carriedBy === p.id);
@@ -629,21 +651,10 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const idx = it.carriedBy ? state.players.findIndex((q) => q.id === it.carriedBy) : -1;
       if (it.id === SACK) {
         // 자루: 멘 요정이 바뀌면 그 요정 등으로(내려놓으면 땅으로). 꺼낸 뒤에는 납작한 빈 자루
-        if (idx !== sackOn) {
-          if (sackOn >= 0) elves[sackOn]!.backpack?.(null);
-          if (idx >= 0 && elves[idx]!.backpack?.(sackRoot) !== false) sackOn = idx;
-          else {
-            sackOn = -1;
-            scene.add(sackRoot);
-            sackRoot.quaternion.identity();
-            sackRoot.scale.setScalar(1);
-          }
-        }
         if (sackOn < 0) {
           placeOnGround(sackRoot, it.x, it.z);
           sackRoot.position.y = porchGroundY(it);
         }
-        sackBody.scale.set(state.packed ? 1 : 1.1, state.packed ? 1 : 0.5, state.packed ? 1 : 1.1);
         continue;
       }
       g.v.visible = !state.packed; // 자루 속 선물은 꺼내기 전까지 보이지 않는다

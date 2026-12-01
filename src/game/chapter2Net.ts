@@ -284,9 +284,9 @@ export async function startHost(emu: boolean, models: Models): Promise<void> {
     }
 
     const live = started && run.canPlay && sewing !== null && !sewing.delivered;
-    const local = mergeIntents(keys.sample(), controls.touch.sample());
     let inputs: Record<string, SewingInput> = {};
-    if (sewing) {
+    if (acc >= SIM_DT && sewing) {
+      const local = mergeIntents(keys.sample(), controls.touch.sample());
       for (const p of sewing.players) {
         if (!live) {
           inputs[p.id] = idle;

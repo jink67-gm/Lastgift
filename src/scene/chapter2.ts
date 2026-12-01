@@ -1,8 +1,13 @@
 // 2장 수선집 장면(직접 제작 기본 도형): 뒤뜰 · 덧문 · 반입 통로 · 작업실 · 작업대와 빨간 코트.
 // 판정은 src/core/sewing.ts가 한다. 여기서는 그 상태를 그리기만 한다.
 import * as THREE from 'three';
-import type { BoxCollider, CircleCollider } from '../core/collision';
+import type { Models } from './models';
+import { kenneyProp } from './kenney';
 import { CH2 } from '../data/chapter2';
+import { alleyHouse, berm, contactShadow, ribbon, edgeFence, roundedBox, stoneWall } from './plazaDressing';
+import { createVillageTree } from './villageTree';
+import { townLamp } from './plaza';
+import { warmPool } from './winterLight';
 
 const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
@@ -18,56 +23,309 @@ export interface Chapter2View {
   /** 덧문 열림(0 닫힘 ~ 1 열림)을 부드럽게 따라간다 */
   update(
     dt: number,
-    s: { doorOpen: boolean; latched: boolean; reveal: 'hidden' | 'glimpse' | 'open'; delivered: boolean; timeSec: number; seeThrough: boolean },
+    s: { doorOpen: boolean; latched: boolean; reveal: 'hidden' | 'glimpse' | 'open'; delivered: boolean; timeSec: number; seeThrough: boolean; gateOpen: boolean; cartParked: boolean; benchReady: boolean },
   ): void;
 }
 
-export function createChapter2(): Chapter2View {
+export function createChapter2(models: Models): Chapter2View {
   const root = new THREE.Group();
 
-  // 바닥: 뒤뜰 눈 / 통로 돌바닥 / 작업실 나무 바닥
-  root.add(mesh(new THREE.BoxGeometry(12, 0.4, 10), mat('#eef3fb', { roughness: 1 }), 0, -0.2, 7));
-  root.add(mesh(new THREE.BoxGeometry(2.6, 0.4, 4), mat('#9aa3b2'), 0, -0.2, 0));
-  root.add(mesh(new THREE.BoxGeometry(12, 0.4, 10), mat('#b98a5e'), 0, -0.2, -7));
-  // 작업실 마루 줄
-  for (let x = -5.5; x <= 5.5; x += 1) root.add(mesh(new THREE.BoxGeometry(0.03, 0.01, 10), mat('#8f6845'), x, 0.005, -7));
-
-  // 벽·장애물(충돌체와 같은 자리)
-  const wallMat = mat('#c9a27a');
-  const stone = mat('#7b8494');
-  // 카메라와 통로 사이에 서는 것(뒤뜰 뒷벽, 카메라 쪽 건물과 처마). 팀이 통로에 있으면 반투명하게 한다
-  const occluders: THREE.MeshStandardMaterial[] = [];
-  const fadeable = (color: string) => {
-    const m = mat(color, { transparent: true, opacity: 1 });
-    occluders.push(m);
-    return m;
+  const staticBoxes = new Map<THREE.Material, THREE.Mesh[]>();
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, parent = root) => {
+    const part = mesh(unitBox, m, x, y, z);
+    part.scale.set(w, h, d);
+    if (parent === root && !m.transparent) {
+      const parts = staticBoxes.get(m) ?? [];
+      parts.push(part);
+      staticBoxes.set(m, parts);
+    } else parent.add(part);
+    return part;
   };
-  for (const c of CH2.walls) {
-    if (c.kind === 'box') {
-      const b = c as BoxCollider;
-      const isBuilding = b.hz >= 1.9 && Math.abs(b.z) < 0.1; // 통로 양옆 건물
-      const isWall = b.hz <= 0.2; // 뒤뜰 뒷벽
-      const inFront = isWall || (isBuilding && b.x > 0); // 카메라(+x,+z) 쪽에서 통로를 가리는 것
-      const h = isBuilding ? 2.6 : isWall ? 2.4 : 1.0;
-      const m = inFront ? fadeable('#c9a27a') : isBuilding ? wallMat : b.z > 0 ? mat('#8a6a4a') : mat('#6b4a33');
-      root.add(mesh(new THREE.BoxGeometry(b.hx * 2, h, b.hz * 2), m, b.x, h / 2, b.z));
-      if (isBuilding) {
-        // 처마(지붕 끝) — 통로 위에서 앞뒤 공간 전환을 가린다
-        const eave = mesh(new THREE.BoxGeometry(b.hx * 2 + 0.3, 0.25, b.hz * 2 + 0.3), inFront ? fadeable('#7a3a2e') : mat('#7a3a2e'), b.x, 2.75, b.z);
-        root.add(eave);
-      }
-    } else if (c.kind === 'circle') {
-      const k = c as CircleCollider;
-      root.add(mesh(new THREE.CylinderGeometry(k.r, k.r, 2.2, 8), stone, k.x, 1.1, k.z));
+  const snow = mat('#ebf1fb');
+  const timber = mat('#67463b');
+  const iron = mat('#303d44');
+
+  const ground = mesh(new THREE.PlaneGeometry(140, 140), snow, 0, -0.012);
+  ground.rotation.x = -Math.PI / 2;
+  root.add(ground);
+
+  // The houses share a street frontage. Footpaths join each door to the plaza road.
+  const laneCanvas = document.createElement('canvas');
+  laneCanvas.width = 128; laneCanvas.height = 256;
+  const paint = laneCanvas.getContext('2d')!;
+  const packed = paint.createLinearGradient(0, 0, 128, 0);
+  for (const [position, alpha] of [[0, 0], [0.1, 0.55], [0.24, 0.94], [0.76, 0.94], [0.9, 0.55], [1, 0]] as const) {
+    packed.addColorStop(position, `rgba(153,170,188,${alpha})`);
+  }
+  paint.fillStyle = packed; paint.fillRect(0, 0, 128, 256);
+  for (const x of [34, 92]) {
+    paint.fillStyle = 'rgba(111,130,152,0.38)'; paint.fillRect(x, 0, 2, 256);
+    paint.fillStyle = 'rgba(237,241,245,0.44)'; paint.fillRect(x + 2, 0, 1, 256);
+  }
+  const laneTexture = new THREE.CanvasTexture(laneCanvas);
+  laneTexture.colorSpace = THREE.SRGBColorSpace;
+  laneTexture.wrapT = THREE.RepeatWrapping;
+  const laneSurface = mat('#ffffff', { map: laneTexture, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const road = (width: number, ...points: [number, number][]) => {
+    const surface = mesh(ribbon(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), width, 8, 0.006), laneSurface);
+    root.add(surface);
+  };
+  road(5.1, [-31, 25], [-17, 25], [-7.4, 25.5], [1, 26], [8, 28], [13, 34]);
+  road(3.3, [-7.4, 25.5], [-7.1, 18], [-7.2, 10], [-7.5, 2], [-12, -8]);
+  for (const z of [4, 13, 21.5]) {
+    root.add(alleyHouse(models, { x: -11.8, z, rotY: Math.PI / 2, scale: 0.94 }));
+    road(1.7, [-9.1, z], [-8.2, z], [-7.2, z + 0.2]);
+    root.add(edgeFence(models, { x: -8.5, z: z - 3.7 }, { x: -8.5, z: z - 1 }, 0.55));
+  }
+  road(2.2, [8, 28], [9, 20], [12, 14], [14, 5], [18, -2]);
+  // Tree clusters follow the outside bank of the forest road.
+  for (let i = 0; i < 24; i++) {
+    const z = -13 + (i % 12) * 3.65 + Math.sin(i * 2);
+    const x = 13.8 + (27 - z) * 0.21 + Math.floor(i / 12) * 4.1 + Math.sin(i * 1.7);
+    const tree = kenneyProp(models, i % 3 ? 'treeSnowA' : 'treeSnowB', 2.0 + 0.85 * (1 + Math.sin(i * 5)));
+    if (tree) { tree.position.set(x, 0, z); root.add(tree); }
+  }
+  road(3.5, [2, 26.2], [2.6, 23.5], [1.2, 22.3], [0.52, 21], [0.52, 19.2], [0.5, 17], [0, 15], [0.4, 13], [2.2, 11]);
+  for (const x of [-6.65, 6.65]) {
+    const wall = stoneWall(10.6, 0.42, 0.35, x > 0 ? 17 : 19);
+    wall.position.set(x, 0, -6.3);
+    wall.rotation.y = Math.PI / 2;
+    root.add(wall);
+  }
+
+  // The outdoor approach continues under the door as a stone threshold.
+  const pavers = ['#9c9ca3', '#a8a5a4', '#b4b1ad'].map((color) => mat(color));
+  for (let row = 0; row < 19; row++) {
+    const z = -1.78 + row * 0.68;
+    const center = 2.25 * THREE.MathUtils.smoothstep(z, 4.2, 10.1);
+    for (let col = -1; col <= 1; col++) {
+      const x = center + col * 0.65 + 0.07 * Math.sin(row * 2.7 + col);
+      box(0.61, 0.028, 0.63, pavers[(row + col + 1) % pavers.length]!, x, 0.003, z)
+        .rotation.y = Math.sin(row * 2.3 + col) * 0.06;
     }
   }
-  // 빨랫줄
-  const rope = mesh(new THREE.CylinderGeometry(0.02, 0.02, 9.7, 4), mat('#ddd'), 0.05, 2.1, 10.6);
-  rope.rotation.z = Math.PI / 2;
-  root.add(rope);
-  for (const [x, c] of [[-2.5, '#4a7bd0'], [-0.5, '#e0b021'], [1.8, '#2f9a4a']] as const) {
-    root.add(mesh(new THREE.BoxGeometry(0.8, 0.9, 0.05), mat(c), x, 1.6, 10.6));
+
+  // The village lane continues from the plaza into the delivery yard.
+  // Raised granite setts catch the lamplight where snow has worn off the lane.
+  for (let row = 0; row < 23; row++) {
+    const z = 11.45 + row * 0.66;
+    const x = z < 15 ? 2.15 * (1 - THREE.MathUtils.smoothstep(z, 11, 15))
+      : 0.5 * THREE.MathUtils.smoothstep(z, 15, 17) + 2.1 * THREE.MathUtils.smoothstep(z, 20.8, 24);
+    for (let col = -1; col <= 1; col++) {
+      if ((row * 7 + col) % 5 === 0 || Math.abs(z - CH2.relayBay.z) < 1.25) continue;
+      box(0.46, 0.026, 0.38, pavers[(row + col + 1) % 3]!, x + col * 0.54, 0.008, z + 0.08 * Math.sin(row + col))
+        .rotation.y = 0.12 * Math.sin(row + col);
+    }
   }
+  for (const [x, z] of [[-4.8, 23.5], [4.8, 13.1]] as const) {
+    const lamp = townLamp();
+    lamp.scale.setScalar(0.53);
+    lamp.position.set(x, 0, z);
+    root.add(lamp);
+  }
+  // Repeat the lit plaza tree at the bend, beyond the walkable verge.
+  const plazaTree = createVillageTree();
+  plazaTree.scale.setScalar(0.47);
+  plazaTree.position.set(-4.7, 0, 26.8);
+  root.add(plazaTree);
+  const [dock, terrace] = CH2.alleyWalls;
+  const boards = mat('#8c6950'), planks = mat('#b48c69'), wheelRim = mat('#46505a');
+  const ropeColor = mat('#e7c58d'), parcels = [mat('#4a786c'), mat('#ab6e58'), mat('#c6a475')];
+  // A low loading platform ends in a parked parcel trolley at the alley mouth.
+  const deckWidth = dock.w - 2;
+  const deckX = dock.x - 1;
+  for (const dx of [-0.4, 0.4]) for (const dz of [-0.7, 0.7]) {
+    box(0.22, 0.39, 0.23, timber, deckX + deckWidth * dx, 0.2, dock.z + dz);
+  }
+  for (let i = 0; i < 7; i++) box(deckWidth, 0.14, 0.25, i % 2 ? boards : planks,
+    deckX, 0.43, dock.z + (i - 3) * 0.27);
+  const trolleyX = dock.x + deckWidth / 2;
+  box(1.73, 0.14, 1.3, boards, trolleyX, 0.58, dock.z);
+  for (const dx of [-0.57, 0.57]) for (const dz of [-0.68, 0.68]) {
+    const wheel = mesh(new THREE.TorusGeometry(0.235, 0.055, 6, 14), wheelRim, trolleyX + dx, 0.295, dock.z + dz);
+    root.add(wheel);
+    for (let i = 0; i < 3; i++) box(0.42, 0.035, 0.045, planks, wheel.position.x, 0.295, wheel.position.z).rotation.z = i * Math.PI / 3;
+  }
+  for (const dz of [-0.56, 0.56]) box(0.09, 0.86, 0.09, iron, trolleyX - 0.8, 0.97, dock.z + dz);
+  box(0.09, 0.09, 1.21, boards, trolleyX - 0.8, 1.37, dock.z);
+  for (const [i, x, z, y, w, h, d] of [
+    [0, deckX - 0.6, dock.z, 0.5, 1.45, 0.77, 1.18],
+    [1, deckX + 0.71, dock.z + 0.24, 0.5, 0.94, 0.54, 0.87],
+    [2, trolleyX - 0.24, dock.z, 0.65, 1.03, 0.62, 0.96],
+    [0, trolleyX - 0.32, dock.z - 0.07, 1.27, 0.76, 0.33, 0.57],
+  ] as const) {
+    box(w, h, d, parcels[i]!, x, y + h / 2, z);
+    box(0.085, h + 0.012, d + 0.012, ropeColor, x, y + h / 2, z);
+    box(w + 0.014, h + 0.015, 0.068, ropeColor, x, y + h / 2, z);
+  }
+  root.add(berm([{x: terrace.x - terrace.w / 2 + 0.5, z: terrace.z}, {x: 6, z: terrace.z}], terrace.d, 0.82, 10));
+  for (const z of [terrace.z - terrace.d / 2, terrace.z + terrace.d / 2]) {
+    const wall = stoneWall(terrace.w, 0.64, 0.21, Math.round(z));
+    wall.position.set(terrace.x, 0, z); root.add(wall);
+  }
+  const end = stoneWall(terrace.d, 0.64, 0.21, 21);
+  end.position.set(terrace.x - terrace.w / 2, 0, terrace.z);
+  end.rotation.y = Math.PI / 2; root.add(end);
+  const bay = CH2.relayBay;
+  const stripes = mat('#ddaa58');
+  for (const side of [-1, 1]) {
+    box(0.09, 0.025, 2.45, stripes, bay.x + side * 1.24, 0.024, bay.z);
+    for (let i = -1; i <= 1; i++) box(0.51, 0.025, 0.09, stripes, bay.x + i * 0.9, 0.024, bay.z + side * 1.18);
+  }
+  const gate = CH2.laneGate;
+  for (const side of [-1, 1]) {
+    const foundation = stoneWall(4.65, 0.48, 0.36, side + 4);
+    foundation.position.set(side * 3.675, 0, gate.z);
+    root.add(foundation);
+    const verge = stoneWall(11.4, 0.52, 0.42, side + 8);
+    verge.position.set(side * 6.12, 0, 21.05);
+    verge.rotation.y = Math.PI / 2;
+    root.add(verge);
+    for (const y of [0.61, 0.93]) box(4.65, 0.12, 0.12, timber, side * 3.675, y, gate.z);
+    for (const x of [1.46, 2.95, 4.45, 5.9]) {
+      box(0.2, 1.17, 0.24, timber, x * side, 0.585, gate.z);
+      box(0.26, 0.075, 0.29, snow, x * side, 1.16, gate.z);
+    }
+  }
+  const laneGate = new THREE.Group();
+  laneGate.position.set(-gate.halfGap, 0, gate.z);
+  for (let x = 0.14; x < gate.halfGap * 2; x += 0.2) box(0.132, 0.94, 0.09, timber, x, 0.55, 0, laneGate);
+  for (const y of [0.31, 0.82]) box(gate.halfGap * 2, 0.12, 0.14, timber, gate.halfGap, y, 0, laneGate);
+  root.add(laneGate);
+  const controlMetal = mat('#d8a34e', { metalness: 0.35 });
+  box(0.15, 0.9, 0.15, iron, gate.control.x, 0.45, gate.control.z);
+  const gateLever = mesh(new THREE.BoxGeometry(0.09, 0.38, 0.09), controlMetal, gate.control.x, 1, gate.control.z);
+  root.add(gateLever);
+  gateLever.rotation.z = 0.45;
+
+  // Staggered floorboards and a low foundation tie the workroom to the passage.
+  const floor = ['#ab7955', '#b4845e', '#bc8b66', '#a87450'].map((color) => mat(color));
+  box(12, 0.12, 10, timber, 0, -0.059, -7);
+  for (let row = 0; row < 19; row++) {
+    const z = -11.737 + row * (10 / 19);
+    const joints = row % 2 ? [-6, -4, -0.15, 3.7, 6] : [-6, -2.1, 1.95, 6];
+    for (let i = 1; i < joints.length; i++) {
+      const left = joints[i - 1]!, right = joints[i]!;
+      box(right - left - 0.016, 0.025, 0.51, floor[(row + i) % floor.length]!, (left + right) / 2, 0, z);
+    }
+  }
+
+  const occluders: THREE.MeshStandardMaterial[] = [];
+  const fadeable = (color: string) => {
+    const material = mat(color, { transparent: true });
+    occluders.push(material);
+    return material;
+  };
+  const plaster = mat('#bf9276');
+  const siding = mat('#a47b68');
+  const frontPlaster = fadeable('#bf9276');
+  const frontSiding = fadeable('#a47b68');
+  const frontTrim = fadeable('#67463b');
+  const frontGlass = fadeable('#ffd399');
+  frontGlass.emissive.set('#ffad64');
+  frontGlass.emissiveIntensity = 0.7;
+
+  for (const side of [-1, 1]) {
+    const x = side * 3.475;
+    box(5.05, 3.45, 0.3, frontPlaster, x, 1.725, 2);
+    box(5.05, 0.38, 0.37, frontSiding, x, 0.19, 2);
+    box(5.05, 0.13, 0.39, frontTrim, x, 3.39, 2);
+    box(0.18, 3.45, 0.38, frontTrim, side * 5.9, 1.725, 2);
+    const wx = side * 3.25;
+    box(1.62, 1.43, 0.08, frontTrim, wx, 2.07, 2.18);
+    box(1.39, 1.2, 0.06, frontGlass, wx, 2.07, 2.23);
+    box(0.065, 1.2, 0.075, frontTrim, wx, 2.07, 2.25);
+    box(1.42, 0.07, 0.075, frontTrim, wx, 2.08, 2.25);
+    box(1.77, 0.12, 0.24, frontSiding, wx, 1.33, 2.22);
+
+    // The enclosed side bays match the collision footprints beside the passage.
+    // Interior view cuts the service bays at the sill while preserving their footprint.
+    box(4.7, 0.42, 4, siding, side * 3.65, 0.21, 0);
+    box(4.7, 3.03, 4, frontPlaster, side * 3.65, 1.935, 0);
+    box(4.62, 0.036, 3.94, floor[1]!, side * 3.65, 0.43, 0);
+    box(0.22, side > 0 ? 0.6 : 2.75, 10, siding, side * 5.89, side > 0 ? 0.3 : 1.375, -7);
+    if (side > 0) box(0.22, 2.15, 10, frontPlaster, 5.89, 1.675, -7);
+  }
+  box(12, 2.75, 0.24, plaster, 0, 1.375, -11.88);
+  box(12, 0.22, 0.29, timber, 0, 0.13, -11.83);
+  box(12.05, 0.1, 0.29, timber, 0, 2.76, -11.86);
+  for (const x of [-2.6, 2.6]) {
+    const pane = mat('#546881', { emissive: '#1d3152', emissiveIntensity: 0.5 });
+    box(1.68, 1.19, 0.1, timber, x, 1.95, -11.72);
+    box(1.48, 0.99, 0.12, pane, x, 1.95, -11.66);
+    box(0.051, 1.01, 0.13, timber, x, 1.95, -11.62);
+    box(1.5, 0.056, 0.13, timber, x, 1.94, -11.62);
+    box(1.78, 0.09, 0.22, timber, x, 1.38, -11.63);
+  }
+  box(CH2.door.halfGap * 2, 1.1, 0.31, frontPlaster, 0, 2.9, 2);
+
+  // Dress the props to the size of their blockers so the carry route stays readable.
+  for (const c of CH2.walls) {
+    if (c.kind === 'circle') {
+      box(0.24, 2.16, 0.24, timber, c.x, 1.08, c.z);
+      box(0.4, 0.14, 0.4, snow, c.x, 2.18, c.z);
+    } else if (c.kind === 'box' && c.z > 4 && c.z < 12 && c.x < 0) {
+      // Covered wicker hampers for incoming repairs.
+      const wicker = mat('#916d4d'), band = mat('#66523f'), canvas = mat('#7a9088');
+      for (const dz of [-0.68, 0.68]) {
+        box(1.6, 0.86, 1.22, wicker, c.x, 0.5, c.z + dz);
+        for (let row = 0; row < 6; row++) box(1.64, 0.038, 1.25, band, c.x, 0.18 + row * 0.14, c.z + dz);
+        for (const dx of [-0.6, 0, 0.6]) box(0.038, 0.87, 1.26, wicker, c.x + dx, 0.5, c.z + dz);
+        box(1.7, 0.12, 1.3, canvas, c.x, 0.98, c.z + dz).rotation.z = dz * 0.04;
+        const loop = mesh(new THREE.TorusGeometry(0.115, 0.029, 6, 12), band, c.x + 0.83, 0.75, c.z + dz);
+        loop.rotation.y = Math.PI / 2; root.add(loop);
+      }
+    } else if (c.kind === 'box' && c.z > 4 && c.z < 12) {
+      box(c.hx * 2, 1.36, c.hz * 2, siding, c.x, 0.68, c.z);
+      for (let i = -4; i <= 4; i++) box(0.035, 1.28, 0.03, timber, c.x + i * 0.31, 0.66, c.z + c.hz);
+      box(1.26, 1.2, 0.08, timber, c.x, 0.64, c.z + c.hz + 0.04);
+      const face = c.z + c.hz + 0.085;
+      for (let board = -2; board <= 2; board++) {
+        box(0.022, 1.12, 0.02, siding, c.x + board * 0.22, 0.64, face);
+      }
+      for (const y of [0.31, 0.97]) {
+        box(1.24, 0.09, 0.07, timber, c.x, y, face + 0.036);
+        box(0.27, 0.05, 0.04, iron, c.x - 0.52, y, face + 0.077);
+      }
+      box(0.15, 0.2, 0.032, iron, c.x + 0.41, 0.69, face + 0.02);
+      const pull = mesh(new THREE.TorusGeometry(0.062, 0.016, 6, 12), iron, c.x + 0.41, 0.65, face + 0.058);
+      root.add(pull);
+      box(3.04, 0.18, 2.22, timber, c.x, 1.43, c.z);
+      box(2.91, 0.14, 2.1, snow, c.x, 1.57, c.z);
+    }
+  }
+
+  for (const x of [-6.45, 6.45]) {
+    for (const y of [0.48, 0.9]) box(0.12, 0.15, 10.2, timber, x, y, 7.1);
+    for (let z = 2.1; z <= 12.2; z += 1.25) {
+      box(0.23, 1.35, 0.23, timber, x, 0.67, z);
+      box(0.3, 0.09, 0.3, snow, x, 1.37, z);
+    }
+    root.add(berm([{ x: x * 1.07, z: 4.1 }, { x: x * 1.07, z: 12.8 }], 2.2, 0.42, x > 0 ? 6 : 9));
+  }
+  // Snow behind the starting gate blends into the lane instead of ending at the play bounds.
+  root.add(berm([{ x: -6.2, z: 12.8 }, { x: -1.2, z: 12.8 }], 1.6, 0.42, 14));
+  root.add(berm([{ x: 4.6, z: 12.9 }, { x: 6.4, z: 12.9 }], 1.6, 0.37, 23));
+  const dryer = CH2.dryingRack;
+  const enamel = mat('#53776e');
+  for (const side of [-1, 1]) {
+    const x = dryer.x + side * (dryer.w / 2 - 0.09);
+    box(0.12, 1.43, 0.12, enamel, x, 0.75, dryer.z);
+    box(0.19, 0.13, dryer.d, enamel, x, 0.1, dryer.z);
+  }
+  box(dryer.w, 0.08, 0.09, enamel, dryer.x, 1.45, dryer.z);
+  for (let n = 0; n < 5; n++) {
+    const x = dryer.x + (n - 2) * 0.95;
+    const textile = mat(['#ae8575', '#818fa4', '#b9b59d'][n % 3]!, { side: THREE.DoubleSide });
+    const geo = new THREE.PlaneGeometry(0.78, 0.85 + 0.11 * (n % 2), 12, 5);
+    const pos = geo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, 0.06 * Math.cos(pos.getX(i) * 19 + n));
+    geo.computeVertexNormals();
+    root.add(mesh(geo, textile, x, 1.06, dryer.z + 0.06));
+    for (const offset of [-0.28, 0.28]) box(0.046, 0.14, 0.09, planks, x + offset, 1.45, dryer.z + 0.06);
+  }
+
 
   // 덧문: 왼쪽 경첩(x = −halfGap)에서 통로 쪽(−z)으로 열린다
   const hinge = new THREE.Group();
@@ -76,6 +334,10 @@ export function createChapter2(): Chapter2View {
   const panel = mesh(new THREE.BoxGeometry(panelW, 2.1, 0.1), mat('#6b8f5e'), panelW / 2, 1.05, 0);
   hinge.add(panel);
   for (const y of [0.5, 1.6]) hinge.add(mesh(new THREE.BoxGeometry(panelW * 0.9, 0.12, 0.14), mat('#4f6b45'), panelW / 2, y, 0));
+  box(0.14, 0.23, 0.045, iron, panelW - 0.19, 1.09, 0.066, hinge);
+  box(0.18, 0.044, 0.13, controlMetal, panelW - 0.21, 1.1, 0.119, hinge);
+  box(0.14, 0.22, 0.045, iron, panelW - 0.19, 1.09, -0.066, hinge);
+  box(0.18, 0.044, 0.13, controlMetal, panelW - 0.21, 1.1, -0.119, hinge);
   root.add(hinge);
   // 문틀
   const frameMat = mat('#4a3324');
@@ -87,27 +349,59 @@ export function createChapter2(): Chapter2View {
   const latchMat = mat('#3b3f4a', { metalness: 0.4, roughness: 0.4 });
   const latchArm = mesh(new THREE.BoxGeometry(0.5, 0.08, 0.08), latchMat, CH2.latch.x - 0.2, 1.1, CH2.door.z + 0.2);
   latchArm.rotation.z = 1.1;
+  box(0.51, 0.34, 0.085, frontTrim, CH2.latch.x - 0.14, 1.1, CH2.door.z + 0.16);
   root.add(latchArm);
-  root.add(mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 12), latchMat, CH2.latch.x, 1.1, CH2.door.z + 0.2));
+  const latchRing = mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 12), latchMat, CH2.latch.x, 1.1, CH2.door.z + 0.206);
+  root.add(latchRing);
 
   // 문 앞 받침대(쉼터)
   const st = CH2.stand;
   const standG = new THREE.Group();
   standG.position.set(st.x, 0, st.z);
-  standG.add(mesh(new THREE.BoxGeometry(st.w, 0.1, st.d), mat('#9a7048'), 0, 0.42, 0));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) standG.add(mesh(new THREE.BoxGeometry(0.1, 0.4, 0.1), mat('#6b4a33'), sx * (st.w / 2 - 0.1), 0.2, sz * (st.d / 2 - 0.1)));
+  const cleat = mat('#d4a674');
+  const standShadow = contactShadow(2.35, 1.23, 0.48);
+  standShadow.position.set(st.x, 0.025, st.z);
+  root.add(standShadow);
+  for (const x of [-0.8, 0.8]) box(0.19, 0.37, st.d, timber, x, 0.185, 0, standG);
+  for (const z of [-0.3, 0, 0.3]) box(st.w, 0.1, 0.285, cleat, 0, 0.42, z, standG);
+  for (const x of [-0.9, 0.9]) box(0.08, 0.08, st.d, iron, x, 0.4, 0, standG);
   root.add(standG);
 
   // 작업실: 작업대 + 빨간 코트 걸이 + 기다리는 옷들 + 따뜻한 불빛
   const b = CH2.bench;
   const bench = new THREE.Group();
   bench.position.set(b.x, 0, b.z);
-  bench.add(mesh(new THREE.BoxGeometry(b.w, 0.1, b.d), mat('#c89b6a'), 0, 0.72, 0));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) bench.add(mesh(new THREE.BoxGeometry(0.1, 0.72, 0.1), mat('#6b4a33'), sx * (b.w / 2 - 0.08), 0.36, sz * (b.d / 2 - 0.08)));
+  const varnish = mat('#bd8658', { roughness: 0.65 });
+  const drawer = mat('#9a684c');
+  const brass = mat('#c39853', { metalness: 0.55, roughness: 0.38 });
+  bench.add(mesh(roundedBox(b.w, 0.1, b.d), varnish, 0, 0.72, 0));
+  box(b.w - 0.14, 0.22, b.d - 0.16, timber, 0, 0.57, 0, bench);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = mesh(roundedBox(0.12, 0.64, 0.12), timber, sx * (b.w / 2 - 0.11), 0.32, sz * (b.d / 2 - 0.11));
+      leg.rotation.z = sx * 0.045;
+      bench.add(leg);
+    }
+    box(0.54, 0.15, 0.065, drawer, sx * 0.31, 0.58, b.d / 2 - 0.044, bench);
+    bench.add(mesh(new THREE.TorusGeometry(0.046, 0.009, 7, 12), brass, sx * 0.31, 0.568, b.d / 2));
+  }
+  box(b.w - 0.18, 0.095, 0.11, timber, 0, 0.22, -0.29, bench);
   root.add(bench);
-  // 상자를 놓을 자리 표시(작업대 위 가는 선)
-  const mark = mesh(new THREE.BoxGeometry(1.6, 0.01, 0.8), new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: 0.35 }), b.x, 0.78, b.z);
-  root.add(mark);
+  // A protective mat with an outline matching the long side of the parcel.
+  const pad = mat('#254a50');
+  box(1.83, 0.012, 0.92, pad, 0, 0.773, 0, bench);
+  const guide = new THREE.MeshBasicMaterial({ color: '#ffe8a6' });
+  for (const x of [-0.78, 0.78]) {
+    for (const z of [-0.365, 0.365]) {
+      box(0.28, 0.005, 0.04, guide, x - Math.sign(x) * 0.14, 0.781, z, bench);
+      box(0.04, 0.005, 0.2, guide, x, 0.781, z - Math.sign(z) * 0.1, bench);
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (const angle of [-1, 1]) {
+      box(0.21, 0.005, 0.032, guide, side * 0.43, 0.781, angle * 0.056, bench).rotation.y = side * angle * 0.58;
+    }
+  }
 
   const rack = new THREE.Group();
   rack.position.set(CH2.coat.x, 0, CH2.coat.z);
@@ -119,17 +413,40 @@ export function createChapter2(): Chapter2View {
   // 빨간 코트(소매가 긴 아이 코트): 몸통 + 긴 소매 둘
   const coatMat = mat('#d0282e', { emissive: '#5a0a0c', emissiveIntensity: 0.3 });
   const coat = new THREE.Group();
-  coat.add(mesh(new THREE.BoxGeometry(0.6, 0.8, 0.14), coatMat, 0, 1.35, 0));
+  const coatShape = new THREE.Shape();
+  coatShape.moveTo(-0.17, 0.39);
+  coatShape.quadraticCurveTo(0, 0.28, 0.17, 0.39);
+  coatShape.lineTo(0.33, 0.27);
+  coatShape.lineTo(0.31, 0.02);
+  coatShape.lineTo(0.4, -0.41);
+  coatShape.quadraticCurveTo(0, -0.48, -0.4, -0.41);
+  coatShape.lineTo(-0.31, 0.02);
+  coatShape.lineTo(-0.33, 0.27);
+  coatShape.closePath();
+  coat.add(mesh(new THREE.ExtrudeGeometry(coatShape, { depth: 0.092, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.022, bevelSegments: 2 }), coatMat, 0, 1.36, -0.04));
+  const seam = mat('#992d34');
+  const cuff = mat('#ae3136');
   for (const sx of [-1, 1]) {
-    const sleeve = mesh(new THREE.BoxGeometry(0.14, 0.75, 0.13), coatMat, sx * 0.38, 1.3, 0);
-    sleeve.rotation.z = sx * 0.12;
+    const sleeve = mesh(roundedBox(0.21, 0.72, 0.16), coatMat, sx * 0.385, 1.33, 0);
+    sleeve.rotation.z = sx * 0.23;
     coat.add(sleeve);
+    const hem = mesh(roundedBox(0.198, 0.072, 0.162), cuff, sx * 0.461, 1.015, 0);
+    hem.rotation.z = sleeve.rotation.z;
+    coat.add(hem);
+    const pocket = mesh(roundedBox(0.13, 0.035, 0.018), seam, sx * 0.22, 1.19, 0.077);
+    pocket.rotation.z = sx * 0.36;
+    coat.add(pocket);
   }
-  coat.add(mesh(new THREE.TorusGeometry(0.1, 0.02, 6, 10), mat('#3b3f4a'), 0, 1.78, 0));
+  coat.add(mesh(new THREE.BoxGeometry(0.028, 0.68, 0.018), seam, 0, 1.37, 0.062));
+  for (const y of [1.16, 1.33, 1.5]) {
+    coat.add(mesh(new THREE.SphereGeometry(0.024, 8, 6), brass, 0.038, y, 0.079));
+  }
+  coat.add(mesh(new THREE.TorusGeometry(0.075, 0.011, 6, 12, Math.PI * 1.55), iron, 0, 1.79, 0));
   rack.add(coat);
   // 차례를 기다리는 옷: 바지·점퍼
-  rack.add(mesh(new THREE.BoxGeometry(0.4, 0.8, 0.1), mat('#3d5a8a'), -0.45, 1.3, 0.05));
-  rack.add(mesh(new THREE.BoxGeometry(0.45, 0.6, 0.12), mat('#6b8f5e'), 0.48, 1.45, 0.05));
+  const denim = mat('#3d5a8a');
+  for (const x of [-0.57, -0.72]) rack.add(mesh(roundedBox(0.15, 0.71, 0.075), denim, x, 1.31, -0.09));
+  rack.add(mesh(roundedBox(0.33, 0.62, 0.12), mat('#6b8f5e'), 0.61, 1.43, -0.09));
   root.add(rack);
 
   const warm = new THREE.PointLight('#ffcf8a', 0, 10, 1.4);
@@ -137,13 +454,165 @@ export function createChapter2(): Chapter2View {
   root.add(warm);
   const lamp = mesh(new THREE.SphereGeometry(0.18, 12, 10), mat('#fff1c2', { emissive: '#ffd98a', emissiveIntensity: 0 }), 0, 2.6, -8.5);
   root.add(lamp);
+  const shade = mesh(new THREE.ConeGeometry(0.39, 0.23, 16, 1, true), mat('#526f69', { side: THREE.DoubleSide }), 0, 2.76, -8.5);
+  root.add(shade);
+  box(0.09, 0.09, 3.35, iron, 0, 2.84, -10.17);
+  box(0.27, 0.25, 0.09, timber, 0, 2.63, -11.71);
+  box(0.085, 0.31, 0.09, iron, 0, 2.73, -11.63);
 
-  // 작업실 지붕: 문이 열리기 전에는 덮여 있고, 열린 문틈으로 안이 보이기 시작하고, 확정되면 걷힌다
-  const roofMat = new THREE.MeshStandardMaterial({ color: '#5a3a2a', roughness: 0.9, transparent: true, opacity: 1 });
-  const roof = mesh(new THREE.BoxGeometry(12.4, 0.3, 10.2), roofMat, 0, 3.0, -7.05);
+  const shelfY = 1.62;
+  box(2.34, 0.1, 0.42, timber, -3.58, shelfY, -11.55);
+  for (const x of [-4.48, -2.68]) box(0.11, 0.26, 0.29, timber, x, shelfY - 0.15, -11.6);
+  for (const [i, color] of ['#a65456', '#536c82', '#d5ad70', '#719085', '#a79a99'].entries()) {
+    const spool = mesh(new THREE.CylinderGeometry(0.093, 0.093, 0.26, 14), mat(color), -4.51 + i * 0.43, shelfY + 0.18, -11.47);
+    root.add(spool);
+    for (const offset of [-0.13, 0.13]) {
+      root.add(mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.027, 14), timber, spool.position.x, spool.position.y + offset, spool.position.z));
+    }
+  }
+
+  // Lamp over the delivery door. The pool spills into the yard.
+  box(0.55, 0.12, 0.62, frontTrim, 0, 3.12, 2.47);
+  box(0.29, 0.29, 0.29, frontGlass, 0, 2.93, 2.59);
+  const entryLight = new THREE.PointLight('#ffd097', 15, 8, 2);
+  entryLight.position.set(0, 2.67, 2.74);
+  root.add(entryLight);
+  const spill = warmPool(2.4);
+  spill.position.set(0, 0.023, 3.02);
+  root.add(spill);
+
+  const roof = new THREE.Group();
+  const roofMat = mat('#694841', { transparent: true });
+  const roofSnow = mat('#dce5f0', { transparent: true });
+  const run = 6.35, rise = 2.07;
+  for (const side of [-1, 1]) {
+    const slope = -side * Math.atan2(rise, run);
+    box(Math.hypot(run, rise), 0.27, 14.85, roofMat, side * run / 2, 3.49 + rise / 2, -4.91, roof).rotation.z = slope;
+    for (let strip = 0; strip < 7; strip++) {
+      const z = -11.5 + strip * 2.06;
+      const width = 5.05 + 0.56 * Math.sin(strip * 2.17 + side);
+      const snowLayer = box(width, 0.17, 2.28, roofSnow, side * width * 0.47, 5.71 - width * 0.153, z, roof);
+      snowLayer.rotation.z = slope;
+    }
+  }
+  const gable = new THREE.Shape();
+  gable.moveTo(-6.05, 3.42);
+  gable.lineTo(6.05, 3.42);
+  gable.lineTo(0, 5.52);
+  gable.closePath();
+  roof.add(mesh(new THREE.ExtrudeGeometry(gable, { depth: 0.18, bevelEnabled: false }), roofMat, 0, 0, 2.04));
   root.add(roof);
-  // 작업실 바깥벽 윗선(지붕이 걷힌 뒤에도 공간 경계가 보이게)
-  root.add(mesh(new THREE.BoxGeometry(12, 0.6, 0.2), mat('#c9a27a'), 0, 0.3, -12));
+
+  // Old machine, thread and folded fabric occupy the two existing furniture footprints.
+  box(2, 0.12, 1.2, timber, -4.4, 0.78, -8.2);
+  for (const x of [-5.28, -3.52]) box(0.16, 0.72, 0.94, timber, x, 0.36, -8.2);
+  // Cast iron body, flywheel, needle, spool and cloth on the old sewing machine.
+  root.add(mesh(roundedBox(1.28, 0.14, 0.55), iron, -4.51, 0.91, -8.26));
+  root.add(mesh(roundedBox(0.31, 0.66, 0.37), iron, -4.94, 1.2, -8.26));
+  root.add(mesh(roundedBox(1.03, 0.25, 0.36), iron, -4.57, 1.52, -8.26));
+  root.add(mesh(roundedBox(0.23, 0.31, 0.3), iron, -4.15, 1.38, -8.26));
+  const wheel = mesh(new THREE.TorusGeometry(0.18, 0.038, 8, 18), brass, -5.115, 1.42, -8.26);
+  wheel.rotation.y = Math.PI / 2;
+  root.add(wheel);
+  for (let i = 0; i < 3; i++) {
+    box(0.045, 0.31, 0.026, iron, -5.115, 1.42, -8.26).rotation.x = i * Math.PI / 3;
+  }
+  box(0.018, 0.23, 0.018, brass, -4.15, 1.14, -8.26);
+  box(0.13, 0.023, 0.19, brass, -4.15, 1.018, -8.26);
+  const redThread = mat('#a6534a');
+  root.add(mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.16, 12), redThread, -4.82, 1.72, -8.27));
+  for (const y of [1.64, 1.805]) root.add(mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.019, 12), brass, -4.82, y, -8.27));
+  const fabric = mesh(roundedBox(0.39, 0.038, 0.49), redThread, -4.13, 0.993, -8.1);
+  fabric.rotation.y = -0.15;
+  root.add(fabric);
+
+  box(1.6, 1.12, 1.6, timber, 4.4, 0.56, -6.8);
+  root.add(mesh(roundedBox(1.68, 0.09, 1.67), varnish, 4.4, 1.14, -6.8));
+  for (const y of [0.28, 0.57, 0.86]) {
+    root.add(mesh(roundedBox(1.44, 0.24, 0.072), drawer, 4.4, y, -5.978));
+    root.add(mesh(new THREE.TorusGeometry(0.067, 0.014, 7, 14), brass, 4.4, y, -5.924));
+  }
+  for (const [row, color] of ['#b06058', '#607b7d', '#d4b587'].entries()) {
+    const folded = mat(color);
+    for (let layer = 0; layer < 2; layer++) {
+      const linen = mesh(roundedBox(1.17 - row * 0.17, 0.072, 0.83 - row * 0.083), folded,
+        4.39 + row * 0.04, 1.22 + (2 * row + layer) * 0.061, -6.8 + layer * 0.04);
+      linen.rotation.y = (row - 1) * 0.095;
+      root.add(linen);
+    }
+  }
+  const foldColors = ['#935359', '#d9b283', '#6a7f96', '#899381', '#b58c78'].map(color => mat(color));
+  const foldedPile = (x: number, y: number, z: number, count: number, seed: number) => {
+    for (let i = 0; i < count; i++) {
+      const cloth = mesh(roundedBox(0.68 - i * 0.042, 0.088, 0.45 - i * 0.024),
+        foldColors[(seed + i) % foldColors.length]!, x + Math.sin(i + seed) * 0.037, y + i * 0.079 + 0.041, z);
+      cloth.rotation.y = Math.sin(i * 2 + seed) * 0.15;
+      root.add(cloth);
+      box(0.37 - i * 0.022, 0.008, 0.028, foldColors[(seed + i + 1) % foldColors.length]!, x, y + i * 0.079 + 0.04, z + 0.223 - i * 0.01);
+    }
+  };
+
+  // Open intake cubbies, with tagged garment stacks waiting for repairs.
+  for (const y of [0.13, 0.7, 1.28]) box(2.33, 0.105, 0.87, varnish, -4.5, y, -11.35);
+  for (const x of [-5.62, -4.5, -3.38]) box(0.11, 1.31, 0.86, timber, x, 0.67, -11.35);
+  for (const [i, x] of [-5.06, -3.94].entries()) {
+    foldedPile(x, 0.183, -11.28, 3, i);
+    foldedPile(x, 0.753, -11.27, 4, i + 2);
+    foldedPile(x, 1.333, -11.3, 2 + i, i + 1);
+    box(0.16, 0.095, 0.014, mat('#e6d2a6'), x + 0.15, 1.45, -11.04).rotation.z = -0.18;
+  }
+
+  // Ironing board, folded pressing cloth, and a laundry hamper by the entry.
+  const board = mesh(roundedBox(2.15, 0.14, 0.81), mat('#648b85'), 4.5, 1.09, -11.17);
+  root.add(board);
+  for (const side of [-1, 1]) {
+    box(0.11, 1.25, 0.13, iron, 4.5, 0.53, -11.17 + side * 0.25).rotation.z = side * 0.52;
+  }
+  foldedPile(4.89, 1.16, -11.12, 2, 3);
+  box(0.46, 0.055, 0.26, iron, 3.87, 1.19, -11.16);
+  root.add(mesh(roundedBox(0.38, 0.12, 0.24), mat('#7b9b9d'), 3.87, 1.25, -11.16));
+  box(0.22, 0.07, 0.08, iron, 3.87, 1.36, -11.16);
+  const basket = mesh(new THREE.CylinderGeometry(0.37, 0.28, 0.54, 14), mat('#a27c55'), -5.42, 0.29, -4.45);
+  root.add(basket);
+  const rim = mesh(new THREE.TorusGeometry(0.36, 0.036, 7, 16), timber, -5.42, 0.56, -4.45);
+  rim.rotation.x = Math.PI / 2;
+  root.add(rim);
+  foldedPile(-5.42, 0.49, -4.45, 2, 0);
+  foldedPile(4.4, 1.54, -6.8, 2, 2);
+
+  const rug = mat('#834d44');
+  box(5.25, 0.02, 3.9, rug, 0, 0.024, -7.6);
+  for (const x of [-2.44, 2.44]) box(0.065, 0.006, 3.75, cleat, x, 0.037, -7.6);
+  for (const z of [-9.4, -5.8]) box(5, 0.006, 0.065, cleat, 0, 0.037, z);
+
+  const cart = new THREE.Group();
+  cart.position.set(CH2.fabricCart.x, 0, CH2.fabricCart.z);
+  box(2.1, 0.14, 1.14, timber, 0, 0.32, 0, cart);
+  for (const z of [-0.54, 0.54]) box(2.1, 0.29, 0.09, varnish, 0, 0.52, z, cart);
+  for (const x of [-0.91, 0.91]) {
+    for (const z of [-0.39, 0.39]) {
+      const wheel = mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 12), iron, x, 0.14, z);
+      wheel.rotation.x = Math.PI / 2;
+      cart.add(wheel);
+    }
+  }
+  for (const [i, color] of ['#843e47', '#436875', '#ceaa68'].entries()) {
+    const roll = mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.42, 14), mat(color), 0.1, 0.59, (i - 1) * 0.34);
+    roll.rotation.z = Math.PI / 2;
+    cart.add(roll);
+  }
+  box(0.26, 0.09, 0.23, controlMetal, -1.01, 0.63, 0.44, cart);
+  root.add(cart);
+
+  for (const [material, parts] of staticBoxes) {
+    const batch = new THREE.InstancedMesh(unitBox, material, parts.length);
+    parts.forEach((part, i) => {
+      part.updateMatrix();
+      batch.setMatrixAt(i, part.matrix);
+    });
+    batch.instanceMatrix.needsUpdate = true;
+    root.add(batch);
+  }
 
   let doorT = 0;
   return {
@@ -151,20 +620,28 @@ export function createChapter2(): Chapter2View {
     update(dt, s) {
       const target = s.doorOpen ? 1 : 0;
       doorT += (target - doorT) * (1 - Math.exp(-dt * 8));
+      laneGate.rotation.y += ((s.gateOpen ? 1.62 : 0) - laneGate.rotation.y) * (1 - Math.exp(-dt * 8));
+      gateLever.rotation.z = s.gateOpen ? -0.45 : 0.45;
+      cart.position.x += ((s.cartParked ? CH2.fabricCart.parkedX : CH2.fabricCart.x) - cart.position.x) * (1 - Math.exp(-dt * 5));
+      latchArm.visible = latchRing.visible = s.reveal !== 'open';
       hinge.rotation.y = doorT * 1.65; // 통로 쪽으로 열림
       latchMat.color.set(s.latched ? '#d8b04a' : '#3b3f4a');
       latchArm.rotation.z = s.latched ? 0 : 1.1;
-      const want = s.reveal === 'hidden' ? 1 : s.reveal === 'glimpse' ? 0.35 : 0;
+      guide.color.set(s.benchReady ? '#a5ffd6' : '#ffe8a6');
+      const want = s.reveal === 'open' ? 0 : s.seeThrough ? 0.14 : 1;
       roofMat.opacity += (want - roofMat.opacity) * (1 - Math.exp(-dt * 4));
+      roofSnow.opacity = roofMat.opacity;
+      roofMat.depthWrite = roofSnow.depthWrite = roofMat.opacity > 0.95;
       roof.visible = roofMat.opacity > 0.02;
       const lit = s.reveal === 'hidden' ? 0 : 1;
       warm.intensity += (lit * 9 - warm.intensity) * (1 - Math.exp(-dt * 4));
       (lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = warm.intensity / 7;
       coatMat.emissiveIntensity = s.delivered ? 0.6 + Math.sin(s.timeSec * 3) * 0.2 : 0.3;
-      const wantWall = s.seeThrough ? 0.22 : 1;
+      const wantWall = s.reveal === 'open' ? 0 : s.seeThrough ? 0.17 : 1;
       for (const m of occluders) {
         m.opacity += (wantWall - m.opacity) * (1 - Math.exp(-dt * 8));
         m.depthWrite = m.opacity > 0.95;
+        m.visible = m.opacity > 0.02;
       }
     },
   };
