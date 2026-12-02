@@ -7,6 +7,7 @@ import { placeOnHands } from '../scene/hold';
 import type { DogView } from '../scene/characters';
 import type { ElfView } from '../scene/elf';
 import { createPrologueUi, type PrologueUi } from '../ui/prologueUi';
+import { animateSantaInspect, resetSantaInspect } from './santaInspect';
 
 const P = PROLOGUE;
 const C = P.crash;
@@ -464,6 +465,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
     cast.santa.root.quaternion.identity();
     place(cast.santa, cast.santaHold.x, 0, cast.santaHold.z, cast.santaHold.facing);
     santaAct(null);
+    resetSantaInspect();
     cast.doto.root.visible = true;
     cast.doto.root.scale.setScalar(cast.elfScale);
     cast.doto.root.quaternion.identity();
@@ -568,7 +570,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
         e.root.rotation.set(0, yaw, 0);
         e.animate(t, false);
       });
-      cast.santa.animate(t, false, { carry: 'heavy', act: 0, tired: false });
+      animateSantaInspect(cast.santa, t);
       cast.doto.animate(t, false);
     }
     // 그림 이름표: 사진기가 광장을 훑을 때 하나씩 톡
@@ -659,6 +661,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
     place(cast.santa, cast.santaHold.x, 0, cast.santaHold.z, cast.santaHold.facing);
     cast.santa.look?.(0);
     santaAct(null);
+    resetSantaInspect();
     cast.doto.root.visible = true;
     cast.doto.root.scale.setScalar(cast.elfScale);
     place(cast.doto, cast.dotoFix.x, 0, cast.dotoFix.z, cast.dotoFix.facing);

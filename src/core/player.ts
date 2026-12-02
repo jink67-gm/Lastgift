@@ -3,7 +3,7 @@ import { moveCircle, type Bounds, type Collider } from './collision';
 import { screenToGround } from './screenSpace';
 
 export const ELF_RADIUS = 0.35; // m
-export const ELF_SPEED = 3.6; // m/s, 광장 30 m를 약 8초에 가로지른다
+export const ELF_SPEED = 2.8; // m/s, 광장 30 m를 약 11초에 가로지른다(2026-12-02: 3.6은 빠르다는 의견으로 줄임)
 
 export interface PlayerState {
   x: number;

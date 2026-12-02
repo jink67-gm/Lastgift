@@ -9,18 +9,19 @@ import { gripPos, needsSwap, type SewingInput } from '../core/sewing';
 import { createSorting, planAction, step, type SortAction, type SortEvent, type SortState } from '../core/sorting';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
 import { PLAZA_BOUNDS, PLAZA_DRESSING, PLAZA_PROPS } from '../data/plaza';
-import { CH0, markerOf, SORT_GIFTS } from '../data/chapter0';
+import { CH0, COLLECT, SORT_GIFTS } from '../data/chapter0';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
 import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../save/store';
-import { createMarkers, createSkidTrails, createTag } from '../scene/chapter0';
+import { createMarkers, createSkidTrails } from '../scene/chapter0';
 import { createWinterLight, setShadows } from '../scene/winterLight';
 import { createStaminaBar, createSwapSign } from '../scene/chapter2';
 import { createElfAvatar } from '../scene/elfAvatar';
 import { createDoto, createKongi, createSanta } from '../scene/characters';
 import { photoLineup, beatAt } from '../core/prologue';
 import { createPrologue, type Prologue } from './prologue';
+import { animateSantaInspect } from './santaInspect';
 import { createGift, createTargetRing } from '../scene/gifts';
 import type { Models } from '../scene/models';
 import { createOcclusionFader } from '../scene/occlusionFade';
@@ -104,10 +105,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
    * 0장 끝 장면(다 나누면): 1P(연결된 첫 요정)가 물고기 자루 앞으로 걸어가 두 손으로 들어 등에 메고(1.2초, 1장은 1P가 멘 채 시작),
    * 모두 유나네 골목 쪽을 보고 몇 걸음 → 1장. 화면만(판정과 무관). 방장·참가자 모두 같은 상태에서 같은 요정을 고른다
    */
-  let ending: { clock: number; carrier: number; from: { x: number; z: number }; slung: boolean } | null = null;
-  const ENDING = { walk: 1.3, sling: 1.35, turn: 2.75, go: 3.2, next: 4.4 } as const;
-  /** 자루에 넣은 시각(선물 id → 초): 자루로 옮겨 가는 이음이 끝난 뒤 숨긴다 */
-  const sackedAt = new Map<string, number>();
+  /** 끝 장면: 연결된 앞의 두 요정이 유나의 선물(스케치북·색연필)로 걸어가 하나씩 집어 들고 → 유나네 골목 쪽으로 몇 걸음 */
+  let ending: { clock: number; carry: { elf: number; item: string; from: { x: number; z: number } }[] } | null = null;
+  const ENDING = { walk: 1.3, pick: 1.45, go: 2.4, next: 4.0 } as const;
   scene.add(markers.root);
   // 썰매에서 떨어진 물건이 미끄러진 자국: 자국 끝에 주울 물건이 있다
   const sleighAt = PLAZA_PROPS.find((p) => p.kind === 'sleigh')!;
@@ -223,8 +223,6 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   setShadows(crate, true);
   scene.add(crate);
   const crateOutline = createOutline(crate, 0.06);
-  const crateTag = createTag('tailor');
-  scene.add(crateTag);
   const gifts = new Map(
     SORT_GIFTS.map((g) => {
       const v = createGift(g.kind);
@@ -234,10 +232,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       scene.add(v);
       const span = holdSpan(v, ELF_SCALE);
       const outline = createOutline(v, 0.035);
-      const tag = createTag(g.dest);
-      scene.add(tag);
       // 품에 안을 때 쓰는 크기(가로·세로·높이, 원점은 바닥 가운데). 윤곽을 붙이기 전에 잰다
-      return [g.id, { v, tag, outline, span }] as const;
+      return [g.id, { v, outline, span }] as const;
     }),
   );
 
@@ -269,13 +265,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
 
   // 프롤로그(새 시도일 때만)
   let prologue: Prologue | null = null;
-  /** 플레이할 때만 보이는 것(대상 고리·체력 막대·교대 표시·이름표) */
+  /** 플레이할 때만 보이는 것(대상 고리·체력 막대·교대 표시) */
   const playOnly = (on: boolean) => {
     for (const r of rings) r.visible = on && r.visible;
     for (const b of bars) b.group.visible = on;
     for (const w of swaps) w.visible = on && w.visible;
-    for (const g of gifts.values()) g.tag.visible = on;
-    crateTag.visible = on;
   };
   if (wantPrologue) {
     playOnly(false);
@@ -296,18 +290,13 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       cargo: [
         { v: crate, to: { x: CH0.crateStart.x, z: CH0.crateStart.z, facing: CH0.crateStart.yaw - Math.PI / 2 }, heavy: true },
         ...SORT_GIFTS.map((g) => ({ v: gifts.get(g.id)!.v, to: { x: g.x, z: g.z, facing: 0 } })),
-        // 그림 자루 둘도 썰매에서 굴러 나온다(떨어지기 전에는 광장에 없다)
-        ...(['yuna', 'grandma'] as const).map((d) => {
-          const m = markerOf(d);
-          return { v: markers.sack(d)!, to: { x: m.signX, z: m.signZ, facing: markers.sack(d)!.rotation.y }, heavy: true };
-        }),
       ],
-      // 바닥 점선 원·깔개·썰매 자국: 떨어진 뒤에 보인다
+      // 모으는 곳·골목 그림 표지판·썰매 자국: 떨어진 뒤에 보인다(그 전에는 그림·아이콘이 하나도 없다)
       showGround: (on) => {
         markers.showMats(on);
         skidTrails.visible = on;
       },
-      tags: [{ obj: crateTag, y: 1.05 }, ...SORT_GIFTS.map((g) => ({ obj: gifts.get(g.id)!.tag, y: 0.95 }))],
+      tags: [],
       sleighHeldTilt,
       reduceMotion,
       storm: (k) => {
@@ -394,12 +383,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     if (e.type === 'pick' || e.type === 'drop') actAt.set(e.playerId, elapsed);
     if (e.type === 'sewing' && (e.event.type === 'grab' || e.event.type === 'release')) actAt.set(e.event.playerId, elapsed);
     if (e.type === 'sewing' && e.event.type === 'lift') for (const q of sort.sewing.players) if (q.holding !== null) actAt.set(q.id, elapsed);
-    if (e.type === 'sorted') markers.flash(e.dest, true);
-    if (e.type === 'wrong') markers.flash(e.dest, false);
+    if (e.type === 'sorted') markers.flash();
     // 다섯 물건이 모두 제자리 → 0장 완료(1장 최초 체크포인트 저장)
     if (e.type === 'complete') {
       run.dispatch({ type: 'completeChapter', at: performance.now(), chapterId: 0 });
-      // 이야기 모드: 끝 장면(자루 메고 골목 쪽으로) 뒤 1장으로
+      // 이야기 모드: 끝 장면(유나의 선물 둘을 하나씩 들고 골목 쪽으로) 뒤 1장으로
       if (sto.story) window.setTimeout(() => sto.next(), ENDING.next * 1000);
     }
   }
@@ -446,10 +434,17 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     let handY = 0;
     let handN = 0;
     if (sort.complete && !ending) {
-      // 1P(연결된 첫 요정)가 메고 간다: 1장은 1P가 자루를 멘 채 시작한다
-      const best = Math.max(0, sw.players.findIndex((p) => p.connected));
-      const b = shown.get(sw.players[best]!.id) ?? sw.players[best]!;
-      ending = { clock: 0, carrier: best, from: { x: b.x, z: b.z }, slung: false };
+      // 연결된 앞의 두 요정(혼자면 한 명이 둘 다)이 유나의 선물을 하나씩 들고 간다: 1장은 둘 다 선물을 든 채 시작한다
+      const live = sw.players.map((p, i) => ({ p, i })).filter((q) => q.p.connected).slice(0, 2);
+      const items = ['sketchbook', 'pencils'];
+      ending = {
+        clock: 0,
+        carry: items.map((item, k) => {
+          const q = live[Math.min(k, live.length - 1)]!;
+          const b = shown.get(q.p.id) ?? q.p;
+          return { elf: q.i, item, from: { x: b.x, z: b.z } };
+        }),
+      };
     }
     if (ending) ending.clock += frame;
     sw.players.forEach((p, i) => {
@@ -459,41 +454,38 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       e.root.rotation.y = ps.yaw;
       if (ending) {
         const t = ending.clock;
-        const sack = markerOf('yuna');
         const mouth = PLAZA_DRESSING.alleyMouth;
-        const toMouth = Math.atan2(mouth.x - ps.x, mouth.z - ps.z);
+        const mine = ending.carry.find((c) => c.elf === i);
         let walking = false;
-        if (i === ending.carrier) {
-          // 자루 앞(자루에서 요정 쪽으로 0.8 m)까지 걸어가 자루를 본다 → 메기 → 골목 쪽으로 몇 걸음
-          const f = ending.from;
-          const d = Math.hypot(f.x - sack.x, f.z - sack.z) || 1;
-          const gx = sack.x + ((f.x - sack.x) / d) * 0.8, gz = sack.z + ((f.z - sack.z) / d) * 0.8;
+        let holding = false;
+        if (mine) {
+          // 선물 앞(선물에서 요정 쪽으로 0.7 m)까지 걸어가 → 허리 굽혀 집어 들고 → 유나네 골목 쪽으로 몇 걸음
+          const it = sort.items.find((q) => q.id === mine.item)!;
+          const f = mine.from;
+          const d = Math.hypot(f.x - it.x, f.z - it.z) || 1;
+          const gx = it.x + ((f.x - it.x) / d) * 0.7, gz = it.z + ((f.z - it.z) / d) * 0.7;
           const k = Math.min(1, t / ENDING.walk);
           const e2 = k * k * (3 - 2 * k);
           let x = f.x + (gx - f.x) * e2, z = f.z + (gz - f.z) * e2;
           walking = k < 1 && Math.hypot(gx - f.x, gz - f.z) > 0.2;
-          let yaw = Math.atan2(sack.x - x, sack.z - z);
-          if (!ending.slung && t >= ENDING.sling) {
-            ending.slung = true;
-            const obj = markers.sack('yuna');
-            if (obj) e.backpack?.(obj, { sling: true });
-          }
+          let yaw = Math.atan2(it.x - x, it.z - z);
+          holding = t >= ENDING.pick;
           if (t >= ENDING.go) {
-            const g = Math.min(1.4, (t - ENDING.go) * 1.6);
+            const g = Math.min(1.6, (t - ENDING.go) * 1.4);
             const a = Math.atan2(mouth.x - gx, mouth.z - gz);
             x = gx + Math.sin(a) * g;
             z = gz + Math.cos(a) * g;
             yaw = a;
-            walking = g < 1.4;
+            walking = g < 1.6;
           }
           e.root.position.set(x, 0, z);
           e.root.rotation.y = yaw;
         } else {
-          // 다른 요정: 메는 친구를 보다가 골목 쪽으로 돈다
-          const cx = elves[ending.carrier]!.root.position;
-          e.root.rotation.y = t < ENDING.turn ? Math.atan2(cx.x - ps.x, cx.z - ps.z) : toMouth;
+          // 다른 요정: 선물을 드는 친구들을 보다가 골목 쪽으로 돈다
+          e.root.rotation.y = t < ENDING.go ? ps.yaw : Math.atan2(mouth.x - ps.x, mouth.z - ps.z);
         }
-        e.animate(elapsed, walking, { carry: 'none', act: 0, tired: false });
+        const reach = t > ENDING.walk && t < ENDING.go ? Math.min(1, (t - ENDING.walk) / 0.35) : 0;
+        e.animate(elapsed, walking, { carry: holding ? 'light' : 'none', act: mine && !holding ? reach : 0, tired: false });
         bars[i]!.group.visible = false;
         swaps[i]!.visible = false;
         rings[i]!.visible = false;
@@ -535,34 +527,24 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     const lift = c.lifted ? (handN ? Math.min(0.6, Math.max(0.12, handY / handN - 0.38)) : 0.35) : 0;
     crate.position.set(cs.x, lift, cs.z);
     crate.rotation.y = cs.yaw - Math.PI / 2;
-    crateTag.visible = !sort.crateSorted;
-    crateTag.position.set(cs.x, lift + 1.05, cs.z);
 
     // 가벼운 선물: 든 요정의 두 손 위에 얹는다. 손·몸통과 한 덩어리로 움직인다(`scene/hold.ts`)
     for (const it of sort.items) {
       const g = gifts.get(it.id)!;
       const idx = it.carriedBy ? sw.players.findIndex((q) => q.id === it.carriedBy) : -1;
-      g.tag.visible = !it.sorted;
-      if (idx >= 0) {
-        const e = elves[idx]!;
-        const ps = shown.get(sw.players[idx]!.id)!;
-        placeOnHands(g.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
-        // 이름표: 요정 머리 위
-        g.tag.position.set(ps.x, 1.9 * ELF_SCALE, ps.z);
-      } else {
-        placeOnGround(g.v, it.x, it.z);
-        g.tag.position.set(it.x, 0.95, it.z);
-      }
-      holdTween.apply(it.id, g.v, idx >= 0, elapsed);
-      // 자루에 넣은 선물: 손에서 자루로 옮겨 가는 짧은 이음(0.25초)이 끝나면 자루 속으로(숨김)
-      const inSack = it.sorted && markerOf(it.dest).sack;
-      if (inSack && !sackedAt.has(it.id)) sackedAt.set(it.id, elapsed);
-      if (!inSack) sackedAt.delete(it.id);
-      g.v.visible = !(inSack && elapsed - sackedAt.get(it.id)! > 0.28);
+      // 끝 장면: 유나의 선물 둘은 그 선물을 집은 요정의 손에
+      const endHolder = ending ? ending.carry.findIndex((c) => c.item === it.id && ending!.clock >= ENDING.pick) : -1;
+      const hi = endHolder >= 0 ? ending!.carry[endHolder]!.elf : idx;
+      if (hi >= 0) {
+        const e = elves[hi]!;
+        const ps = shown.get(sw.players[hi]!.id)!;
+        e.root.updateMatrixWorld(true);
+        placeOnHands(g.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, endHolder >= 0 ? { x: e.root.position.x, z: e.root.position.z, yaw: e.root.rotation.y } : ps, ELF_SCALE);
+      } else placeOnGround(g.v, it.x, it.z);
+      holdTween.apply(it.id, g.v, hi >= 0, elapsed);
     }
-    for (const d of ['yuna', 'grandma'] as const) markers.fill(d, sort.items.filter((i) => i.sorted && i.dest === d).length);
-    // 산타는 썰매 앞쪽을 받치고, 도토는 썰매 날을 살핀다
-    santa.animate(elapsed, false, { carry: 'heavy', act: 0, tired: false });
+    // 산타는 떨어진 썰매 둘레를 오가며 살펴본다(들여다보기 → 몇 걸음 → 턱 괴기 → 돌아와 가리키기), 도토는 썰매 날을 고친다
+    animateSantaInspect(santa, elapsed);
     doto.animate(elapsed, false);
     controls.update(iconOf(mine));
     markers.update(frame);
@@ -575,11 +557,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       const held = deadZone(camTarget, want);
       want = { ...want, x: held.x, z: held.z };
       if (ending) {
-        // 끝 장면: 자루를 메는 요정을 가까이(썰매·도토 뒤에 묻히지 않게), 출발하면 골목 쪽으로 조금 물러난다
-        const cr = elves[ending.carrier]!.root.position;
+        // 끝 장면: 선물을 드는 요정들을 가까이, 출발하면 골목 쪽으로 조금 물러난다
+        const cr = elves[ending.carry[0]!.elf]!.root.position;
         const go = Math.min(1, Math.max(0, (ending.clock - ENDING.go) / 1.2));
         const mouth = PLAZA_DRESSING.alleyMouth;
-        want = { x: cr.x + (mouth.x - cr.x) * 0.25 * go, z: cr.z + (mouth.z - cr.z) * 0.25 * go, viewH: 6.5 + 4 * go };
+        want = { x: cr.x + (mouth.x - cr.x) * 0.25 * go, z: cr.z + (mouth.z - cr.z) * 0.25 * go, viewH: 7 + 4 * go };
       }
       if (TEST_ZOOM !== 1) {
         // 확대 확인: 1P 몸 가운데(키 절반 높이)를 화면 가운데에
@@ -644,9 +626,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     if (sort.complete) return PLAZA_DRESSING.alleyMouth;
     const near = (p: Pt) => Math.hypot(p.x - PLAZA_DRESSING.alleyMouth.x, p.z - PLAZA_DRESSING.alleyMouth.z) < 12;
     const held = sort.items.find((i) => i.carriedBy !== null);
-    if (held) return markerOf(held.dest);
-    // 재봉틀 손잡이를 하나라도 잡으면 수선집 쪽을 미리 보여 준다
-    if (!sort.crateSorted && sort.sewing.handles.some((h) => h !== null)) return markerOf('tailor');
+    if (held) return COLLECT;
+    // 재봉틀 손잡이를 하나라도 잡으면 모으는 곳을 미리 보여 준다
+    if (!sort.crateSorted && sort.sewing.handles.some((h) => h !== null)) return COLLECT;
     // 빈손으로 골목 가까이 오면 골목 안쪽(우편함)을 미리 보여 준다
     if (sort.sewing.players.some((p) => p.connected && near(p))) return PLAZA_DRESSING.alleyMouth;
     return null;

@@ -30,8 +30,8 @@ export const CAMERA_YAW = Math.PI / 4;
 
 /** 던지기: 보이는 거리(m), 비행 시간 = base + per × 거리(초), 받는 자리 반경 */
 export const PASS = { min: 1.0, max: 10.5, base: 0.55, per: 0.035, catchR: 1.3 };
-/** 콩이: 쫓는 속도(요정 3.6보다 느리다), 깨는 거리, 무는 거리·시간, 놓아준 뒤 비켜 앉는 시간·거리, 맴도는 반경 */
-export const KONGI = { speed: 2.9, runAway: 3.4, wake: 10, bite: 0.75, biteSec: 1.6, restSec: 2.4, away: 2.8, circleR: 1.1, radius: 0.32 };
+/** 콩이: 쫓는 속도(요정 2.8보다 느리다), 깨는 거리, 무는 거리·시간, 놓아준 뒤 비켜 앉는 시간·거리, 맴도는 반경 */
+export const KONGI = { speed: 2.25, runAway: 2.65, wake: 10, bite: 0.75, biteSec: 1.6, restSec: 2.4, away: 2.8, circleR: 1.1, radius: 0.32 };
 
 export interface Ch3Player extends PlayerState {
   id: string;

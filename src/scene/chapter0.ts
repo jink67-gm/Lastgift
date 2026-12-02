@@ -1,7 +1,7 @@
 // 0장 화면 소품(직접 제작): 배달지 그림 4종, 썰매 옆 그림 자루·놓는 자리, 골목 입구 길 찾기 표지판, 선물 이름표 카드.
 // 그림은 글자 없이 알아보게: 유나네 = 물고기, 수선집 = 단추, 민재네 = 눈사람, 할머니 댁 = 트리 있는 집.
 import * as THREE from 'three';
-import { ALLEY_SIGNS, MARKERS, type Dest } from '../data/chapter0';
+import { ALLEY_SIGNS, COLLECT, type Dest } from '../data/chapter0';
 
 const ACCENT: Record<Dest, string> = { yuna: '#2f6fd0', tailor: '#c8323c', minjae: '#2f9a4a', grandma: '#e0a021' };
 
@@ -135,13 +135,9 @@ export function symbolCard(dest: Dest): THREE.CanvasTexture {
 
 export interface MarkerView {
   root: THREE.Group;
-  /** 맞게 놓았으면 초록, 틀렸으면 빨강으로 잠깐 빛난다 */
-  flash(dest: Dest, ok: boolean): void;
-  /** 자루에 든 선물 수(0~): 들수록 자루가 불룩해지고, 들어가는 순간 한 번 출렁인다 */
-  fill(dest: Dest, n: number): void;
-  /** 자루 하나(그 장을 시작할 때 등에 멜 자루). 없으면 null */
-  sack(dest: Dest): THREE.Object3D | null;
-  /** 바닥 점선 원·깔개·깔개 팻말 보이기(프롤로그: 썰매가 떨어진 뒤에 나타난다) */
+  /** 선물을 모으는 곳에 놓으면 구역이 잠깐 빛난다 */
+  flash(): void;
+  /** 모으는 곳·골목 표지판 보이기(프롤로그: 썰매가 떨어진 뒤에 나타난다) */
   showMats(on: boolean): void;
   update(dt: number): void;
 }
@@ -183,72 +179,44 @@ export function createSack(accent: string, seed = 1): THREE.Group {
   return g;
 }
 
-/** 썰매 옆 놓는 자리: 그림 자루 둘(유나네·할머니 댁, 둘레에 점선 원) + 그림 깔개 둘(민재네·수선집, 바닥 그림 + 작은 팻말).
- *  맞게·틀리게 놓으면 원이 잠깐 빛나고, 자루는 선물이 들수록 불룩해진다 */
+/**
+ * 트리 앞 모으는 곳: 눈 위에 점선으로 둘린 둥근 모서리 직사각형(안쪽은 다진 눈처럼 살짝 밝게). 그림·글자 없음.
+ * 놓을 때마다 테두리가 잠깐 금빛으로 빛난다. 골목 입구 그림 표지판(길 찾기)도 여기서 만든다.
+ */
 export function createMarkers(): MarkerView {
   const root = new THREE.Group();
-  const rings = new Map<Dest, { mat: THREE.MeshBasicMaterial; t: number; ok: boolean }>();
-  const sacks = new Map<Dest, { obj: THREE.Group; n: number; bump: number }>();
   const mats: THREE.Object3D[] = [];
-  MARKERS.forEach((m, i) => {
-    // 바닥: 점선 원(+ 깔개면 가운데 그림)
-    const floorTex = canvasTexture((g, n) => {
-      g.fillStyle = m.sack ? 'rgba(255,255,255,0.0)' : 'rgba(255,253,246,0.55)';
-      if (m.sack) g.fillRect(0, 0, n, n);
-      else {
-        g.beginPath();
-        g.arc(n / 2, n / 2, n * 0.46, 0, 7);
-        g.fill();
-      }
-      g.strokeStyle = ACCENT[m.dest];
-      g.lineWidth = n * 0.05;
-      g.setLineDash([n * 0.08, n * 0.05]);
+  const W = COLLECT.ha * 2, D = COLLECT.hb * 2;
+  const tex = canvasTexture((g, n) => {
+    const h = n * (D / W);
+    const y0 = (n - h) / 2;
+    const r = h * 0.28;
+    const rr = (inset: number) => {
       g.beginPath();
-      g.arc(n / 2, n / 2, n * 0.44, 0, 7);
-      g.stroke();
-      if (!m.sack) {
-        g.globalAlpha = 0.85;
-        drawSymbol(g, m.dest, n / 2, n / 2, n * 0.5);
-      }
-    });
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(m.r, 40), new THREE.MeshBasicMaterial({ map: floorTex, transparent: true, depthWrite: false }));
-    disc.rotation.x = -Math.PI / 2;
-    disc.rotation.z = Math.PI / 4; // 카메라(대각선) 쪽에서 똑바로 보이게
-    disc.position.set(m.x, 0.015, m.z);
-    root.add(disc);
-    mats.push(disc);
-    const glow = new THREE.MeshBasicMaterial({ color: '#5fd36a', transparent: true, opacity: 0, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(m.r * 0.92, m.r * 1.08, 40), glow);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(m.x, 0.02, m.z);
-    root.add(ring);
-    rings.set(m.dest, { mat: glow, t: 0, ok: true });
-    if (m.sack) {
-      // 자루 + 자루에 매단 그림 이름표(항상 카메라 쪽을 향하는 카드)
-      const sack = createSack(ACCENT[m.dest], i + 1);
-      sack.position.set(m.signX, 0, m.signZ);
-      sack.rotation.y = i * 1.3;
-      sack.name = `sack-${m.dest}`;
-      const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: symbolCard(m.dest) }));
-      board.scale.set(0.95, 0.95, 1);
-      board.position.y = 1.55;
-      board.name = 'sackTag';
-      sack.add(board);
-      mats.push(board);
-      root.add(sack);
-      sacks.set(m.dest, { obj: sack, n: 0, bump: 0 });
-    } else {
-      // 깔개 옆 작은 그림 팻말
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.95, 8), new THREE.MeshStandardMaterial({ color: '#6b4428', roughness: 0.9 }));
-      pole.position.set(m.signX, 0.47, m.signZ);
-      root.add(pole);
-      const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: symbolCard(m.dest) }));
-      board.scale.set(0.8, 0.8, 1);
-      board.position.set(m.signX, 1.25, m.signZ);
-      root.add(board);
-      mats.push(pole, board);
-    }
-  });
+      g.roundRect(inset, y0 + inset, n - inset * 2, h - inset * 2, r);
+    };
+    g.fillStyle = 'rgba(255,253,246,0.35)';
+    rr(n * 0.02);
+    g.fill();
+    g.strokeStyle = 'rgba(255,214,120,0.95)';
+    g.lineWidth = n * 0.018;
+    g.setLineDash([n * 0.05, n * 0.032]);
+    rr(n * 0.025);
+    g.stroke();
+  }, 512);
+  const zone = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  zone.rotation.x = -Math.PI / 2;
+  zone.rotation.z = COLLECT.yaw - Math.PI / 2;
+  zone.position.set(COLLECT.x, 0.016, COLLECT.z);
+  root.add(zone);
+  mats.push(zone);
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#ffd978', transparent: true, opacity: 0, depthWrite: false });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.2, D + 0.2), glowMat);
+  glow.rotation.x = -Math.PI / 2;
+  glow.rotation.z = COLLECT.yaw - Math.PI / 2;
+  glow.position.set(COLLECT.x, 0.02, COLLECT.z);
+  root.add(glow);
+  let flashT = 0;
   // 길 찾기: 골목 입구 그림 표지판(기둥 + 그림판, 판정 없음)
   for (const a of ALLEY_SIGNS) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.9, 8), new THREE.MeshStandardMaterial({ color: '#6b4428', roughness: 0.9 }));
@@ -258,39 +226,20 @@ export function createMarkers(): MarkerView {
     board.scale.set(1.15, 1.15, 1);
     board.position.set(a.x, 2.25, a.z);
     root.add(board);
+    mats.push(pole, board);
   }
   return {
     root,
-    flash(dest, ok) {
-      const r = rings.get(dest)!;
-      r.t = 1.2;
-      r.ok = ok;
-      r.mat.color.set(ok ? '#5fd36a' : '#e0505a');
-    },
-    fill(dest, n) {
-      const k = sacks.get(dest);
-      if (!k || k.n === n) return;
-      if (n > k.n) k.bump = 1;
-      k.n = n;
-    },
-    sack(dest) {
-      return sacks.get(dest)?.obj ?? null;
+    flash() {
+      flashT = 1.1;
     },
     showMats(on) {
       for (const o of mats) o.visible = on;
+      glow.visible = on;
     },
     update(dt) {
-      for (const r of rings.values()) {
-        r.t = Math.max(0, r.t - dt);
-        r.mat.opacity = r.t > 0 ? 0.35 + 0.45 * Math.abs(Math.sin(r.t * 8)) : 0;
-      }
-      for (const k of sacks.values()) {
-        if (k.obj.parent !== root) continue; // 요정이 등에 멨다
-        k.bump = Math.max(0, k.bump - dt * 2.2);
-        const full = 1 + 0.14 * Math.min(2, k.n);
-        const wob = Math.sin(k.bump * Math.PI * 3) * 0.12 * k.bump;
-        k.obj.scale.set(full * (1 + wob), full * (1 - wob * 0.8), full * (1 + wob));
-      }
+      flashT = Math.max(0, flashT - dt);
+      glowMat.opacity = flashT > 0 ? 0.18 + 0.22 * Math.abs(Math.sin(flashT * 7)) : 0;
     },
   };
 }

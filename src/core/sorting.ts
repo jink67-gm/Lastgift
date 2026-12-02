@@ -1,14 +1,13 @@
-// 0장 선물 분류 규칙(명세서 §5 0장). 방장만 계산한다. three.js·DOM에 의존하지 않는다.
+// 0장 모으기 규칙(명세서 §5 0장). 방장만 계산한다. three.js·DOM에 의존하지 않는다.
 //
 // - 가벼운 선물 네 개는 혼자 들고 놓는다(core/carry). 재봉틀은 두 요정이 양끝을 함께 든다(core/sewing, 'ch0' 배치).
-// - 썰매 옆 그림 자루(유나네·할머니 댁) 둘레나 그림 깔개(민재네·수선집)에 놓으면: 목적지가 맞으면 고정(자루면 자루 속),
-//   틀리면 원래 자리로 돌아가 다시 집을 수 있다. 자루를 보고 놓아도(놓는 점이 자루에 걸려도) 자루 속으로 넣은 것으로 친다.
-// - 재봉틀을 수선집 표식에 내려놓으면 고정, 다른 표식에 내려놓으면 원래 자리로 돌아간다.
-// - 네 선물과 재봉틀(양끝 함께 들기를 해야만 옮길 수 있다)이 모두 제자리면 0장 완료(한 번만).
-import { applyAction, chooseTarget, dropPoint, planAction as planCarry, PICK_RANGE, type Item } from './carry';
+// - 트리 앞 모으는 곳(data/chapter0 COLLECT)에 놓으면 그 자리에 둔다(다시 집지 않는다). 받는 사람별로 나누지 않는다.
+// - 재봉틀은 가운데가 모으는 곳 가운데 둘레에 오게 내려놓으면 된다.
+// - 네 선물과 재봉틀이 모두 모이면 0장 완료(한 번만).
+import { applyAction, chooseTarget, planAction as planCarry, PICK_RANGE, type Item } from './carry';
 import type { Collider } from './collision';
 import { createSewing, crateObb, gripPos, layoutOf, planAction as planSewing, step as sewingStep, type SewingEvent, type SewingInput, type SewingState } from './sewing';
-import { MARKERS, SACK_R, SORT_GIFTS, type Dest } from '../data/chapter0';
+import { inCollect, SORT_GIFTS, type Dest } from '../data/chapter0';
 
 export interface SortItem extends Item {
   dest: Dest;
@@ -28,7 +27,6 @@ export type SortEvent =
   | { type: 'pick'; playerId: string; itemId: string }
   | { type: 'drop'; playerId: string; itemId: string }
   | { type: 'sorted'; itemId: string; dest: Dest }
-  | { type: 'wrong'; itemId: string; dest: Dest }
   | { type: 'blocked'; playerId: string; itemId: string }
   | { type: 'complete' }
   | { type: 'sewing'; event: SewingEvent };
@@ -52,26 +50,14 @@ export function createSorting(playerIds: readonly string[]): SortState {
 
 const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
-/** 이 점이 들어 있는 표식(없으면 null) */
-export function markerAt(p: { x: number; z: number }) {
-  return MARKERS.find((m) => dist(p, m) <= m.r) ?? null;
-}
-
 function dropColliders(s: SortState): Collider[] {
   return [...layoutOf(s.sewing).walls, crateObb(s.sewing.crate)];
 }
 
-/** 자루를 보고 놓을 때 자루 속으로 넣어 주는 거리(자루 가운데에서 놓는 점까지) */
-const INTO_SACK = SACK_R + 0.25 + 0.3;
-
-/** 가벼운 선물 내려놓기: 보통은 요정 앞, 놓는 점이 그림 자루에 걸리면(자루를 보고 놓으면) 그 자루 속으로 */
+/** 가벼운 선물 내려놓기: 요정 앞 */
 function dropPlan(s: SortState, playerId: string) {
   const p = s.sewing.players.find((q) => q.id === playerId)!;
-  const plan = planCarry(playerId, p, s.items, dropColliders(s), layoutOf(s.sewing).bounds);
-  if (plan.kind !== 'blocked') return plan;
-  const at = dropPoint(p);
-  const m = MARKERS.find((k) => k.sack && dist(at, { x: k.signX, z: k.signZ }) <= INTO_SACK);
-  return m ? ({ kind: 'drop', itemId: plan.itemId, x: m.x, z: m.z } as const) : plan;
+  return planCarry(playerId, p, s.items, dropColliders(s), layoutOf(s.sewing).bounds);
 }
 
 export function planAction(s: SortState, playerId: string): SortAction {
@@ -94,19 +80,12 @@ export function planAction(s: SortState, playerId: string): SortAction {
   return { kind: 'none' };
 }
 
-/** 선물 하나를 놓은 뒤: 표식 판정 */
+/** 선물 하나를 놓은 뒤: 모으는 곳 안이면 그 자리에 둔다 */
 function settleItem(s: SortState, itemId: string, fx: SortEvent[]): SortState {
   const it = s.items.find((i) => i.id === itemId)!;
-  const m = markerAt(it);
-  if (!m) return s;
-  if (m.dest === it.dest) {
-    // 자루면 자루 속(자루 자리, 화면에서는 숨기고 자루가 불룩해진다), 깔개면 깔개 가운데
-    const slot = { x: m.x, z: m.z };
-    fx.push({ type: 'sorted', itemId, dest: m.dest });
-    return { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...slot, sorted: true } : i)) };
-  }
-  fx.push({ type: 'wrong', itemId, dest: m.dest });
-  return { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, x: i.homeX, z: i.homeZ } : i)) };
+  if (!inCollect(it)) return s;
+  fx.push({ type: 'sorted', itemId, dest: it.dest });
+  return { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, sorted: true } : i)) };
 }
 
 function checkComplete(s: SortState, fx: SortEvent[]): SortState {
@@ -151,23 +130,6 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     if (e.type === 'delivered' && !s.crateSorted) {
       s = { ...s, crateSorted: true };
       fx.push({ type: 'sorted', itemId: 'sewing', dest: 'tailor' });
-    }
-    if (e.type === 'release' && e.place === 'ground') {
-      // 재봉틀을 다른 표식에 내려놓았다 → 원래 자리로
-      const m = markerAt(s.sewing.crate);
-      if (m && m.dest !== 'tailor') {
-        const L = layoutOf(s.sewing);
-        fx.push({ type: 'wrong', itemId: 'sewing', dest: m.dest });
-        s = {
-          ...s,
-          sewing: {
-            ...s.sewing,
-            crate: { ...L.crateStart, lifted: false, place: 'ground' },
-            handles: [null, null],
-            players: s.sewing.players.map((q) => (q.holding !== null ? { ...q, holding: null } : q)),
-          },
-        };
-      }
     }
   }
 

@@ -12,7 +12,7 @@ import { BOX_AT_FENCE_Z, boxCollider, CH2, GATE_CLOSED, snowCollider, type Space
 import { SEWING_LAYOUTS, type SewingLayout, type SewingLayoutId } from '../data/sewingLayouts';
 
 export const ELF_R = 0.35;
-export const FREE_SPEED = 3.6; // m/s
+export const FREE_SPEED = 2.8; // m/s(맨몸, 다른 장 ELF_SPEED와 같다)
 // 무거운 짐을 함께 들면 맨몸(3.6)의 절반 아래로 천천히 걷는다(화면에서도 느린 걸음 동작)
 export const CARRY_SPEED = 1.6; // m/s, 손잡이 하나가 움직이는 속도
 export const CRATE_HALF_LEN = 0.8;
@@ -316,7 +316,8 @@ function releaseHolder(s: SewingState, p: CarryPlayer, fx: SewingEvent[]): Sewin
     players = players.map((q) => ({ ...q, holding: null }));
     handles[0] = handles[1] = null;
     const b = layoutOf(s).bench;
-    crate = { ...crate, x: b.x, z: b.z, yaw: b.yawTolerance >= Math.PI ? crate.yaw : b.yaw };
+    // 방향을 가리지 않는 자리(0장 모으는 곳)는 놓은 자리 그대로, 작업대는 상판 가운데에 바르게
+    if (b.yawTolerance < Math.PI) crate = { ...crate, x: b.x, z: b.z, yaw: b.yaw };
     delivered = true;
     fx.push({ type: 'delivered' });
   }

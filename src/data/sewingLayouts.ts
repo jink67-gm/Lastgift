@@ -1,6 +1,6 @@
 // 재봉틀 운반 규칙(core/sewing.ts)이 쓰는 배치. 장마다 하나씩 선언한다.
 //   ch2: 뒷골목 → 울타리문(밀기·넘기·빗장·삽질) → 지그재그 뒷마당 → ㄱ자 통로 → 작업실(공간 확정)
-//   ch0: 광장(처음 분류): 문·공간 없이, 수선집 그림 표식이 내려놓을 자리
+//   ch0: 광장(처음 모으기): 문·공간 없이, 트리 앞 모으는 곳이 내려놓을 자리
 import type { Bounds, Collider } from '../core/collision';
 import { BENCH_COLLIDER, CH2, WAIT_WALL } from './chapter2';
 import { CH0 } from './chapter0';
@@ -40,7 +40,7 @@ export const SEWING_LAYOUTS: Record<SewingLayoutId, SewingLayout> = {
     walls: CH0.walls,
     crateStart: CH0.crateStart,
     spawns: CH0.spawns,
-    bench: { ...CH0.tailorZone, yaw: 0, yawTolerance: Math.PI },
+    bench: { ...CH0.crateZone, yaw: 0, yawTolerance: Math.PI },
     benchCollider: null,
   },
 };

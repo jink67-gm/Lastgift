@@ -89,7 +89,9 @@ export function createSantaAsset(models: Models, height: number): ElfView | null
   idle?.play();
   let current: THREE.AnimationAction | undefined = idle;
   /** 뼈로 만드는 연출 동작(에셋에 없는 것) */
-  let proc: 'Wave' | 'Sit' | null = null;
+  let proc: 'Wave' | 'Sit' | 'Inspect' | null = null;
+  let inspectK = 0; // 썰매 살펴보기 섞임
+  const insp = { bend: 0, chin: 0, point: 0 };
   let sitK = 0; // 앉기 섞임(썰매 좌석)
   let procT = 0;
   let lookDown = 0;
@@ -122,6 +124,12 @@ export function createSantaAsset(models: Models, height: number): ElfView | null
       if (clip === 'Sit') {
         // 썰매 좌석에 앉는다: 뿌리(root) 높이 = 좌석 면
         proc = 'Sit';
+        play(idle, o);
+        return true;
+      }
+      if (clip === 'Inspect') {
+        // 떨어진 썰매를 살펴본다: 자세는 animate의 pose.act(0 허리 굽혀 날 보기 · 1 턱 괴고 생각 · 2 허리에 손 얹고 가리키기)로 고른다
+        proc = 'Inspect';
         play(idle, o);
         return true;
       }
@@ -159,6 +167,11 @@ export function createSantaAsset(models: Models, height: number): ElfView | null
       holdK = ease(holdK, holding ? 1 : 0, 4);
       waveK = ease(waveK, proc === 'Wave' ? 1 : 0, 5);
       sitK = ease(sitK, proc === 'Sit' ? 1 : 0, 6);
+      inspectK = ease(inspectK, proc === 'Inspect' ? 1 : 0, 3);
+      const ph = pose?.act ?? 0;
+      insp.bend = ease(insp.bend, proc === 'Inspect' && Math.round(ph) === 0 ? 1 : 0, 2.5);
+      insp.chin = ease(insp.chin, proc === 'Inspect' && Math.round(ph) === 1 ? 1 : 0, 2.5);
+      insp.point = ease(insp.point, proc === 'Inspect' && Math.round(ph) === 2 ? 1 : 0, 2.5);
       if (moving) stride += dt * (holding ? 5.2 : 6.4);
       procT += dt;
 
@@ -222,6 +235,46 @@ export function createSantaAsset(models: Models, height: number): ElfView | null
         turn(B.ur, X, -0.7 * k);
         turn(B.fl, X, -0.5 * k);
         turn(B.fr, X, -0.5 * k);
+      }
+
+      // 썰매 살펴보기(걸을 때는 줄인다): 허리 굽혀 무릎에 손을 얹고 썰매 날을 들여다보기 / 턱을 괴고 고개를 갸웃(천천히 끄덕) /
+      // 왼손은 허리에 얹고 오른손으로 썰매 날을 가리키기
+      if (inspectK > 0.001) {
+        const still = 1 - walkK;
+        const kb = insp.bend * still, kc = insp.chin * still, kp = insp.point * still;
+        const breathe = Math.sin(procT * 1.3);
+        // 허리 굽혀 들여다보기
+        turn(B.spine, X, (0.5 + 0.04 * breathe) * kb);
+        turn(B.head, X, 0.32 * kb);
+        turn(B.head, Y_AXIS, 0.25 * Math.sin(procT * 0.7) * kb);
+        turn(B.ul, X, -0.45 * kb);
+        turn(B.ur, X, -0.45 * kb);
+        turn(B.fl, X, -0.25 * kb);
+        turn(B.fr, X, -0.25 * kb);
+        turn(B.tl, X, -0.28 * kb);
+        turn(B.tr, X, -0.28 * kb);
+        turn(B.sl, X, 0.4 * kb);
+        turn(B.sr, X, 0.4 * kb);
+        if (B.hips) B.hips.position.y -= 0.05 * kb;
+        // 턱 괴고 생각
+        turn(B.ur, X, -0.95 * kc);
+        turn(B.ur, Z, 0.25 * kc);
+        turn(B.fr, X, -2.0 * kc);
+        turn(B.ul, X, -0.5 * kc);
+        turn(B.ul, Z, -0.2 * kc);
+        turn(B.fl, X, -1.3 * kc);
+        turn(B.head, Z, 0.14 * kc);
+        turn(B.head, X, (0.12 + 0.07 * Math.max(0, Math.sin(procT * 2.2))) * kc);
+        // 허리에 손 얹고 가리키기
+        turn(B.ul, Z, 0.55 * kp);
+        turn(B.ul, X, 0.25 * kp);
+        turn(B.fl, Z, 1.3 * kp);
+        turn(B.ur, X, -0.85 * kp);
+        turn(B.ur, Z, -0.15 * kp);
+        turn(B.fr, X, -0.12 * kp);
+        turn(B.spine, X, 0.15 * kp);
+        turn(B.spine, Y_AXIS, -0.12 * kp);
+        turn(B.head, X, 0.18 * kp);
       }
 
       // 고개 숙이기: 머리 먼저, 많이 숙이면 등도 조금
