@@ -48,8 +48,7 @@ const cinema = q.get('cinema');
 if (cinema) {
   void Models.load(['yuna', 'jiwoo', 'littleElf', 'santa']).then(async (models) => {
     loading.remove();
-    if (cinema === 'probe') (window as unknown as Record<string, unknown>).__probe = (await import('./cinema/probe')).probe(models);
-    else {
+    {
       const { onWhaleArt } = await import('./ui/storybook');
       await new Promise<void>((r) => onWhaleArt(r)); // 고래 그림을 먼저 불러 둔다
       (await import('./cinema/intro1')).startIntro1(models);
