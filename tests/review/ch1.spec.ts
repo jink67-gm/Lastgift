@@ -123,7 +123,7 @@ test('1장 장면', async ({ page }) => {
   await page.screenshot({ path: `${OUT}/i2_porchLight.png` });
   // (불이 켜져 유나가 봤다면 검은 화면이 끝날 때까지)
   await page.waitForFunction(() => (window as unknown as { __lastgift: { ch1(): { caughtPause: number } } }).__lastgift.ch1().caughtPause === 0, null, { timeout: 30_000 });
-  await hook(page, 'coverSensor');
+  await hook(page, 'lightSwitchOff');
   await hook(page, 'setTime', 0.1);
   await hook(page, 'debugPlace', 'p0', 56.8, -0.8, Math.PI * 1.25);
   await page.waitForTimeout(800);

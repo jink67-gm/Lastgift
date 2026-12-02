@@ -1,6 +1,6 @@
 // 지우의 그림 지도(1장): 공책 한 장에 크레파스로 그린 동네 길 그림. 글자 없이(명세서: 대사·설명 없음).
 //   아래 돌 아치 → 골목 → 빨간 우체통 갈림길에서 왼쪽 → 끝에서 위로 → 큰 트리 모퉁이에서 오른쪽 → 나무 대문으로(빨간 화살표).
-//   막다른 갈래·오른쪽 윗길도 길로만 그렸다. 유나네: 낮은 담·나무 대문, 대문 왼쪽 물고기 우편함, 문 오른쪽 풍차 화분, 집 오른쪽 창가에 웃는 얼굴.
+//   막다른 갈래·오른쪽 윗길도 길로만 그렸다. 유나네: 낮은 담·나무 대문, 대문 왼쪽 물고기 우편함, 문 오른쪽 포인세티아 화분, 집 오른쪽 창가에 웃는 얼굴.
 //   다른 집들은 무늬 없이 네모로만(가까이 가서 생김새를 비교하게).
 // 지도를 편 요정 쪽 아래 모서리에 펼쳐진다(1P 왼쪽, 2P 오른쪽). 테두리는 그 요정 모자 색.
 
@@ -95,7 +95,7 @@ export function drawJiuMap(g: CanvasRenderingContext2D, W = 400, H = 500): void 
   });
   fill(g, '#f2c230', () => g.arc(tx0, ty0 - 27, 5, 0, Math.PI * 2));
 
-  // 유나네 집(맨 위 가운데): 지붕 + 벽, 창가의 웃는 얼굴, 문, 문 오른쪽 풍차 화분
+  // 유나네 집(맨 위 가운데): 지붕 + 벽, 창가의 웃는 얼굴, 문, 문 오른쪽 포인세티아 화분
   const hx = fx(-7), hw = fx(9) - fx(-7), hy = 34, hh = 62;
   fill(g, '#f3dfc4', () => g.rect(hx, hy, hw, hh));
   crayon(g, [[hx - 8, hy + 4], [hx + hw / 2, hy - 24], [hx + hw + 8, hy + 4]], '#c0623a', 8, 5);
@@ -121,16 +121,18 @@ export function drawJiuMap(g: CanvasRenderingContext2D, W = 400, H = 500): void 
   fill(g, '#8c4a3a', () => g.rect(dx - 9, hy + hh - 30, 18, 30));
   const px = dx + 22, py = hy + hh - 4;
   crayon(g, [[px - 6, py], [px - 8, py - 10], [px + 8, py - 10], [px + 6, py], [px - 6, py]], '#c0623a', 4, 9);
-  crayon(g, [[px, py - 10], [px, py - 26]], '#888', 2.5, 10);
-  const blades: [string, number][] = [['#d23a3a', 0], ['#f2c230', 1], ['#2f6fd0', 2], ['#2f9a4a', 3]];
-  for (const [c, i] of blades) {
-    const a = (i * Math.PI) / 2;
-    fill(g, c, () => {
-      g.moveTo(px, py - 28);
-      g.lineTo(px + Math.cos(a) * 10 - Math.sin(a) * 4, py - 28 + Math.sin(a) * 10 + Math.cos(a) * 4);
-      g.lineTo(px + Math.cos(a + 0.6) * 10, py - 28 + Math.sin(a + 0.6) * 10);
+  crayon(g, [[px, py - 10], [px, py - 18]], '#2f8a3e', 3, 10);
+  // 포인세티아: 빨간 별 모양 잎 + 가운데 노란 점
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3 - Math.PI / 2;
+    fill(g, i % 2 ? '#b8202e' : '#d23a3a', () => {
+      g.moveTo(px, py - 22);
+      g.lineTo(px + Math.cos(a - 0.35) * 6, py - 22 + Math.sin(a - 0.35) * 6);
+      g.lineTo(px + Math.cos(a) * 12, py - 22 + Math.sin(a) * 12);
+      g.lineTo(px + Math.cos(a + 0.35) * 6, py - 22 + Math.sin(a + 0.35) * 6);
     });
   }
+  fill(g, '#f2c230', () => g.arc(px, py - 22, 2.5, 0, Math.PI * 2));
   // 낮은 담(벽돌 무늬) + 나무 대문(오른쪽, 살 무늬)
   const wy = fy(42.5) - 8;
   const gx0 = fx(7.3), gx1 = fx(9.9);

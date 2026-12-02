@@ -11,7 +11,7 @@ import { aimThrow, createChapter1, gazeOf, YUNA_AWAY, planAction, step, TARGETS,
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter } from '../data/chapters';
-import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, WINDOW_TARGET, CH1_BOUNDS, CH1_START, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
+import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, WINDOW_TARGET, CH1_BOUNDS, CH1_START, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
@@ -38,7 +38,7 @@ import { createHud } from '../ui/hud';
 import { createMapView } from '../ui/mapView';
 import { createOffscreenMarks } from '../ui/offscreen';
 import { createSettingsUi } from '../ui/settings';
-import { createStorybook, drawWhale, type Storybook } from '../ui/storybook';
+import { createStorybook, drawWhale, onWhaleArt, type Storybook } from '../ui/storybook';
 import { toSewingInput } from './chapter2';
 import { storyFor, type StoryOptions } from './story';
 
@@ -200,6 +200,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     drawWhale(g, 372, 150, 1.0, p, '#1f57c0', true, 9);
     bookTex.needsUpdate = true;
   };
+  onWhaleArt(() => (drawn = -1));
   let caughtWho = -1;
   const events: Ch1Event[] = [];
   const k1 = new KeyState(KEYMAP_P1);
@@ -669,9 +670,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     lastPhase = gz.phase;
     // 초인종: 눈뭉치에 맞으면 단추가 잠깐 빛난다
     space.ringBell(Math.min(1, (elapsed - bellAt) / 1.2));
-    // 현관 센서등: 켜짐(요정이 다가옴) · 눈 덮임(녹으며 줄어든다)
+    // 현관 센서등: 켜짐(요정이 다가옴) · 스위치로 끔
     const switchSeconds = Math.ceil(state.switchOff ?? 0);
-    space.setPorchLight((state.lightOn ?? 0) > 0 ? 1 : 0, Math.min(1, (state.sensorOff ?? 0) / SENSOR_MELT), switchSeconds > 0);
+    space.setPorchLight((state.lightOn ?? 0) > 0 ? 1 : 0, switchSeconds > 0);
     // (글 안내 없음: 조준은 떨어질 곳 고리, 센서등은 꺼진 모습으로만 보여 준다)
     // 눈뭉치: 손에 쥔 것 · 힘 모을 때 떨어질 자리 · 날아가는 것 · 떨어진 자국
     state.players.forEach((p, i) => {
@@ -709,7 +710,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const u = Math.min(1, b.t / b.dur);
       const dist = Math.hypot(b.x1 - b.x0, b.z1 - b.z0);
       // 초인종에 맞는 눈뭉치는 초인종 높이에서 끝난다(빗나가면 땅까지)
-      const endY = b.y1 !== undefined && (b.target || b.wall) ? b.y1 : b.target === 'doorbell' ? DOORBELL.y : b.target === 'sensor' ? SENSOR.y : b.target === 'window' ? WINDOW_TARGET.y : b.target === 'bucket' ? BUCKET.y : porchGroundY({ x: b.x1, z: b.z1 });
+      const endY = b.y1 !== undefined && (b.target || b.wall) ? b.y1 : b.target === 'doorbell' ? DOORBELL.y : b.target === 'window' ? WINDOW_TARGET.y : b.target === 'bucket' ? BUCKET.y : porchGroundY({ x: b.x1, z: b.z1 });
       const startY = porchGroundY({ x: b.x0, z: b.z0 }) + 1.3 * ELF_SCALE;
       m.position.set(b.x0 + (b.x1 - b.x0) * u, startY * (1 - u) + endY * u + 4 * (1 + dist * 0.12) * u * (1 - u), b.z0 + (b.z1 - b.z0) * u);
     });
@@ -878,9 +879,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       },
       gaze: () => gazeOf(state),
       fade: () => Number(fade.style.opacity),
-      /** 시험·촬영: 센서등을 눈으로 덮은 것으로 */
-      coverSensor: () => {
-        state = { ...state, sensorOff: SENSOR_MELT, lightOn: 0 };
+      /** 시험·촬영: 현관등 스위치를 꺼 둔 것으로 */
+      lightSwitchOff: () => {
+        state = { ...state, switchOff: 9999, lightOn: 0 };
       },
       /** 시험·촬영: 창문을 톡 친 것으로 */
       tapWindow: () => {

@@ -2,7 +2,7 @@
 // 배치는 src/data/chapter1.ts만 따른다(판정과 같은 값). 사람(유나·지우)은 사용자 에셋을 받아 넣는다(지금은 창가에 실루엣 자리만).
 import * as THREE from 'three';
 import { drawPerson, YUNA_2D } from '../ui/people2d';
-import { drawWhale } from '../ui/storybook';
+import { drawWhale, onWhaleArt } from '../ui/storybook';
 import {
   ARCH,
   CH1_HOUSES,
@@ -21,7 +21,6 @@ import {
   DELIVERY_MAT,
   GIFT_OFFSETS,
   PORCH,
-  SENSOR,
   PORCH_SWITCH,
   PORCH_CANOPY,
   PORCH_STEPS,
@@ -145,7 +144,7 @@ function mailbox(models: Models, kind: MailSymbol): THREE.Group {
 }
 
 // ── 화분 ─────────────────────────────────────────────────
-/** 바람개비(풍차) 날개: 돌아간다(animate) */
+/** 화분(집마다 다른 꽃: 지도 단서) */
 export interface Pot {
   group: THREE.Group;
   spin?: THREE.Object3D;
@@ -166,26 +165,37 @@ function pot(kind: PotKind): Pot {
   soil.position.y = 0.6;
   g.add(soil);
   let spin: THREE.Object3D | undefined;
-  if (kind === 'windmill') {
-    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6), std('#f4f1ea'));
-    stick.position.y = 1.35;
-    g.add(stick);
-    const wheel = new THREE.Group();
-    wheel.position.set(0, 2.1, 0.06);
-    const cols = ['#d23a3a', '#f2c230', '#2f6fd0', '#2f9a4a'];
-    for (let i = 0; i < 4; i++) {
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 3), std(cols[i]!, { roughness: 0.5, side: THREE.DoubleSide }));
-      blade.scale.z = 0.15;
-      blade.position.set(0, 0.26, 0);
-      const arm = new THREE.Group();
-      arm.rotation.z = (i * Math.PI) / 2;
-      arm.add(blade);
-      wheel.add(arm);
+  if (kind === 'poinsettia') {
+    // 포인세티아: 초록 잎 위에 빨간 별 모양 잎(꽃받침) + 가운데 노란 꽃
+    const leaf = std('#2f7a3e', { side: THREE.DoubleSide });
+    const red = std('#d0283a', { side: THREE.DoubleSide, roughness: 0.7 });
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.55, 6), leaf);
+    stem.position.y = 0.85;
+    g.add(stem);
+    const star = (n: number, len: number, wid: number, y: number, mat: THREE.Material, tilt: number, turn: number) => {
+      for (let i = 0; i < n; i++) {
+        const blade = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), mat);
+        blade.scale.set(wid, 0.03, len);
+        blade.position.z = len * 0.9;
+        const arm = new THREE.Group();
+        arm.position.y = y;
+        arm.rotation.y = turn + (i / n) * Math.PI * 2;
+        arm.rotation.x = 0;
+        const hinge = new THREE.Group();
+        hinge.rotation.x = -tilt;
+        hinge.add(blade);
+        arm.add(hinge);
+        g.add(arm);
+      }
+    };
+    star(6, 0.32, 0.12, 0.95, leaf, 0.15, 0.3);
+    star(7, 0.3, 0.12, 1.12, red, 0.35, 0);
+    star(5, 0.2, 0.09, 1.18, red, 0.6, 0.45);
+    for (const [x, z] of [[0, 0], [0.05, 0.04], [-0.04, 0.03], [0.02, -0.05]] as const) {
+      const bud = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), std('#f2c230'));
+      bud.position.set(x, 1.22, z);
+      g.add(bud);
     }
-    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), std('#f4f1ea'));
-    wheel.add(hub);
-    g.add(wheel);
-    spin = wheel;
   } else if (kind === 'tulip') {
     for (const [x, z, h, c] of [[-0.14, 0, 0.75, '#d23a3a'], [0.12, 0.08, 0.95, '#e57ab0'], [0.04, -0.14, 0.62, '#d23a3a']] as const) {
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, h, 6), std('#2f8a3e'));
@@ -524,8 +534,10 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
 
 /** 창 너머 유나 방(창 무리 기준: x = 길 오른쪽, +z = 바깥, 유리 z 1.5). 바닥은 현관 높이, 앞벽 안쪽 면 z 1.05 */
 const ROOM = { x0: -2.36, x1: 2.36, z0: -5.0, z1: 1.05, floor: YUNA_HOME.stoop, ceil: 6.55 };
-/** 창가 유나가 서는 자리(창 무리 기준) */
-const YUNA_STAND = new THREE.Vector3(0, ROOM.floor, 0.5);
+/** 창가 발판 높이(아이 키라 발판에 올라서서 창밖을 본다) */
+const STOOL_H = 0.55;
+/** 창가 유나가 서는 자리(창 무리 기준, 발판 위) */
+const YUNA_STAND = new THREE.Vector3(0, ROOM.floor + STOOL_H, 0.5);
 
 /** 캔버스 무늬 텍스처 */
 function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.CanvasTexture {
@@ -535,6 +547,11 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
   draw(c.getContext('2d')!);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  // 고래 그림(이미지)을 늦게 불러오면 다시 그린다
+  onWhaleArt(() => {
+    draw(c.getContext('2d')!);
+    t.needsUpdate = true;
+  });
   if (repeat) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repeat[0], repeat[1]);
@@ -798,6 +815,10 @@ function yunaRoom(): THREE.Group {
   light.position.set(cx, ceil - 1.2, -1.2);
   g.add(light);
 
+  // 창가 나무 발판(유나가 올라선다)
+  const stoolM = roomMat('#c9925e');
+  box(1.3, 0.08, 0.95, 0, floor + STOOL_H - 0.04, 0.5, stoolM);
+  for (const sx of [-0.55, 0.55]) box(0.1, STOOL_H - 0.08, 0.85, sx, floor + (STOOL_H - 0.08) / 2, 0.5, stoolM);
   // 창 안쪽 커튼(양옆으로 묶어 둔)
   const curtainM = roomMat('#c8665c', { emissiveIntensity: 0.15 });
   for (const side of [-1, 1]) {
@@ -1267,7 +1288,7 @@ function porchSwitchBox() {
   };
 }
 
-/** 현관 센서등: 문 위 둥근 등 + 옆 작은 감지기(빨간 불). light(on), cover(k: 눈 덮임 0~1) */
+/** 현관 센서등: 문 위 둥근 등(등 안에 감지기가 들어 있다: 따로 달린 감지 상자는 없앴다, 2026-12-02). 끄는 건 벽 스위치로만 */
 function porchSensor() {
   const lamp = new THREE.Group();
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd36b', emissiveIntensity: 0.05, roughness: 0.4 });
@@ -1284,32 +1305,13 @@ function porchSensor() {
   lamp.add(arm);
   const pool = warmPool(4.2);
   (pool.material as THREE.MeshBasicMaterial).opacity = 0;
-  const sensor = new THREE.Group();
-  const box = new THREE.Mesh(roundedBox(0.5, 0.4, 0.22), std('#e8e4dc', { roughness: 0.6 }));
-  sensor.add(box);
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), std('#2a2d36', { roughness: 0.2, metalness: 0.4 }));
-  eye.rotation.x = Math.PI / 2;
-  eye.position.z = 0.11;
-  sensor.add(eye);
-  const ledMat = new THREE.MeshBasicMaterial({ color: '#ff3b30' });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), ledMat);
-  led.position.set(0.17, 0.12, 0.12);
-  sensor.add(led);
-  const snow = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 10), std('#f8fbff', { roughness: 1 }));
-  snow.scale.set(1.1, 0.8, 0.7);
-  snow.position.z = 0.12;
-  sensor.add(snow);
   return {
     lamp,
-    sensor,
-    set(on: number, cover: number, cutPower: boolean) {
+    set(on: number, cutPower: boolean) {
       lampMat.color.set(cutPower ? '#6d737d' : '#fff3c4');
       lampMat.emissiveIntensity = cutPower ? 0 : 0.05 + 2.2 * on;
       spill.intensity = cutPower ? 0 : 17 * on;
       (pool.material as THREE.MeshBasicMaterial).opacity = cutPower ? 0 : 0.75 * on;
-      snow.visible = cover > 0.02;
-      snow.scale.set(1.1 * (0.4 + 0.6 * cover), 0.8 * (0.4 + 0.6 * cover), 0.7);
-      ledMat.color.set(cover > 0.02 || cutPower ? '#555555' : '#ff3b30');
     },
     pool,
   };
@@ -1365,7 +1367,7 @@ function doorYuna(yuna3d: YunaAvatar | null): { group: THREE.Group; look(i: numb
 
 export interface Ch1Scene {
   root: THREE.Group;
-  /** 매 프레임(바람개비가 돈다) */
+  /** 매 프레임(창가·현관 유나 동작) */
   update(t: number): void;
   /** 창가 유나 자리(월드). 사용자 에셋으로 사람을 세울 곳 */
   yunaSeat: THREE.Vector3;
@@ -1384,7 +1386,7 @@ export interface Ch1Scene {
   /** 초인종이 눌린 뒤 지난 비율(0~1, 단추가 빛난다) */
   ringBell(k: number): void;
   /** 현관 센서등: on 0~1(켜짐), cover 0~1(눈에 덮인 정도) */
-  setPorchLight(on: number, cover: number, cutPower: boolean): void;
+  setPorchLight(on: number, cutPower: boolean): void;
   /** 현관문 가운데(월드, 끝 장면 사진기가 먼저 보는 곳) */
   doorCenter: THREE.Vector3;
   /** 현관문: open 0(닫힘)~1(열림), yunaLook: 문간 유나가 보는 쪽(-1·0·1), null이면 유나 없음 */
@@ -1641,9 +1643,6 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   ps.lamp.position.copy(at(door.s - PORCH_CANOPY.depth + 0.35, PORCH.t, PORCH_CANOPY.lipY - 0.44));
   ps.lamp.rotation.y = YAW.back;
   root.add(ps.lamp);
-  ps.sensor.position.copy(at(SENSOR.s, SENSOR.t, SENSOR.y));
-  ps.sensor.rotation.y = YAW.back;
-  root.add(ps.sensor);
   ps.pool.position.copy(at(door.s - 2.0, PORCH.t, 0.02));
   root.add(ps.pool);
   const windowCenter = win.group.localToWorld(new THREE.Vector3(0, YUNA_WINDOW.sill + YUNA_WINDOW.height / 2, 1.5));
@@ -1661,6 +1660,7 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
       const out = Math.min(1, k / 0.1, (1 - k) / 0.1);
       const leaving = k < 0.5;
       sil.position.x = baseX - out * 2.3;
+      sil.position.y = baseY - STOOL_H * Math.min(1, out * 2.5); // 발판에서 내려와 걷는다
       sil.rotation.y = leaving ? -Math.PI / 2 : Math.PI / 2;
       sil.visible = out < 0.98;
       if (out < 0.02) {
@@ -1698,8 +1698,8 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     ringBell(k) {
       bellPlate.press(k);
     },
-    setPorchLight(on, cover, cutPower) {
-      ps.set(on, cover, cutPower);
+    setPorchLight(on, cutPower) {
+      ps.set(on, cutPower);
       wallSwitch.setOff(cutPower);
     },
     setDoor(open, yunaLook, smile) {

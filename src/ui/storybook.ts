@@ -20,8 +20,49 @@ export const STORY = {
 const seg = (t: number, [a, b]: readonly [number, number]) => Math.min(1, Math.max(0, (t - a) / (b - a)));
 const ease = (x: number) => x * x * (3 - 2 * x);
 
+// 유나의 고래 그림(사용자가 준 크레파스 그림, 종이 바탕을 빼 둔 것). 불러오면 drawWhale이 이 그림을 쓴다
+const WHALE_ART = typeof Image !== 'undefined' ? new Image() : null;
+let whaleArtReady = false;
+const whaleArtWaiters: (() => void)[] = [];
+if (WHALE_ART) {
+  WHALE_ART.onload = () => {
+    whaleArtReady = true;
+    for (const f of whaleArtWaiters.splice(0)) f();
+  };
+  WHALE_ART.src = `${import.meta.env.BASE_URL}textures/custom/yuna-whale-cut.webp`;
+}
+/** 고래 그림을 불러오면 한 번 부른다(이미 있으면 바로). 한 번만 그리는 캔버스가 다시 그릴 때 쓴다 */
+export function onWhaleArt(f: () => void): void {
+  if (whaleArtReady) f();
+  else whaleArtWaiters.push(f);
+}
+/** 그림 좌표(1024×683 기준): 몸 가운데, 꼬리(위로 갈라진 지느러미·별) 칸 */
+const ART = { w: 1024, h: 683, cx: 445, cy: 390, unit: 70 / 425, tailX: 735, tailY: 300 };
+
+function drawWhaleArt(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, s: number, progress: number, tail: boolean): void {
+  const toX = (px: number) => x + (px - ART.cx) * ART.unit * s;
+  const toY = (py: number) => y + (py - ART.cy) * ART.unit * s;
+  const piece = (px0: number, py0: number, px1: number, py1: number) => {
+    if (px1 <= px0 || py1 <= py0) return;
+    const r = img.width / ART.w;
+    g.drawImage(img, px0 * r, py0 * r, (px1 - px0) * r, (py1 - py0) * r, toX(px0), toY(py0), (px1 - px0) * ART.unit * s, (py1 - py0) * ART.unit * s);
+  };
+  // 몸(꼬리 칸 빼고): 그리는 중이면 왼쪽(머리)부터 드러난다
+  const body = Math.min(1, progress / 0.78);
+  const right = ART.w * body;
+  piece(0, ART.tailY, right, ART.h);
+  piece(0, 0, Math.min(right, ART.tailX), ART.tailY);
+  // 꼬리(0.8~1): 아래에서 위로 자라난다
+  const tp = tail ? Math.min(1, Math.max(0, (progress - 0.8) / 0.2)) : 0;
+  if (tp > 0 && body >= 1) piece(ART.tailX, ART.tailY * (1 - tp), ART.w, ART.tailY);
+}
+
 /** 고래 그림(크레파스·연필). progress 0~1: 몸 → 눈 → 물줄기 → 꼬리. tailCut이면 꼬리 자리에 종이 끝 */
 export function drawWhale(g: CanvasRenderingContext2D, x: number, y: number, s: number, progress: number, color = '#2f6fd0', tail = true, line = 5): void {
+  if (WHALE_ART && whaleArtReady) {
+    drawWhaleArt(g, WHALE_ART, x, y, s, progress, tail);
+    return;
+  }
   g.save();
   g.translate(x, y);
   g.scale(s, s);

@@ -4,7 +4,7 @@
 //   돌 아치 → 우편함 골목(M) → 왼쪽 막다른 갈래(D, 끝에 가짜 집 A) → 빨간 우체통이 선 갈림길(X)
 //   → 왼쪽 끝에서 위로(LU) → 큰 트리 모퉁이에서 오른쪽 윗길(U): 이웃집 C, 그 옆이 유나네.
 //   X 오른쪽 끝에서 위로(RU) 가면 막다른 끝에 가짜 집 B.
-//   낮은 담 + 나무 대문이 있는 집이 넷(A·B·C·유나네). 지도 단서(물고기 우편함이 대문 왼쪽, 풍차 화분이 문 오른쪽)가
+//   낮은 담 + 나무 대문이 있는 집이 넷(A·B·C·유나네). 지도 단서(물고기 우편함이 대문 왼쪽, 포인세티아 화분이 문 오른쪽)가
 //   모두 맞는 집은 유나네 하나. 유나네 대문은 E로 빗장을 풀어 연다(한 번 열면 계속 열림). 가짜 집 대문은 덜컹거릴 뿐 열리지 않는다.
 //   유나네 앞마당(담 안)·창가·엄폐물·망보는 자리 좌표는 그대로다(04-4b).
 // 좌표: 골목 기준(s = 화면 위쪽으로 골목을 따라, t = 화면 오른쪽) → 월드(x, z). 판정은 이 값만 쓴다.
@@ -16,7 +16,7 @@ import { W, YAW, laneWall, toLane } from './lane';
 export { W, YAW, toLane };
 
 export type MailSymbol = 'fish' | 'bird' | 'star' | 'cat';
-export type PotKind = 'windmill' | 'tulip' | 'cactus';
+export type PotKind = 'poinsettia' | 'tulip' | 'cactus';
 
 export interface Ch1House {
   id: string;
@@ -108,14 +108,14 @@ export const CH1_HOUSES: readonly Ch1House[] = [
   // 우편함 골목 양옆(울타리 너머, 대문 없는 배경 집): 무늬가 달라 쉽게 아니다
   { id: 'L1', s: -1.5, t: -(LANE_HALF + YARD_DEPTH + HOUSE_HALF.d), faces: 'right', mail: 'star', mailSide: 'left', pot: 'cactus', potSide: 'right' },
   { id: 'R1', s: 4, t: LANE_HALF + YARD_DEPTH + HOUSE_HALF.d, faces: 'left', mail: 'bird', mailSide: 'left', pot: 'tulip', potSide: 'right' },
-  // 가짜 집 A(막다른 갈래 끝): 물고기 우편함인데 대문 오른쪽, 풍차 화분 → 아니다
-  { id: 'A', s: 8.6, t: STREETS.D.t0 - 3 - HOUSE_HALF.d, faces: 'right', mail: 'fish', mailSide: 'right', pot: 'windmill', potSide: 'right', lowWall: true },
+  // 가짜 집 A(막다른 갈래 끝): 물고기 우편함인데 대문 오른쪽, 포인세티아 화분 → 아니다
+  { id: 'A', s: 8.6, t: STREETS.D.t0 - 3 - HOUSE_HALF.d, faces: 'right', mail: 'fish', mailSide: 'right', pot: 'poinsettia', potSide: 'right', lowWall: true },
   // 가짜 집 B(오른쪽 윗길 끝): 물고기 우편함·대문 왼쪽(맞다)인데 튤립 화분 → 아니다
   { id: 'B', s: STREETS.RU.s1 + 3 + HOUSE_HALF.d, t: 22, faces: 'back', mail: 'fish', mailSide: 'left', pot: 'tulip', potSide: 'right', lowWall: true },
-  // 이웃집 C(유나네 왼쪽 옆): 풍차 화분·문 오른쪽(맞다)인데 새 우편함 → 아니다
-  { id: 'C', s: YARD.front + 3 + HOUSE_HALF.d, t: -18, faces: 'back', mail: 'bird', mailSide: 'left', pot: 'windmill', potSide: 'right', lowWall: true },
-  // 유나네: 물고기 우편함 대문 왼쪽, 풍차 화분 문 오른쪽, 낮은 담 + 나무 대문
-  { id: 'yuna', s: YUNA_S, t: 0, faces: 'back', mail: 'fish', mailSide: 'left', pot: 'windmill', potSide: 'right', lowWall: true, yuna: true },
+  // 이웃집 C(유나네 왼쪽 옆): 포인세티아 화분·문 오른쪽(맞다)인데 새 우편함 → 아니다
+  { id: 'C', s: YARD.front + 3 + HOUSE_HALF.d, t: -18, faces: 'back', mail: 'bird', mailSide: 'left', pot: 'poinsettia', potSide: 'right', lowWall: true },
+  // 유나네: 물고기 우편함 대문 왼쪽, 포인세티아 화분 문 오른쪽, 낮은 담 + 나무 대문
+  { id: 'yuna', s: YUNA_S, t: 0, faces: 'back', mail: 'fish', mailSide: 'left', pot: 'poinsettia', potSide: 'right', lowWall: true, yuna: true },
 ];
 
 /** 집 배율·반 크기·문 위치(유나네만 크다) */
@@ -336,8 +336,8 @@ export const CH1_BOUNDS: Bounds = (() => {
   };
 })();
 
-/** 지도에 그린 것(지우의 그림 지도): 아치 → 골목 → 빨간 우체통에서 왼쪽 → 큰 트리 모퉁이에서 위·오른쪽 → 물고기 우편함(대문 왼쪽)·풍차 화분(문 오른쪽)인 집 */
-export const MAP_FEATURES = { mail: 'fish' as MailSymbol, mailSide: 'left' as const, pot: 'windmill' as PotKind, potSide: 'right' as const, lowWall: true };
+/** 지도에 그린 것(지우의 그림 지도): 아치 → 골목 → 빨간 우체통에서 왼쪽 → 큰 트리 모퉁이에서 위·오른쪽 → 물고기 우편함(대문 왼쪽)·포인세티아 화분(문 오른쪽)인 집 */
+export const MAP_FEATURES = { mail: 'fish' as MailSymbol, mailSide: 'left' as const, pot: 'poinsettia' as PotKind, potSide: 'right' as const, lowWall: true };
 
 /** 사람 마을 치수 재확인(우편함·담 높이) */
 export const CH1_SIZES = { mailbox: TOWN.mailbox, lowWall: LOW_WALL_H, fence: TOWN.fence };
@@ -406,12 +406,9 @@ const HUMAN_M = TOWN.doorOpening / 2;
 const STOOP_Y = YUNA_HOME.stoop;
 /** 초인종: 현관문 테두리(돌기둥) 오른쪽 벽, 창가와의 사이(문짝이 아니라 벽에 단다). 높이는 사람 기준 문간 바닥에서 1.4 m */
 export const DOORBELL = { s: YARD.back - 0.1, t: PORCH.t + 1.68, y: STOOP_Y + 1.15 * HUMAN_M, r: 1.1 };
-/** 현관 센서등(문 왼쪽 위): 요정이 현관 가까이(SENSOR_ZONE) 오면 켜지고 유나가 곧장 창밖을 본다. 눈뭉치로 덮으면 SENSOR_MELT초 꺼진다 */
 export const PORCH_CANOPY = { width: 3.55, depth: 1.64, wallY: 7.02, lipY: 6.42 };
-/** 처마 아래 감지기 위치는 모델과 투척 판정이 함께 쓴다. */
-export const SENSOR = { s: YARD.back - PORCH_CANOPY.depth + 0.09, t: PORCH.t - 0.94, y: PORCH_CANOPY.lipY - 0.25, r: 0.95 };
+/** 현관 센서등(처마 아래 둥근 등): 요정이 현관 가까이(SENSOR_ZONE) 오면 켜지고 유나가 곧장 창밖을 본다. 끄려면 벽 스위치(PORCH_SWITCH) */
 export const SENSOR_ZONE = 4.0;
-export const SENSOR_MELT = 30;
 /** 왼쪽 외벽의 방수 스위치. 지면에서 손이 닿고, 출입문 조작 범위와 떨어져 있다. */
 export const PORCH_SWITCH = { s: YARD.back - 0.13, t: -5.05, y: 1.28, reach: 2.25, offSec: 12 };
 /** 유나 방 창문(눈뭉치로 톡): 유나가 PEER.sec초 동안 창 쪽(골목 좌표 t > PEER.sideT)만 본다 */

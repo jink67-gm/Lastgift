@@ -242,8 +242,6 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
       return 'click';
     case 'windowTap':
       return 'click';
-    case 'sensorCovered':
-      return 'ok';
     case 'porchLight':
     case 'porchSwitch':
       return 'switch';

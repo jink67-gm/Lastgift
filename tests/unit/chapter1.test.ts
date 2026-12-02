@@ -50,14 +50,14 @@ describe('1장 공간', () => {
     expect(porchGroundY(W(YARD.back - 0.9, 2.19))).toBe(PORCH_STEPS[2].height);
     expect(porchGroundY(W(YARD.back - 0.9, 2.5))).toBe(0);
   });
-  it('지도와 모두 맞는 집은 유나네 하나뿐(물고기 우편함·대문 왼쪽, 풍차 화분·문 오른쪽, 낮은 담)', () => {
+  it('지도와 모두 맞는 집은 유나네 하나뿐(물고기 우편함·대문 왼쪽, 포인세티아 화분·문 오른쪽, 낮은 담)', () => {
     const match = CH1_HOUSES.filter(
       (h) => h.mail === MAP_FEATURES.mail && h.mailSide === MAP_FEATURES.mailSide && h.pot === MAP_FEATURES.pot && h.potSide === MAP_FEATURES.potSide && !!h.lowWall,
     );
     expect(match.map((h) => h.id)).toEqual(['yuna']);
-    // 미끼: 물고기 우편함인데 반대쪽, 풍차 화분만 같음, 물고기·왼쪽은 맞는데 화분이 다름
+    // 미끼: 물고기 우편함인데 반대쪽, 포인세티아 화분만 같음, 물고기·왼쪽은 맞는데 화분이 다름
     expect(CH1_HOUSES.filter((h) => h.mail === 'fish').length).toBe(3);
-    expect(CH1_HOUSES.filter((h) => h.pot === 'windmill').length).toBe(3);
+    expect(CH1_HOUSES.filter((h) => h.pot === 'poinsettia').length).toBe(3);
     // 낮은 담 + 대문 집이 넷(가짜 셋 + 유나네): 대문만 보고는 못 고른다
     expect(CH1_HOUSES.filter((h) => h.lowWall).map((h) => h.id).sort()).toEqual(GATES.map((g) => g.id).sort());
   });
@@ -151,7 +151,7 @@ describe('1장 규칙', () => {
 });
 
 import { aimThrow, gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, nearSnowPile, CAUGHT_PAUSE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
-import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, SENSOR_MELT, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
+import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
 
 /** 골목 좌표에 요정을 세운 상태 */
 function at(s: Ch1State, id: string, ls: number, lt: number, facing = Math.PI * 1.25): Ch1State {
@@ -388,15 +388,15 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(['drop', 'blocked']).toContain(planAction(s, 'p0').kind);
     expect(planAction(s, 'p1')).toEqual({ kind: 'snowball' });
   });
-  it('현관 센서등: 덮여 있지 않으면 현관 가까이 간 순간 불이 켜진다. 눈뭉치로 덮으면 한동안 꺼진다', () => {
+  it('현관 센서등: 스위치를 끄지 않았으면 현관 가까이 간 순간 불이 켜진다. 스위치로 끄면 켜지지 않는다', () => {
     let s = createChapter1(['p0', 'p1'], 7);
     s = { ...s, gateOpen: true, time: 0.5 };
     s = at(s, 'p0', PORCH.s - 2.0, PORCH.t);
     let r = step(s, { p0: idle, p1: idle }, DT);
     expect(r.events.some((e) => e.type === 'porchLight')).toBe(true);
     expect(gazeOf(r.state).phase).toBe('look');
-    // 덮으면(눈뭉치가 센서에 떨어짐) 꺼진다
-    s = { ...s, sensorOff: SENSOR_MELT };
+    // 스위치로 끄면 켜지지 않는다
+    s = { ...s, switchOff: PORCH_SWITCH.offSec };
     r = step(s, { p0: idle, p1: idle }, DT);
     expect(r.events.some((e) => e.type === 'porchLight')).toBe(false);
   });
@@ -425,7 +425,7 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
   });
   it('창문 톡: 창가의 유나가 창 쪽만 한동안 본다 — 반대쪽(왼쪽)은 움직여도 괜찮고, 창 쪽에서 움직이면 들킨다', () => {
     let s = createChapter1(['p0', 'p1'], 7);
-    s = { ...s, gateOpen: true, time: 0.5, sensorOff: SENSOR_MELT };
+    s = { ...s, gateOpen: true, time: 0.5, switchOff: 999 };
     // 창문에 맞는 눈뭉치
     const c = W(WINDOW_TARGET.s, WINDOW_TARGET.t);
     s = { ...s, balls: [{ from: 'p1', x0: c.x, z0: c.z, x1: c.x, z1: c.z, t: 0, dur: 0.001, target: 'window' }] };

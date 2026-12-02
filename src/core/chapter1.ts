@@ -33,8 +33,6 @@ import {
   DOOR_EYE,
   DOOR_TRIP,
   PEER,
-  SENSOR,
-  SENSOR_MELT,
   SENSOR_ZONE,
   PORCH_SWITCH,
   WINDOW_TARGET,
@@ -92,7 +90,6 @@ export interface Ch1State {
   /** 날아가는 눈뭉치 */
   balls: Snowball[];
   /** 센서등이 눈에 덮여 꺼져 있는 남은 초(0 = 켜질 수 있다) */
-  sensorOff: number;
   switchOff?: number;
   /** 센서등이 켜져 있는 남은 초(그림) */
   lightOn: number;
@@ -120,11 +117,10 @@ export interface Snowball {
   wall?: boolean;
 }
 
-export type ThrowTargetId = 'doorbell' | 'sensor' | 'window' | 'bucket';
+export type ThrowTargetId = 'doorbell' | 'window' | 'bucket';
 /** 눈뭉치 과녁: 초인종·센서등·창문 */
 export const TARGETS: readonly { id: ThrowTargetId; s: number; t: number; y: number; r: number }[] = [
   { id: 'doorbell', ...DOORBELL },
-  { id: 'sensor', ...SENSOR },
   { id: 'bucket', ...BUCKET },
   { id: 'window', ...WINDOW_TARGET },
 ];
@@ -270,7 +266,6 @@ export type Ch1Event =
   | { type: 'snowball'; playerId: string }
   | { type: 'throw'; playerId: string; power: number }
   | { type: 'doorbell'; playerId: string }
-  | { type: 'sensorCovered'; playerId: string }
   | { type: 'bucketHit'; playerId: string }
   | { type: 'windowTap'; playerId: string }
   | { type: 'porchLight'; playerId: string }
@@ -323,7 +318,6 @@ export function createChapter1(playerIds: readonly string[], seed = 1): Ch1State
     caughtPause: 0,
     caughtIds: [],
     balls: [],
-    sensorOff: 0,
     switchOff: 0,
     lightOn: 0,
     lightCool: 0,
@@ -495,10 +489,6 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
           s = { ...s, gazeShift: toNextAway(s) };
         }
         if (!nearBucket) fx.push({ type: bell ? 'doorbell' : 'bucketHit', playerId: n.from });
-      } else if (n.target === 'sensor') {
-        // 센서등을 눈으로 덮었다: 한동안 꺼진다(녹으면 다시)
-        s = { ...s, sensorOff: SENSOR_MELT, lightOn: 0 };
-        fx.push({ type: 'sensorCovered', playerId: n.from });
       } else if (n.target === 'window') {
         // 창문 톡: 창가에 있으면 창 쪽만 한동안 본다(돌아서면 그림부터)
         if (!s.yunaAway && !s.complete) {
@@ -529,13 +519,13 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
   }
   // 5) 유나 시선(무궁화 꽃이 피었습니다): 창밖을 보는 동안 앞마당에서 움직인 요정은 들킨다(멈춰 있거나 엄폐물 뒤면 괜찮다)
   s = { ...s, time: s.time + dt };
-  s = { ...s, switchOff: Math.max(0, (s.switchOff ?? 0) - dt), sensorOff: Math.max(0, (s.sensorOff ?? 0) - dt), lightOn: Math.max(0, (s.lightOn ?? 0) - dt), lightCool: Math.max(0, (s.lightCool ?? 0) - dt) };
+  s = { ...s, switchOff: Math.max(0, (s.switchOff ?? 0) - dt), lightOn: Math.max(0, (s.lightOn ?? 0) - dt), lightCool: Math.max(0, (s.lightCool ?? 0) - dt) };
   // 5-00) 두 선물을 다 놓고 모두 담 밖(앞마당 밖)으로 나가면: 유나가 현관으로 나와 문을 열고 선물을 발견한다
   if (!s.complete && !s.yunaAway && !s.caughtPause && s.placed.length === CH1_START.items.length && s.players.every((p) => !p.connected || !inYunasYard(p))) {
     s = { ...s, yunaAway: YUNA_AWAY, peer: 0 };
   }
   // 5-0) 현관 센서등: 덮여 있지 않으면 현관 가까이 온 요정에 불이 켜지고, 창가의 유나가 곧장 창밖을 본다
-  if (!s.complete && !s.yunaAway && !s.peer && !s.sensorOff && !s.switchOff && !s.lightCool) {
+  if (!s.complete && !s.yunaAway && !s.peer && !s.switchOff && !s.lightCool) {
     const who = s.players.find((p) => p.connected && inYunasYard(p) && nearSensor(p));
     if (who) {
       s = { ...s, lightOn: 3, lightCool: 5, peer: 0 };

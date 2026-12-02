@@ -171,7 +171,7 @@ test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 담 �
     h.debugPlace('p0', 56.8, -0.8, Math.PI * 1.25);
     h.debugPlace('p1', 56.8, 1.0, Math.PI * 1.25);
   });
-  await page.evaluate(() => (window as unknown as { __lastgift: { coverSensor(): void } }).__lastgift.coverSensor()); // 센서등은 덮어 둔다
+  await page.evaluate(() => (window as unknown as { __lastgift: { lightSwitchOff(): void } }).__lastgift.lightSwitchOff()); // 현관등은 스위치로 꺼 둔다
   await page.waitForTimeout(500);
   // 1P는 E, 2P는 Enter로 문 앞에 하나씩 놓는다
   await page.keyboard.press('KeyE');
