@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {
   BALL_SPOT,
   FENCES,
-  GATES,
+  LOW_FENCES,
   MINJAE_HOUSE,
   OBSTACLES,
   PATH_HALF,
@@ -31,41 +31,6 @@ const at = (s: number, t: number, y = 0) => {
   const p = W(s, t);
   return new THREE.Vector3(p.x, y, p.z);
 };
-
-/** 쪽문: 기둥 둘 + 판자문(경첩 쪽에서 열린다). 원점 = 문 가운데, 문 판은 x축 */
-function sideGate(width: number): { group: THREE.Group; leaf: THREE.Object3D } {
-  const g = new THREE.Group();
-  const h = TOWN.fence;
-  for (const sx of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, h + 0.4, 0.24), wood);
-    post.position.set((sx * width) / 2, (h + 0.4) / 2, 0);
-    g.add(post);
-    const cap = new THREE.Mesh(roundedBox(0.34, 0.12, 0.34), snowMat);
-    cap.position.set((sx * width) / 2, h + 0.45, 0);
-    g.add(cap);
-  }
-  // 경첩(왼쪽 기둥)에서 도는 문 판
-  const hinge = new THREE.Group();
-  hinge.position.x = -width / 2 + 0.12;
-  const leaf = new THREE.Group();
-  for (let i = 0; i < 4; i++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.26, h * 0.8, 0.07), plank);
-    b.position.set(0.2 + i * ((width - 0.4) / 4) + 0.06, h * 0.45, 0);
-    leaf.add(b);
-  }
-  for (const y of [0.25, 0.65]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(width - 0.3, 0.09, 0.1), wood);
-    rail.position.set((width - 0.3) / 2, h * y, 0.05);
-    leaf.add(rail);
-  }
-  // 빗장(두 손으로 들어 올리는 노란 막대): 공을 든 요정은 못 연다
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.12), std('#e0b021', { roughness: 0.6 }));
-  bar.position.set(width - 0.45, h * 0.55, 0.12);
-  leaf.add(bar);
-  hinge.add(leaf);
-  g.add(hinge);
-  return { group: g, leaf: hinge };
-}
 
 /** 장작 더미 */
 function logs(): THREE.Group {
@@ -156,10 +121,6 @@ function ballSpot(): THREE.Group {
 
 export interface Ch3Scene {
   root: THREE.Group;
-  /** 쪽문 열림(0 닫힘 ~ 1 열림). 순서는 GATES와 같다 */
-  setGates(open: readonly number[]): void;
-  /** 쪽문 가운데(월드): 공을 든 요정이 막혔을 때 표시를 띄울 곳 */
-  gateCenters: THREE.Vector3[];
   /** 민재네 현관문 앞(월드): 05b 사람 장면 */
   porch: THREE.Vector3;
   /** 공 자리 표시(완료하면 끈다) */
@@ -179,15 +140,12 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   ground.userData.flat = true;
   root.add(ground);
 
-  // 요정이 다니는 다진 눈길: 옆문 → 쪽문① → 장작 더미 옆 → 쪽문② → 왼쪽 줄 → 가운데 쪽문 → 오른쪽 줄 → 대문 → 공 자리
-  const g1 = (FENCES.first.gate[0] + FENCES.first.gate[1]) / 2;
-  const g2 = (FENCES.second.gate[0] + FENCES.second.gate[1]) / 2;
-  const gm = (FENCES.middle.gate[0] + FENCES.middle.gate[1]) / 2;
+  // 요정이 다니는 다진 눈길: 옆문 → 낮은 울타리 끝을 지그재그로 돌아 → 대문 → 공 자리
   const gy = (FENCES.yard.gate[0] + FENCES.yard.gate[1]) / 2;
   root.add(
     packedPath(base, detail, {
       width: 1.8,
-      points: [W(WORKSHOP.door, -PATH_HALF + 0.6), W(2, 0.5), W(8, g1), W(10.5, g1), W(16, 0), W(20, g2), W(23, g2), W(gm - 0.6, -1.6), W(gm + 0.6, 1.6), W(31.5, gy), W(BALL_SPOT.s, BALL_SPOT.t)],
+      points: [W(WORKSHOP.door, -PATH_HALF + 0.6), W(2, 0), W(6.5, 3.6), W(9, 3.4), W(13.5, -1), W(15.5, -4.2), W(18, -3), W(22, 3.2), W(25.5, 3.4), W(30, 1.6), W(32, gy), W(BALL_SPOT.s, BALL_SPOT.t)],
     }),
   );
   root.add(footprints([W(WORKSHOP.door, -PATH_HALF + 0.8), W(-1.6, -2.6), W(-1.8, -0.8)]));
@@ -225,34 +183,11 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   root.add(edgeFence(models, W(wsEnd, -PATH_HALF), W(YARD_BACK, -PATH_HALF), tall, lw));
   root.add(edgeFence(models, W(WORKSHOP.s, PATH_HALF), W(YARD_BACK, PATH_HALF), tall, rw));
 
-  // 가로지르는 낮은 울타리(쪽문 자리는 비운다)
+  // 골목을 엇갈려 가로지르는 낮은 울타리(요정은 끝을 돌아가고, 콩이는 밑으로 빠진다) + 민재네 마당 울타리(대문 자리는 비운다)
   const fwd = { x: -Math.SQRT1_2, z: -Math.SQRT1_2 };
-  const cross = (s: number, gap: readonly [number, number]) => {
-    root.add(edgeFence(models, W(s, -PATH_HALF), W(s, gap[0]), undefined, fwd));
-    root.add(edgeFence(models, W(s, gap[1]), W(s, PATH_HALF), undefined, fwd));
-  };
-  cross(FENCES.first.s, FENCES.first.gate);
-  cross(FENCES.second.s, FENCES.second.gate);
-  cross(FENCES.yard.s, FENCES.yard.gate);
-  const m = FENCES.middle;
-  root.add(edgeFence(models, W(m.s[0], m.t), W(m.gate[0], m.t), undefined, rw));
-  root.add(edgeFence(models, W(m.gate[1], m.t), W(m.s[1], m.t), undefined, rw));
-
-  // 쪽문 셋
-  const leaves: THREE.Object3D[] = [];
-  const gateCenters: THREE.Vector3[] = [];
-  for (const g of GATES) {
-    const w = Math.hypot(g.b.s - g.a.s, g.b.t - g.a.t);
-    const sg = sideGate(w);
-    const c = at((g.a.s + g.b.s) / 2, (g.a.t + g.b.t) / 2);
-    sg.group.position.copy(c);
-    const a = W(g.a.s, g.a.t), b = W(g.b.s, g.b.t);
-    sg.group.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
-    sg.group.userData.fadeable = true;
-    root.add(sg.group);
-    leaves.push(sg.leaf);
-    gateCenters.push(c);
-  }
+  for (const f of LOW_FENCES) root.add(edgeFence(models, W(f.s, f.t[0]), W(f.s, f.t[1]), undefined, fwd));
+  root.add(edgeFence(models, W(FENCES.yard.s, -PATH_HALF), W(FENCES.yard.s, FENCES.yard.gate[0]), undefined, fwd));
+  root.add(edgeFence(models, W(FENCES.yard.s, FENCES.yard.gate[1]), W(FENCES.yard.s, PATH_HALF), undefined, fwd));
 
   // 민재네 대문(열려 있다): 기둥 둘 + 활짝 젖힌 문 두 짝
   for (const [i, t] of FENCES.yard.gate.entries()) {
@@ -326,7 +261,7 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
 
   // 장애물
   for (const o of OBSTACLES) {
-    const obj = o.id === 'logs' ? logs() : o.id === 'box' ? dogBox() : o.id === 'sled' ? leaningSled() : drift(o.r);
+    const obj = o.id === 'logs' ? logs() : o.id === 'box' ? dogBox() : o.id === 'sled' ? leaningSled() : o.id === 'snowman' ? (kenneyProp(models, 'snowman', 1.5) ?? drift(o.r)) : drift(o.r);
     obj.position.copy(at(o.s, o.t));
     obj.rotation.y = YAW.back + (o.id === 'box' ? 0.5 : o.id === 'logs' ? 0.3 : 0);
     obj.userData.fadeable = true;
@@ -351,15 +286,11 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
 
   return {
     root,
-    gateCenters,
     porch,
     spot,
     doorLane: { s: YARD_BACK, t: doorT },
     setDoor(open) {
       doorHinge.rotation.y = YAW.back - Math.max(0, Math.min(1, open)) * 1.75;
-    },
-    setGates(open) {
-      leaves.forEach((l, i) => (l.rotation.y = -(open[i] ?? 0) * 1.6));
     },
     update() {},
   };

@@ -12,7 +12,7 @@ import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/
 import type { SewingInput } from '../core/sewing';
 import type { ChapterId, MemoryId } from '../data/chapters';
 import { chapter } from '../data/chapters';
-import { BALL_SPOT, CH3_BOUNDS, W, nearGate, toLane, GATES } from '../data/chapter3';
+import { BALL_SPOT, CH3_BOUNDS, W, toLane } from '../data/chapter3';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { IDLE_INTENT } from '../input/intent';
@@ -74,10 +74,9 @@ export function chapter3Checkpoint(roomId: string) {
 
 function iconOf(a: Ch3Action): ActionIcon {
   if (a.kind === 'pick') return 'pick';
-  if (a.kind === 'drop' || a.kind === 'place') return 'drop';
+  if (a.kind === 'drop') return 'drop';
   if (a.kind === 'throw') return 'throw';
-  if (a.kind === 'signal') return a.up ? 'signal' : 'none';
-  if (a.kind === 'blocked' || a.kind === 'held') return 'blocked';
+  if (a.kind === 'held') return 'blocked';
   return 'none';
 }
 
@@ -99,25 +98,6 @@ function disc(g: CanvasRenderingContext2D, fill: string): void {
   g.fill();
   g.stroke();
 }
-function handGlyph(g: CanvasRenderingContext2D, x = 0, y = 0, k = 1): void {
-  g.save();
-  g.translate(x, y);
-  g.scale(k, k);
-  g.fillStyle = '#fff';
-  g.beginPath();
-  g.roundRect(42, 58, 44, 40, 12);
-  g.fill();
-  for (const [hx, h] of [[44, 30], [55, 38], [66, 36], [77, 28]] as const) {
-    g.beginPath();
-    g.roundRect(hx, 64 - h, 9, h + 6, 4.5);
-    g.fill();
-  }
-  g.beginPath();
-  g.roundRect(30, 66, 18, 9, 4.5);
-  g.fill();
-  g.restore();
-}
-
 export function startChapter3(models: Models, opts?: StoryOptions): void {
   const sto = storyFor(opts, 'dev-ch3');
   const net = opts?.net;
@@ -167,36 +147,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   window.addEventListener('resize', resize);
   resize();
 
-  // 표지: 받을 요정 머리 위 초록 손, 쪽문 앞 "두 손이 필요해요"(공 + 빗금), 콩이가 깰 때 노란 "!"
-  const handTex = badge((g) => {
-    disc(g, '#2f9a4a');
-    handGlyph(g);
-  });
-  const gateTex = badge((g) => {
-    disc(g, '#1b2433');
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.arc(52, 70, 22, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#d23a3a';
-    g.lineWidth = 6;
-    g.beginPath();
-    g.arc(52, 70, 22, 0, Math.PI * 2);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(30, 70);
-    g.lineTo(74, 70);
-    g.stroke();
-    // 빗장(노란 막대) 위로 두 손
-    g.fillStyle = '#e0b021';
-    g.fillRect(70, 34, 40, 10);
-    g.strokeStyle = '#e0342f';
-    g.lineWidth = 10;
-    g.beginPath();
-    g.moveTo(26, 26);
-    g.lineTo(102, 102);
-    g.stroke();
-  });
+  // 표지: 콩이가 깰 때 노란 "!"
   const wakeTex = badge((g) => {
     disc(g, '#e0a321');
     g.fillStyle = '#fff';
@@ -213,8 +164,10 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     scene.add(sp);
     return sp;
   };
-  const hands = PLAYERS.map(() => sprite(handTex, 1.1));
-  const gateSigns = GATES.map(() => sprite(gateTex, 1.3));
+  // 콩이에게 리본을 물리면: 잠깐 잡아당기다 화면이 어두워지고 처음 자리에서 다시
+  const veil = document.createElement('div');
+  veil.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:15';
+  document.body.appendChild(veil);
   const wakeSign = sprite(wakeTex, 1.0);
 
   let state: Ch3State = createChapter3(PLAYERS);
@@ -317,7 +270,6 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   const actAt = new Map<string, number>();
   /** 이 시각까지 던지기·받기 동작 중(요정 id별) */
   const clipUntil = new Map<string, number>();
-  const gateOpen = GATES.map(() => 0);
   const idle: SewingInput = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
   let last = performance.now();
   let acc = 0;
@@ -407,8 +359,9 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     if (e.type === 'wake') wokeAt = elapsed;
     if (e.type === 'bite') {
       bittenAt = elapsed;
-      elves[PLAYERS.indexOf(e.playerId)]?.act?.('HitRecieve', { once: true });
+      if (e.playerId) elves[PLAYERS.indexOf(e.playerId)]?.act?.('HitRecieve', { once: true });
     }
+    if (e.type === 'restart') snapCamera = true;
     if (e.type === 'complete' && ending < 0) {
       run.dispatch({ type: 'completeChapter', at: performance.now(), chapterId: 3 });
       ending = 0;
@@ -434,12 +387,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       const since = elapsed - (actAt.get(p.id) ?? -9);
       e.animate(elapsed, p.moving, { carry: holding ? 'light' : 'none', act: since >= 0 && since < 0.35 ? since / 0.35 : 0, tired: false, span: holding ? ballSpan : undefined });
       e.root.updateMatrixWorld(true);
-      // 받으려고 든 손: 손 흔들기 + 머리 위 초록 손
-      const hs = hands[i]!;
-      hs.visible = p.handUp && ending < 0;
-      hs.position.set(ps.x, 2.25 * ELF_SCALE + Math.sin(elapsed * 6) * 0.05, ps.z);
-      if (p.handUp) e.act?.('Wave');
-      else if (elapsed < (clipUntil.get(p.id) ?? -9)) {
+      if (elapsed < (clipUntil.get(p.id) ?? -9)) {
         // 던지기·받기 동작 중(끝나면 모델이 알아서 돌아온다)
       } else if (elapsed - bittenAt > 0.7 || state.kongi.biting !== p.id) e.act?.(null);
       const a = run.canPlay ? planAction(state, p.id) : ({ kind: 'none' } as const);
@@ -484,14 +432,14 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     kongi.root.position.set(ks.x, 0, ks.z);
     kongi.root.rotation.y = ks.yaw;
     if (kg.mode === 'sleep') kongi.play('Idle_2_HeadLow');
-    else if (kg.mode === 'bite') kongi.play('Eating', { speed: 1.4 });
+    else if (kg.mode === 'tug') kongi.play('Eating', { speed: 1.8 });
     else if (kg.moving) kongi.play(kg.mode === 'circle' ? 'Walk' : 'Gallop', { speed: kg.mode === 'circle' ? 1.6 : 1.2 });
     else kongi.play('Idle');
-    kongi.wag(kg.mode === 'sleep' ? 0 : kg.mode === 'bite' ? 0.4 : 1);
+    kongi.wag(kg.mode === 'sleep' ? 0 : kg.mode === 'tug' ? 1 : 0.8);
     kongi.nose(kg.mode === 'chase' && kg.moving ? 0.5 : 0);
     kongi.update(frame);
     // 리본: 문 동안 공에서 콩이 입까지
-    ribbon.visible = kg.mode === 'bite';
+    ribbon.visible = kg.mode === 'tug';
     if (ribbon.visible) {
       const mouth = new THREE.Vector3(ks.x + Math.sin(ks.yaw) * 0.42, 0.45, ks.z + Math.cos(ks.yaw) * 0.42);
       const from = ball.getWorldPosition(new THREE.Vector3());
@@ -504,18 +452,9 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     wakeSign.visible = wk >= 0 && wk < 1.2;
     if (wakeSign.visible) wakeSign.position.set(ks.x, 1.4 + Math.sin(wk * 12) * 0.06, ks.z);
 
-    // 쪽문: 빈손 요정이 다가가면 열리고, 공을 든 요정이 다가가면 "두 손이 필요해요"
-    GATES.forEach((g, gi) => {
-      const c = space.gateCenters[gi]!;
-      const near = state.players.filter((p) => p.connected && Math.hypot(p.x - c.x, p.z - c.z) < 1.4);
-      const opener = near.some((p) => state.ball.carriedBy !== p.id);
-      gateOpen[gi] = gateOpen[gi]! + ((opener ? 1 : 0) - gateOpen[gi]!) * Math.min(1, frame * 8);
-      const carrierNear = state.players.find((p) => state.ball.carriedBy === p.id && nearGate(p, 1.9)?.id === g.id);
-      const sg = gateSigns[gi]!;
-      sg.visible = !!carrierNear && ending < 0;
-      sg.position.set(c.x, 2.6 + Math.sin(elapsed * 5) * 0.06, c.z);
-    });
-    space.setGates(gateOpen);
+    // 다시 시작 넘김: 리본을 문 뒤 1.1초부터 어두워져(1.6초에 처음 자리로) 다시 밝아진다
+    const bk = elapsed - bittenAt;
+    veil.style.opacity = String(bk < 1.1 ? 0 : bk < 1.6 ? (bk - 1.1) / 0.5 : bk < 2.2 ? 1 - (bk - 1.6) / 0.6 : 0);
     space.spot.visible = !state.complete;
 
     controls.update(iconOf(mine));
@@ -574,8 +513,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     if (ending > ADOPTION.end + 0.6) sto.next(); // 이야기 모드: 입양 장면 뒤 4장으로
     const t = ending;
     const A = ADOPTION;
-    for (const h of hands) h.visible = false;
-    for (const s of gateSigns) s.visible = false;
+    veil.style.opacity = '0';
     for (const r of pickRings) r.visible = false;
     catchRing.visible = false;
     wakeSign.visible = false;
@@ -584,11 +522,11 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     document.body.classList.add('cutscene');
     if (!scene0) {
       // 처음 한 번: 요정들이 서 있던 자리, 공 자리, 덮개 요정(공을 내려놓은 요정)을 기억
-      const placer = [...events].reverse().find((e) => e.type === 'drop');
+      const placer = [...events].reverse().find((e) => e.type === 'complete' || e.type === 'drop' || e.type === 'catch' || e.type === 'pick');
       scene0 = {
         elves: state.players.map((p) => ({ ...toLane(shown.get(p.id) ?? p) })),
         ball: toLane(state.ball),
-        glove: Math.max(0, PLAYERS.indexOf(placer && 'playerId' in placer ? placer.playerId : PLAYERS[0]!)),
+        glove: Math.max(0, PLAYERS.indexOf((placer && 'playerId' in placer ? placer.playerId : undefined) ?? PLAYERS[0]!)),
         from: camera.position.clone(),
       };
     }
@@ -951,7 +889,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       },
       lane: (x: number, z: number) => toLane({ x, z }),
       world: (s: number, t: number) => W(s, t),
-      gateSigns: () => gateSigns.map((s) => s.visible),
+      restarts: () => state.restarts,
       debugPlace: (id: string, s: number, t: number, facing = 0) => {
         const p = W(s, t);
         state = {

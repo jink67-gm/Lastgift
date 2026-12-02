@@ -224,6 +224,7 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'bite':
       return 'bark';
     case 'caught':
+    case 'restart':
     case 'gateLocked':
       return 'wrong';
     case 'peek':
