@@ -13,7 +13,7 @@ interface S {
   door: { latched: boolean; open: boolean };
   space: 'yard' | 'workshop';
   transition: number;
-  route?: { gateOpen: boolean; bolt: boolean; snow: number; shovel: string | null; box: { x: number; z: number }; climb: unknown };
+  route?: { gateOpen: boolean; bolt: boolean; snow: number; shovel: string | null; box: { x: number; z: number }; climb: unknown; push: unknown };
   delivered: boolean;
 }
 type Ev = { type: string; [k: string]: unknown };
@@ -98,7 +98,7 @@ async function placeCarry(page: Page, pose: { x: number; z: number; yaw: number 
   const g0 = grip(pose, 0), g1 = grip(pose, 1);
   const next: S = {
     ...s,
-    route: s.route ? { ...s.route, bolt: true, snow: 0, gateOpen: true, shovel: null, climb: null } : s.route,
+    route: s.route ? { ...s.route, bolt: true, snow: 0, gateOpen: true, shovel: null, climb: null, push: null } : s.route,
     crate: { ...s.crate, ...pose, lifted: true, place: 'ground' },
     handles: ['p0', 'p1'],
     players: s.players.map((p) => (p.id === 'p0' ? { ...p, ...g0, holding: 0 } : { ...p, ...g1, holding: 1 })),
@@ -214,15 +214,18 @@ test('울타리문: 1P가 나무 상자를 울타리 앞으로 밀어 밟고 넘
   await page.goto('/?chapter=2&local&test&quality=low');
   await page.waitForFunction(() => !!window.__lastgift?.sewing);
   let s = await st(page);
-  // 1P: 상자 뒤로 가서 위(북쪽)로 민다
-  await walk(page, 'p0', { x: CH2.climbBox.x, z: CH2.climbBox.z + 1.05 });
-  for (let i = 0; i < 60; i++) {
+  // 1P: 상자 뒤로 가서 E를 눌러 위(북쪽)로 한 번씩 민다(걸어서 부딪히면 밀리지 않는다)
+  await walk(page, 'p0', { x: CH2.climbBox.x, z: CH2.climbBox.z + 0.85 }, 0.12);
+  await hold(page, { p0: keysFor('p0', 0, -1) }, 300);
+  expect((await st(page)).route!.box.z).toBe(CH2.climbBox.z);
+  for (let i = 0; i < 6; i++) {
     s = await st(page);
-    if (Math.abs(s.route!.box.z - (CH2.fence.z + 0.12 + CH2.climbBox.half)) < 0.12) break;
-    await walk(page, 'p0', { x: s.route!.box.x, z: s.route!.box.z + 0.82 }, 0.12);
-    await hold(page, { p0: keysFor('p0', 0, -1) }, 160);
+    if (Math.abs(s.route!.box.z - (CH2.fence.z + 0.12 + CH2.climbBox.half)) < 0.02) break;
+    await walk(page, 'p0', { x: s.route!.box.x, z: s.route!.box.z + 0.85 }, 0.12);
+    await page.keyboard.press('KeyE', { delay: 90 });
+    await page.waitForTimeout(1000);
   }
-  expect(count(await evs(page), 'boxPushed')).toBeGreaterThan(0);
+  expect(count(await evs(page), 'boxPushed')).toBeGreaterThanOrEqual(3);
   // 상자를 밟고 담을 넘는다
   await page.keyboard.press('KeyE', { delay: 90 });
   await expect.poll(async () => (await st(page)).players.find((p) => p.id === 'p0')!.z, { timeout: 10_000 }).toBeLessThan(CH2.fence.z);

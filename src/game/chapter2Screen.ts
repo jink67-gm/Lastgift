@@ -1,7 +1,7 @@
 // 2장 화면: 상태(SewingState)를 받아 그리기만 한다. 로컬 2인·방장·참가자가 모두 같은 화면을 쓴다.
 // 참가자는 방장이 보낸 스냅샷을 그리므로 smooth=true로 위치를 부드럽게 따라간다.
 import * as THREE from 'three';
-import { benchAlignment, gripPos, needsSwap, planAction, type SewingAction, type SewingState } from '../core/sewing';
+import { benchAlignment, climbPose, gripPos, needsSwap, planAction, pushPose, type SewingAction, type SewingState } from '../core/sewing';
 import { CH2 } from '../data/chapter2';
 import { ELF_LOOKS } from '../data/elves';
 import { createChapter2, createStaminaBar, createSwapSign } from '../scene/chapter2';
@@ -15,23 +15,16 @@ const CAMERA_PITCH = Math.atan(1 / Math.SQRT2);
 const VIEW_HEIGHT = 12;
 const MAX_ELVES = 4;
 
+/** 시험 모드 확대(동작을 가까이서 확인할 때). 1 = 평소 */
+const TEST_ZOOM = (() => {
+  const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+  return q.has('test') && q.get('zoom') ? Number(q.get('zoom')) : 1;
+})();
+
 /** ㄱ자 통로 안(앞을 가리는 헛간을 반투명하게) */
 function inCorridor(x: number, z: number): boolean {
   const C = CH2.corridor;
   return (z > C.hz0 - 0.3 && z < C.hz1 + 0.6 && x > -1.6 && x < C.vx1 + 0.4) || (x > C.vx0 - 0.6 && x < C.vx1 + 0.4 && z > C.hz0 && z < C.entryZ + 1.2);
-}
-
-/** 담 넘기 높이(진행 0~1): 상자 위로 올라섰다가(0.35 m) 울타리를 넘어(1.25 m) 내려선다 */
-function climbHeight(t: number): number {
-  const sm = (x: number) => {
-    const c = Math.min(1, Math.max(0, x));
-    return c * c * (3 - 2 * c);
-  };
-  // 상자 윗면(0.9 m)에 올라서고 → 울타리 위로 몸을 넘겨(+0.45 m) → 내려선다(무릎 굽힘은 자세가 맡는다)
-  if (t < 0.12) return 0;
-  if (t < 0.3) return 0.9 * sm((t - 0.12) / 0.18);
-  if (t < 0.68) return 0.9 + 0.45 * Math.sin(((t - 0.3) / 0.38) * Math.PI);
-  return 0.9 * (1 - sm((t - 0.68) / 0.16));
 }
 
 /** 삽 기울기(삽질 진행 0~1): 들고 있기 → 눈에 꽂기 → 들어 올리기 → 옆으로 던지기 → 다시 들기 */
@@ -247,21 +240,25 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         }
         const ps = follow(p.id, p.x, p.z, p.facing, k);
         e.root.visible = true;
-        // 담 넘기: 상자 위로 폴짝 → 담 너머로 내려선다(높이만 화면에서 만든다)
-        const climb = s.route?.climb?.id === p.id ? s.route.climb.t : -1;
-        const hop = climb >= 0 ? climbHeight(climb) : 0;
-        e.root.position.set(ps.x, hop, ps.z);
+        // 담 넘기·상자 밀기: 규칙과 같은 경로(climbPose·pushPose)로 몸을 옮기고, 자세도 같은 진행(at)에 맞춘다
+        const cl = s.route?.climb?.id === p.id ? s.route.climb : null;
+        const pu = s.route?.push?.id === p.id ? s.route.push : null;
+        const climb = cl ? cl.t : -1;
+        const cp = cl ? climbPose(cl) : null;
+        const pp = pu ? pushPose(pu).elf : null;
+        e.root.position.set(cp?.x ?? pp?.x ?? ps.x, cp?.y ?? 0, cp?.z ?? pp?.z ?? ps.z);
         e.root.rotation.y = ps.yaw;
         const shoveling = s.route?.shovel === p.id;
         const digU = (o.elapsed - (digAt.get(p.id) ?? -9)) / DIG_SEC;
         const digging = digU >= 0 && digU < 1;
-        const wantAct = climb >= 0 ? 'Climb' : shoveling || digging ? (digging ? 'Dig' : 'ShovelReady') : null;
-        if (acting.get(p.id) !== wantAct || (wantAct === 'Dig' && digStarted.get(p.id) !== digAt.get(p.id))) {
-          acting.set(p.id, wantAct);
+        const wantAct = cl ? (cl.out ? 'ClimbOut' : 'Climb') : pu ? 'Push' : shoveling || digging ? (digging ? 'Dig' : 'ShovelReady') : null;
+        if (cl || pu) e.act?.(wantAct, { once: true, at: cl ? cl.t : pu!.t });
+        else if (acting.get(p.id) !== wantAct || (wantAct === 'Dig' && digStarted.get(p.id) !== digAt.get(p.id))) {
           if (wantAct === 'Dig') digStarted.set(p.id, digAt.get(p.id)!);
-          e.act?.(wantAct, { once: wantAct === 'Climb' || wantAct === 'Dig' });
+          e.act?.(wantAct, { once: wantAct === 'Dig' });
         }
-        e.animate(o.elapsed, p.moving && climb < 0 && !digging, {
+        acting.set(p.id, wantAct);
+        e.animate(o.elapsed, p.moving && climb < 0 && !pu && !digging, {
           carry: p.holding !== null ? (s.crate.lifted ? 'heavy' : 'grip') : 'none',
           act: 0,
           tired: needsSwap(s, p),
@@ -303,6 +300,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         } else if (a.kind === 'bolt') ring.position.set(CH2.bolt.x, 0.03, CH2.bolt.z);
         else if (a.kind === 'shovel') ring.position.set(s.route?.shovel ? ps.x : CH2.shovel.x, 0.03, s.route?.shovel ? ps.z : CH2.shovel.z);
         else if (a.kind === 'dig') ring.position.set(CH2.snow.x, 0.03, CH2.snow.z);
+        else if (a.kind === 'push' && s.route) ring.position.set(s.route.box.x, 0.03, s.route.box.z);
         else if (a.kind === 'climb' && s.route) ring.position.set(s.route.box.x, 0.03, s.route.box.z);
         else if (a.kind === 'door') ring.position.set(CH2.door.x, 0.03, CH2.door.z);
         ring.scale.setScalar(0.8 + Math.sin(o.elapsed * 6) * 0.05);
@@ -338,7 +336,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const kc = 1 - Math.exp(-o.frame * 4);
       camTarget.x += (tx - camTarget.x) * kc;
       camTarget.z += (tz - camTarget.z) * kc;
-      const zoom = THREE.MathUtils.lerp(camera.zoom, 1 + interiorFocus * 0.13 - 0.24 * THREE.MathUtils.smoothstep(cz, 12, 22), kc);
+      const zoom = THREE.MathUtils.lerp(camera.zoom, (1 + interiorFocus * 0.13 - 0.24 * THREE.MathUtils.smoothstep(cz, 12, 22)) * TEST_ZOOM, kc);
       if (Math.abs(camera.zoom - zoom) > 0.0001) {
         camera.zoom = zoom;
         camera.updateProjectionMatrix();

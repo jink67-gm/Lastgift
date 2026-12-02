@@ -251,6 +251,7 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'climb':
       return 'pick';
     case 'dig':
+    case 'boxPushed':
       return 'drop';
     case 'bolt':
       return 'switch';

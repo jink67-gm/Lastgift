@@ -83,7 +83,8 @@ export interface ElfView {
    * 연출용: 이름 있는 동작(Wave·Interact·Roll·HitRecieve 등)을 튼다. null이면 걷기·서 있기로 돌아간다.
    * once: 한 번만 하고 마지막 자세에 멈춘다. 없는 동작이면 false
    */
-  act?(clip: string | null, o?: { once?: boolean; speed?: number; fade?: number }): boolean;
+  /** at: 열쇠 자세 동작(담 넘기·밀기·삽질)의 진행(0~1)을 이 값으로 맞춘다(규칙과 같은 박자) */
+  act?(clip: string | null, o?: { once?: boolean; speed?: number; fade?: number; at?: number }): boolean;
   /** 연출용: 고개를 숙인다(0 = 앞, 1 = 발밑을 본다) */
   look?(down: number): void;
   /**

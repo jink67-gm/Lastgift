@@ -81,8 +81,15 @@ export interface Ch2Route {
   /** 다음 삽질까지 남은 시간(초) */
   dig: number;
   /** 상자를 밟고 담을 넘는 중(한 번에 한 명) */
-  climb: { id: string; t: number; fx: number; fz: number; tx: number; tz: number } | null;
+  climb: ClimbState | null;
+  /** E로 상자를 한 번 미는 중(한 번에 한 명) */
+  push: PushState | null;
 }
+
+/** 담 넘기: 출발(fx,fz) → 상자(bx,bz)·울타리 → 내려설 자리(tx,tz). out = 안에서 바깥으로 */
+export interface ClimbState { id: string; t: number; fx: number; fz: number; tx: number; tz: number; bx: number; bz: number; out: boolean }
+/** 상자 밀기: 요정 출발(px,pz), 상자 (bx,bz) → (nbx,nbz), 미는 방향(dx,dz: 축 하나의 단위) */
+export interface PushState { id: string; t: number; px: number; pz: number; bx: number; bz: number; nbx: number; nbz: number; dx: number; dz: number }
 
 export interface SewingInput {
   move: { x: number; y: number };
@@ -117,6 +124,7 @@ export type SewingAction =
   | { kind: 'grab'; handle: HandleIndex }
   | { kind: 'handover'; handle: HandleIndex }
   | { kind: 'climb' }
+  | { kind: 'push' }
   | { kind: 'bolt' }
   | { kind: 'shovel' }
   | { kind: 'dig' }
@@ -171,7 +179,7 @@ export function createSewing(playerIds: readonly string[], layout: SewingLayoutI
     transition: 0,
     delivered: false,
     ...(layout === 'ch2'
-      ? { route: { box: { x: CH2.climbBox.x, z: CH2.climbBox.z }, bolt: false, snow: CH2.snow.layers, gateOpen: false, shovel: null, dig: 0, climb: null } }
+      ? { route: { box: { x: CH2.climbBox.x, z: CH2.climbBox.z }, bolt: false, snow: CH2.snow.layers, gateOpen: false, shovel: null, dig: 0, climb: null, push: null } }
       : {}),
   };
 }
@@ -200,10 +208,11 @@ export function boxAtFence(r: Ch2Route): boolean {
 /** 담을 넘어 내려설 자리(안쪽이면 안, 바깥이면 밖) */
 function climbTarget(s: SewingState, p: CarryPlayer): { x: number; z: number } | null {
   const r = s.route;
-  if (!r || r.climb || !boxAtFence(r)) return null;
+  if (!r || r.climb || r.push || !boxAtFence(r)) return null;
   const inside = p.z < CH2.fence.z;
   if (!inside) {
-    // 바깥: 상자 바로 뒤(남쪽)나 옆에 서서 → 안쪽 상자 맞은편으로
+    // 바깥: 상자 바로 뒤(남쪽)에 서서 → 안쪽 상자 맞은편으로(옆에 서면 상자를 민다)
+    if (p.z < r.box.z + CH2.climbBox.half * 0.5 || Math.abs(p.x - r.box.x) > CH2.climbBox.half + 0.15) return null;
     if (Math.hypot(p.x - r.box.x, p.z - r.box.z) > CH2.climbBox.half + ELF_R + 0.45) return null;
     return { x: r.box.x, z: CH2.fence.z - 0.85 };
   }
@@ -212,30 +221,107 @@ function climbTarget(s: SewingState, p: CarryPlayer): { x: number; z: number } |
   return { x: r.box.x, z: r.box.z + CH2.climbBox.half + ELF_R + 0.15 };
 }
 
-/** 밀 때 걸음 빠르기 비율 */
-const PUSH_SLOW = 0.55;
+/** 담 넘기 몸 높이 기준: 상자 윗면, 울타리 위로 몸을 넘길 때 발 높이(다리를 접어 발이 울타리 위를 지난다) */
+const BOX_TOP = CH2.climbBox.half * 2;
+const VAULT_Y = 1.08;
+type ClimbWay = readonly (readonly [u: number, z: number, y: number])[];
+/** 담 넘기 경로(진행 0~1 → 줄 방향 z·발 높이 y). 몸 자세(littleElf 'Climb'·'ClimbOut')가 같은 박자로 움직인다 */
+function climbWay(c: ClimbState): ClimbWay {
+  const F = CH2.fence.z;
+  const front = F + CH2.fence.t / 2 + ELF_R * 0.6; // 상자 위, 울타리 바로 앞
+  if (!c.out) {
+    return [
+      [0, c.fz, 0],
+      [0.14, c.fz, 0], // 웅크려 손을 뻗는다
+      [0.36, c.bz + 0.05, BOX_TOP], // 한 발씩 상자 위로
+      [0.46, front, BOX_TOP], // 울타리 앞으로 다가서 두 손으로 울타리 위를 짚는다
+      [0.64, F, VAULT_Y], // 두 다리를 접어 몸을 넘긴다
+      [0.76, F - 0.35, 0.7], // 다리를 펴며 내려와
+      [0.86, c.tz, 0], // 무릎을 굽혀 착지
+      [1, c.tz, 0],
+    ];
+  }
+  return [
+    [0, c.fz, 0],
+    [0.12, c.fz, 0], // 웅크려 두 팔을 위로
+    [0.28, F - 0.24, 0.36], // 아래 가로대에 한 발, 두 손으로 울타리 위를 잡는다
+    [0.46, F, VAULT_Y], // 끌어올려 다리를 접어 넘긴다
+    [0.6, front, BOX_TOP], // 상자 위에 웅크려 내려앉고
+    [0.72, c.bz + 0.12, BOX_TOP], // 상자 끝까지 걸어
+    [0.86, c.tz, 0], // 폴짝 뛰어내린다
+    [1, c.tz, 0],
+  ];
+}
 
-/** 요정이 delta만큼 걸으면 나무 상자에 부딪히는가 → 상자를 민 새 자리(못 밀면 null). 주로 미는 축 하나로만 움직인다 */
-function pushBox(s: SewingState, p: CarryPlayer, delta: { x: number; z: number }, others: readonly CarryPlayer[]): { x: number; z: number } | null {
-  const r = s.route!;
-  const box = boxCollider(r.box);
-  const ahead = { x: p.x + delta.x * 4, z: p.z + delta.z * 4 };
-  if (!overlaps(ahead, ELF_R, box)) return null;
-  // 상자 가운데 쪽으로 걸을 때만(옆으로 스치면 밀지 않는다)
-  const to = { x: r.box.x - p.x, z: r.box.z - p.z };
-  const along = (to.x * delta.x + to.z * delta.z) / (Math.hypot(to.x, to.z) * Math.hypot(delta.x, delta.z) || 1);
-  if (along < 0.5) return null;
-  const k = PUSH_SLOW;
-  const nb = Math.abs(to.x) > Math.abs(to.z) ? { x: r.box.x + delta.x * k, z: r.box.z } : { x: r.box.x, z: r.box.z + delta.z * k };
+/** 담 넘기 중 발 위치(x,z)와 높이(y). 규칙과 화면이 함께 쓴다 */
+export function climbPose(c: ClimbState): { x: number; z: number; y: number } {
+  const way = climbWay(c);
+  const t = Math.min(1, Math.max(0, c.t));
+  let i = 0;
+  while (i < way.length - 2 && t > way[i + 1]![0]) i++;
+  const [u0, z0, y0] = way[i]!;
+  const [u1, z1, y1] = way[i + 1]!;
+  const f0 = Math.min(1, Math.max(0, (t - u0) / (u1 - u0)));
+  const f = f0 * f0 * (3 - 2 * f0);
+  // 옆으로는 상자 줄에 맞춰 들어서고(처음 칸), 내려설 때 목표 x로
+  const xin = Math.min(1, t / 0.36);
+  const x = c.fx + (c.bx - c.fx) * (xin * xin * (3 - 2 * xin));
+  return { x: t > 0.8 ? x + (c.tx - x) * Math.min(1, (t - 0.8) / 0.06) : x, z: z0 + (z1 - z0) * f, y: y0 + (y1 - y0) * f };
+}
+
+/** E로 한 번 밀 때 상자가 가는 거리(m)와 걸리는 시간(초) */
+export const PUSH_STEP = 1.0;
+export const PUSH_SEC = 0.8;
+
+/** 상자가 nb 자리에 놓일 수 있는가(벽·울타리·상자·다른 요정) */
+function boxFits(s: SewingState, nb: { x: number; z: number }, pusher: string): boolean {
   const c = boxCollider(nb);
   const L = layoutOf(s);
   const h = CH2.climbBox.half;
-  if (nb.x - h < L.bounds.minX || nb.x + h > L.bounds.maxX || nb.z - h < L.bounds.minZ || nb.z + h > L.bounds.maxZ) return null;
-  if (worldColliders(s).some((w) => colliderOverlap(c, w))) return null;
-  if (obbOverlaps(crateObb(s.crate), c)) return null;
-  const all = [...others, ...s.players.slice(others.length + 1)];
-  if (all.some((q) => q.connected && q.id !== p.id && overlaps(q, ELF_R, c))) return null;
-  return nb;
+  if (nb.x - h < L.bounds.minX || nb.x + h > L.bounds.maxX || nb.z - h < L.bounds.minZ || nb.z + h > L.bounds.maxZ) return false;
+  if (worldColliders(s).some((w) => colliderOverlap(c, w))) return false;
+  if (obbOverlaps(crateObb(s.crate), c)) return false;
+  return !s.players.some((q) => q.connected && q.id !== pusher && overlaps(q, ELF_R, c));
+}
+
+/** 빈손 요정이 상자 한 면 앞에 서 있으면 → 그 면에서 반대쪽으로 한 번 민 자리(못 밀면 null) */
+function pushTarget(s: SewingState, p: CarryPlayer): Omit<PushState, 'id' | 't'> | null {
+  const r = s.route;
+  if (!r || r.climb || r.push || p.holding !== null) return null;
+  const h = CH2.climbBox.half;
+  const to = { x: r.box.x - p.x, z: r.box.z - p.z };
+  const alongX = Math.abs(to.x) > Math.abs(to.z);
+  const main = alongX ? to.x : to.z;
+  const minor = alongX ? to.z : to.x;
+  if (Math.abs(main) > h + ELF_R + 0.4 || Math.abs(minor) > h + 0.05) return null;
+  const dx = alongX ? Math.sign(main) : 0;
+  const dz = alongX ? 0 : Math.sign(main);
+  // 막히기 전까지 얼마나 갈 수 있나(조금씩 늘려 본다)
+  let d = 0;
+  for (let step = 0.02; step <= PUSH_STEP + 1e-9; step += 0.02) {
+    if (!boxFits(s, { x: r.box.x + dx * step, z: r.box.z + dz * step }, p.id)) break;
+    d = step;
+  }
+  let nb = { x: r.box.x + dx * d, z: r.box.z + dz * d };
+  // 울타리에 닿으면 딱 붙인다(밟고 넘을 수 있게)
+  if (dz !== 0 && Math.abs(nb.z - BOX_AT_FENCE_Z) < 0.16) nb = { x: nb.x, z: BOX_AT_FENCE_Z };
+  if (Math.hypot(nb.x - r.box.x, nb.z - r.box.z) < 0.08) return null;
+  return { px: p.x, pz: p.z, bx: r.box.x, bz: r.box.z, nbx: nb.x, nbz: nb.z, dx, dz };
+}
+
+/** 밀기 진행(0~1) → 상자 위치와 미는 요정 위치 */
+export function pushPose(ps: PushState): { box: { x: number; z: number }; elf: { x: number; z: number } } {
+  const t = Math.min(1, Math.max(0, ps.t));
+  // 몸을 기울여 손을 대고(0~0.2) → 밀고(0.2~0.85) → 멈춘다
+  const f0 = Math.min(1, Math.max(0, (t - 0.2) / 0.65));
+  const f = f0 * f0 * (3 - 2 * f0);
+  const box = { x: ps.bx + (ps.nbx - ps.bx) * f, z: ps.bz + (ps.nbz - ps.bz) * f };
+  const gap = CH2.climbBox.half + ELF_R + 0.04;
+  const hold = { x: box.x - ps.dx * gap, z: box.z - ps.dz * gap };
+  const a0 = Math.min(1, t / 0.2);
+  const a = a0 * a0 * (3 - 2 * a0);
+  const start = { x: ps.px + (ps.bx - ps.dx * gap - ps.px) * a, z: ps.pz + (ps.bz - ps.dz * gap - ps.pz) * a };
+  return { box, elf: t < 0.2 ? start : hold };
 }
 
 /** 상자(축 정렬) 하나와 다른 충돌체가 겹치는가 */
@@ -252,7 +338,7 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
   if (!p || !p.connected || s.delivered) return { kind: 'none' };
   if (p.holding !== null) return { kind: 'release' };
   const r = s.route;
-  if (r?.climb?.id === p.id) return { kind: 'none' };
+  if (r?.climb?.id === p.id || r?.push?.id === p.id) return { kind: 'none' };
   // 삽을 든 요정: 눈더미 앞이면 퍼내고, 아니면 삽을 울타리에 다시 기대 둔다
   if (r && r.shovel === p.id) return r.snow > 0 && dist(p, CH2.snow) <= CH2.snow.range ? { kind: 'dig' } : { kind: 'shovel' };
   const options: { d: number; a: SewingAction }[] = [];
@@ -268,6 +354,7 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
     if (r.shovel === null && r.snow > 0 && p.z > CH2.fence.z && dist(p, CH2.shovel) <= CH2.shovel.range) options.push({ d: dist(p, CH2.shovel), a: { kind: 'shovel' } });
     if (climbTarget(s, p)) options.push({ d: 0.5, a: { kind: 'climb' } });
   }
+  if (r && pushTarget(s, p)) options.push({ d: 0.55, a: { kind: 'push' } });
   if (!s.route && L.door && L.latch && !s.door.latched) {
     const dl = dist(p, L.latch);
     if (dl <= L.latch.range) options.push({ d: dl, a: { kind: 'latch' } });
@@ -466,8 +553,13 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       s = releaseHolder(s, p, fx);
     } else if (a.kind === 'climb' && s.route) {
       const to = climbTarget(s, p)!;
-      s = { ...s, route: { ...s.route, climb: { id: p.id, t: 0, fx: p.x, fz: p.z, tx: to.x, tz: to.z } } };
+      const b = s.route.box;
+      s = { ...s, route: { ...s.route, climb: { id: p.id, t: 0, fx: p.x, fz: p.z, tx: to.x, tz: to.z, bx: b.x, bz: b.z, out: p.z < CH2.fence.z } } };
       fx.push({ type: 'climb', playerId: p.id });
+    } else if (a.kind === 'push' && s.route) {
+      const pt = pushTarget(s, p)!;
+      s = { ...s, route: { ...s.route, push: { id: p.id, t: 0, ...pt } } };
+      fx.push({ type: 'boxPushed' });
     } else if (a.kind === 'bolt' && s.route) {
       s = { ...s, route: { ...s.route, bolt: true } };
       fx.push({ type: 'bolt', playerId: p.id });
@@ -495,11 +587,21 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     if (r.climb) {
       const c = r.climb;
       const t = c.t + dt / CH2.climbSec;
-      // 웅크렸다가(0~0.1) 상자로 올라서 울타리를 넘어(~0.68) 내려선다(~0.84): 몸 자세는 화면(littleElf 'Climb')이 같은 박자로 만든다
-      const f = Math.min(1, Math.max(0, (t - 0.1) / 0.74));
-      const k = f * f * (3 - 2 * f);
-      s = { ...s, players: s.players.map((q) => (q.id === c.id ? { ...q, x: c.fx + (c.tx - c.fx) * k, z: c.fz + (c.tz - c.fz) * k, facing: Math.atan2(c.tx - c.fx, c.tz - c.fz), moving: true } : q)) };
+      // 상자 → 울타리 → 착지 경로(climbPose): 몸 자세는 화면(littleElf 'Climb'·'ClimbOut')이 같은 박자로 만든다
+      const cp = climbPose({ ...c, t });
+      s = { ...s, players: s.players.map((q) => (q.id === c.id ? { ...q, x: cp.x, z: cp.z, facing: c.out ? 0 : Math.PI, moving: false } : q)) };
       r = { ...r, climb: t >= 1 ? null : { ...c, t } };
+    }
+    if (r.push) {
+      const ps = r.push;
+      const t = ps.t + dt / PUSH_SEC;
+      const pp = pushPose({ ...ps, t });
+      // 미는 사이 다른 요정이 앞을 막으면 거기서 멈춘다
+      const blocked = s.players.some((q) => q.connected && q.id !== ps.id && overlaps(q, ELF_R, boxCollider(pp.box)));
+      const box = blocked ? r.box : pp.box;
+      const elf = blocked ? { x: r.box.x - ps.dx * (CH2.climbBox.half + ELF_R + 0.04), z: r.box.z - ps.dz * (CH2.climbBox.half + ELF_R + 0.04) } : pp.elf;
+      s = { ...s, players: s.players.map((q) => (q.id === ps.id ? { ...q, x: elf.x, z: elf.z, facing: Math.atan2(ps.dx, ps.dz), moving: false } : q)) };
+      r = { ...r, box, push: t >= 1 || blocked ? null : { ...ps, t } };
     }
     if (!r.gateOpen && r.bolt && r.snow <= 0) {
       r = { ...r, gateOpen: true };
@@ -527,11 +629,10 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
   const carriers = s.players.filter((p) => p.holding !== null);
   const L = layoutOf(s);
   const freeBlockers: Collider[] = [...world, ...(L.benchCollider ? [L.benchCollider] : []), crateObb(s.crate), ...carriers.map((c) => ({ kind: 'circle', x: c.x, z: c.z, r: ELF_R }) as Collider)];
-  const climber = s.route?.climb?.id;
-  let pushed = false;
+  const busy = new Set([s.route?.climb?.id, s.route?.push?.id]);
   const moved: CarryPlayer[] = [];
   for (const p of s.players) {
-    if (p.holding !== null || !p.connected || p.id === climber) {
+    if (p.holding !== null || !p.connected || busy.has(p.id)) {
       moved.push(p);
       continue;
     }
@@ -542,22 +643,11 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       continue;
     }
     const delta = { x: g.x * FREE_SPEED * dt, z: g.z * FREE_SPEED * dt };
-    // 2장: 나무 상자를 향해 걸으면 상자를 민다(조금 느리게, 벽·울타리·다른 요정에 막히면 멈춘다)
-    if (s.route) {
-      const nb = pushBox(s, p, delta, moved);
-      if (nb) {
-        s = { ...s, route: { ...s.route, box: nb } };
-        pushed = true;
-        delta.x *= PUSH_SLOW;
-        delta.z *= PUSH_SLOW;
-      }
-    }
     const blockers = s.route ? [...freeBlockers, boxCollider(s.route.box)] : freeBlockers;
     const next = moveCircle(p, delta, ELF_R, blockers, L.bounds);
     moved.push({ ...p, x: next.x, z: next.z, facing: Math.atan2(g.x, g.z), moving: true });
   }
   s = { ...s, players: moved };
-  if (pushed) fx.push({ type: 'boxPushed' });
 
   // 5) 체력: 무게를 든 사람만 준다. 0이면 그 자리에 내려놓는다
   s = {

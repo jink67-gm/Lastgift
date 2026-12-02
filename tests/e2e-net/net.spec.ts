@@ -199,7 +199,7 @@ test('두 기기: 초대 링크로 연결 → 덧문 앞에서 함께 들고 →
     const g0 = grip(pose, 0), g1 = grip(pose, 1);
     const next = {
       ...cur,
-      route: { ...(cur as unknown as { route: Record<string, unknown> }).route, bolt: true, snow: 0, gateOpen: true, shovel: null, climb: null },
+      route: { ...(cur as unknown as { route: Record<string, unknown> }).route, bolt: true, snow: 0, gateOpen: true, shovel: null, climb: null, push: null },
       crate: { ...cur.crate, ...pose, lifted: true, place: 'ground' },
       handles: ['p0', 'p1'],
       players: cur.players.map((p) => (p.id === 'p0' ? { ...p, ...g0, holding: 0 } : { ...p, ...g1, holding: 1 })),
