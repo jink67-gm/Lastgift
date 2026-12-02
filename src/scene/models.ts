@@ -17,6 +17,8 @@ export const MODEL_FILES = {
   santa: 'custom/santa.glb',
   // 유나: 사용자가 준 에셋(Idle·Walk·WindowLook·DrawSeated·ShowSketch, 스케치북·연필 포함)
   yuna: 'custom/yuna.glb',
+  // 지우: 사용자가 준 에셋(Idle·Walk·Wave·Point·ShowCard, 카드 포함)
+  jiwoo: 'custom/jiwoo.glb',
   cabinWall: 'kenney-holiday/cabin-wall.glb',
   cabinCorner: 'kenney-holiday/cabin-corner.glb',
   cabinDoorway: 'kenney-holiday/cabin-doorway.glb',
@@ -47,6 +49,11 @@ export const MODEL_FILES = {
 
 export type ModelName = keyof typeof MODEL_FILES;
 
+/** 영상 촬영(?cinema)에만 쓰는 모델: 게임에서는 불러오지 않는다(영상은 미리 렌더한 파일로 재생) */
+const CINEMA_ONLY: readonly ModelName[] = ['jiwoo'];
+/** 게임이 처음에 불러오는 모델 */
+export const GAME_MODELS = (Object.keys(MODEL_FILES) as ModelName[]).filter((n) => !CINEMA_ONLY.includes(n));
+
 export class Models {
   private constructor(
     private readonly loaded: Map<ModelName, GLTF>,
@@ -54,7 +61,7 @@ export class Models {
   ) {}
 
   /** 모두 불러온다. 실패한 것은 failed에 남기고 나머지로 계속한다 */
-  static async load(names: readonly ModelName[] = Object.keys(MODEL_FILES) as ModelName[], base = import.meta.env.BASE_URL): Promise<Models> {
+  static async load(names: readonly ModelName[] = GAME_MODELS, base = import.meta.env.BASE_URL): Promise<Models> {
     const loader = new GLTFLoader();
     const loaded = new Map<ModelName, GLTF>();
     const failed: ModelName[] = [];

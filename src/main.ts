@@ -43,6 +43,19 @@ async function startPage(models: Models, page: number, opts?: Opts): Promise<voi
   else (await import('./game/finale')).startFinale(models, page === 6 ? 6 : 5, opts);
 }
 
+// 영상 촬영(개발용): ?cinema=intro1 — 미리 렌더하는 애니메이션 장면(scripts/render-cinema.mjs가 프레임을 뽑는다)
+const cinema = q.get('cinema');
+if (cinema) {
+  void Models.load(['yuna', 'jiwoo', 'littleElf', 'santa']).then(async (models) => {
+    loading.remove();
+    if (cinema === 'probe') (window as unknown as Record<string, unknown>).__probe = (await import('./cinema/probe')).probe(models);
+    else {
+      const { onWhaleArt } = await import('./ui/storybook');
+      await new Promise<void>((r) => onWhaleArt(r)); // 고래 그림을 먼저 불러 둔다
+      (await import('./cinema/intro1')).startIntro1(models);
+    }
+  });
+} else
 void Models.load().then(async (models) => {
   if (models.failed.length) console.warn('모델을 불러오지 못해 기본 도형으로 대신합니다:', models.failed.join(', '));
   (window as unknown as Record<string, unknown>).__lastgiftModels = { failed: [...models.failed] };

@@ -39,6 +39,7 @@ import { createMapView } from '../ui/mapView';
 import { createOffscreenMarks } from '../ui/offscreen';
 import { createSettingsUi } from '../ui/settings';
 import { createStorybook, drawWhale, onWhaleArt, type Storybook } from '../ui/storybook';
+import { createCinemaPlayer } from '../ui/cinemaPlayer';
 import { toSewingInput } from './chapter2';
 import { storyFor, type StoryOptions } from './story';
 
@@ -246,7 +247,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   });
   // 이야기 모드는 이 시도에서 1장에 처음 들어올 때만(시험은 &intro일 때만)
   const wantStory = sto.story ? !sto.introSeen(run.state.runId, 1) && (!params.has('test') || params.has('intro')) : !hadSave && (!params.has('test') || params.has('story'));
-  let story: Storybook | null = wantStory ? createStorybook(document) : null;
+  // 장 시작 영상(미리 렌더한 애니메이션, 못 틀면 그림책)
+  let story: Storybook | null = wantStory ? createCinemaPlayer(document, 'intro1', () => createStorybook(document)) : null;
   if (story) sto.markIntro(run.state.runId, 1);
   const begin = () => {
     run.dispatch({ type: 'start', at: performance.now() });

@@ -350,7 +350,7 @@ function yardGate(g: YardGate, paint: string): { group: THREE.Group; leaf: THREE
 }
 
 /** 빨간 우체통(갈림길 길잡이): 둥근 머리 기둥형 */
-function postBox(): THREE.Group {
+export function postBox(): THREE.Group {
   const g = new THREE.Group();
   const red = std('#c8282e', { roughness: 0.55 });
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 2.2, 20), red);
