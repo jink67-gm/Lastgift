@@ -33,6 +33,9 @@ for (let i = 0; i < frames; i++) {
 await browser.close();
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', join(dir, 'f%05d.jpg'),
   '-c:v', 'libx264', '-preset', 'slow', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(out, `${name}.mp4`)], { stdio: 'inherit' });
+// WebM(VP9): H.264가 없는 브라우저(오픈소스 Chromium 등)용
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', join(dir, 'f%05d.jpg'),
+  '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-row-mt', '1', '-pix_fmt', 'yuv420p', join(out, `${name}.webm`)], { stdio: 'inherit' });
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(dir, 'f00030.jpg'), '-q:v', '4', join(out, `${name}.jpg`)], { stdio: 'inherit' });
 rmSync(dir, { recursive: true, force: true });
 console.log(`완료: ${join(out, `${name}.mp4`)}`);

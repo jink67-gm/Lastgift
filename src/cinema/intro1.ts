@@ -256,11 +256,11 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const lerpV = (a: THREE.Vector3, b: THREE.Vector3, k: number) => a.clone().lerp(b, k);
 
 export function startIntro1(models: Models, host: HTMLElement = document.body): Intro1 {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: !new URLSearchParams(location.search).has('noaa'), preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(WIDTH, HEIGHT, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !new URLSearchParams(location.search).has('noshadow');
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.cssText = 'width:100vw;height:56.25vw;max-height:100vh;max-width:177.78vh;display:block;margin:auto;background:#000';
   document.body.style.cssText = 'margin:0;background:#000;display:grid;place-items:center;height:100vh';
@@ -269,13 +269,12 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(35, WIDTH / HEIGHT, 0.05, 200);
   scene.add(camera);
-  // 검은 화면 넘기기(사진기 앞 판)
-  const fadeMat = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0, depthTest: false, depthWrite: false });
-  fadeMat.userData.outlineParameters = { visible: false };
-  const fader = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), fadeMat);
-  fader.position.z = -0.2;
-  fader.renderOrder = 999;
-  camera.add(fader);
+  // 검은 화면 넘기기: 그린 뒤 밝기만 낮춘다(받을 때는 픽셀에, 미리 보기는 캔버스 위 검은 막으로).
+  // (사진기 앞에 깊이 검사 없는 판을 두면 소프트웨어 렌더에서 다음 프레임들이 깨졌다)
+  let fadeNow = 0;
+  const veil = document.createElement('div');
+  veil.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none';
+  host.appendChild(veil);
 
   // ═══ 1. 교실 창가 의자(오후) ═══
   const classroom = new THREE.Group();
@@ -394,7 +393,7 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
       g.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58);
       g.stroke();
     }
-  }), { transparent: true, depthTest: false }));
+  }), { transparent: true, depthWrite: false }));
   burst.renderOrder = 50;
   burst.visible = false;
   classroom.add(stub, tip, burst);
@@ -638,6 +637,7 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
   const tipVel = new THREE.Vector3();
   /** 유나: 그리기 동작 위에 고개 숙이기(sad 0~1), 연필 숨기기·몽당연필 쥐기 */
   const yunaPose = (sad: number) => {
+    if (cur !== 1) burst.visible = false;
     yuna.turn('Spine', AX.x, 0.22 * sad);
     yuna.turn('Head', AX.x, 0.35 * sad);
     const pencil = yuna.bone('Pencil');
@@ -645,7 +645,7 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
       pencil.updateMatrixWorld(true);
       pencil.matrixWorld.decompose(stub.position, stub.quaternion, tmp);
       stub.position.sub(classroom.position);
-      pencil.scale.setScalar(0.0001);
+      pencil.scale.setScalar(1e-8); // 묶음 자세 배율이 1e-5라 그보다 훨씬 작게(크게 두면 거꾸로 커진다)
       pencil.updateMatrixWorld(true);
     }
   };
@@ -719,7 +719,7 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
     set: classroom,
     cam: (u, l) => ({ p: lerpV(v(-0.45, 1.42, 1.75), v(-0.5, 1.4, 1.5), u / l), q: v(-0.72, 1.45, -0.3), fov: 30 }),
     tick: (u) => {
-      yunaPose(0.25 * ease(u / 1.2));
+      yunaPose(0.55 * ease(u / 1.2));
       jiwooSit(0.1, 0);
     },
   });
@@ -933,6 +933,30 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
     cur = -1;
     for (const a of actors) a.reset();
   }
+  // 프레임 받기: 그린 직후 픽셀을 바로 읽는다(캔버스 toDataURL은 소프트웨어 렌더에서 몇 프레임 늦은 그림을 줄 때가 있었다)
+  const grabCanvas = document.createElement('canvas');
+  grabCanvas.width = WIDTH;
+  grabCanvas.height = HEIGHT;
+  const grabCtx = grabCanvas.getContext('2d')!;
+  const pixels = new Uint8Array(WIDTH * HEIGHT * 4);
+  const image = grabCtx.createImageData(WIDTH, HEIGHT);
+  function grab(): string {
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, WIDTH, HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const row = WIDTH * 4;
+    for (let y = 0; y < HEIGHT; y++) image.data.set(pixels.subarray((HEIGHT - 1 - y) * row, (HEIGHT - y) * row), y * row);
+    if (fadeNow > 0) {
+      const k = 1 - fadeNow;
+      const d = image.data;
+      for (let i = 0; i < d.length; i += 4) {
+        d[i] = d[i]! * k;
+        d[i + 1] = d[i + 1]! * k;
+        d[i + 2] = d[i + 2]! * k;
+      }
+    }
+    grabCtx.putImageData(image, 0, 0);
+    return grabCanvas.toDataURL('image/jpeg', 0.93);
+  }
   function step(capture = false, draw = true): string | null {
     const dt = 1 / FPS;
     let i = shots.length - 1;
@@ -957,13 +981,24 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
     const night = shots[7]!.at;
     let fade = Math.max(edge(night, 0.6), seg(t, total - 1.0, total - 0.1), 1 - seg(t, 0, 0.6));
     for (const s of shots) if (s.at > 0 && s.at !== night) fade = Math.max(fade, edge(s.at, 0.12) * 0.6);
-    fadeMat.opacity = fade;
-    if (draw) outline.render(scene, camera);
+    fadeNow = fade;
+    veil.style.opacity = String(fade);
+    if (draw) {
+      // 매 프레임 깨끗이 지우고 그린다(소프트웨어 렌더에서 지움이 빠져 앞 프레임이 남던 문제)
+      renderer.setRenderTarget(null);
+      renderer.state.buffers.color.setMask(true);
+      renderer.state.buffers.depth.setMask(true);
+      renderer.state.buffers.depth.setTest(true);
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear(true, true, true);
+      outline.render(scene, camera);
+    }
     t += dt;
-    return capture ? renderer.domElement.toDataURL('image/jpeg', 0.93) : null;
+    return capture ? grab() : null;
   }
   reset();
   const api: Intro1 = { duration: total, reset, step, time: () => t };
+  (window as unknown as Record<string, unknown>).__cinemaDbg = () => ({ t, fade: fadeNow, cur, camY: camera.position.y, yuna: ['Hips', 'Spine', 'Head', 'HandR', 'Sketchbook'].map((n) => yuna.at(n).toArray().map((x) => +x.toFixed(2))), autoClear: renderer.autoClear, rt: renderer.getRenderTarget() ? 'rt' : null, vp: renderer.getViewport(new THREE.Vector4()).toArray(), sc: renderer.getScissorTest(), xr: renderer.xr.isPresenting, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs?.length, near: camera.near, far: camera.far, sets: sets.map((x) => x.visible), clsPos: classroom.position.toArray(), camPos: camera.position.toArray().map((x) => +x.toFixed(2)) });
   (window as unknown as Record<string, unknown>).__cinema = api;
   // 미리 보기: 주소에 &t=초면 그 시각까지 돌려 멈추고, &drive면 밖(렌더 스크립트)에서 진행, 아니면 실시간으로 재생
   const q = new URLSearchParams(location.search);
