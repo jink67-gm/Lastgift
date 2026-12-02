@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createChapter1, planAction, SACK, step, type Ch1State } from '../../src/core/chapter1';
+import { createChapter1, planAction, step, type Ch1State } from '../../src/core/chapter1';
 import { CH1_HOUSES, GATES, LANDMARKS, LANE_HALF, MAP_FEATURES, PORCH_STEPS, STREETS, W, YARD, gateById, mailboxOf, porchGroundY, toLane } from '../../src/data/chapter1';
 
 const DT = 1 / 60;
@@ -46,7 +46,7 @@ describe('1장 공간', () => {
     const profiles = [3.5, 3.1, 2.25, 1.1].map((depth) => porchGroundY(W(YARD.back - depth, 0)));
     expect(profiles).toEqual([0, ...PORCH_STEPS.map((step) => step.height)]);
     const onLanding = at(createChapter1(['p0', 'p1']), 'p0', YARD.back - 0.6, 0);
-    expect(planAction(onLanding, 'p0')).toEqual({ kind: 'place', itemId: SACK });
+    expect(planAction(onLanding, 'p0')).toEqual({ kind: 'place', itemId: 'sketchbook' });
     expect(porchGroundY(W(YARD.back - 0.9, 2.19))).toBe(PORCH_STEPS[2].height);
     expect(porchGroundY(W(YARD.back - 0.9, 2.5))).toBe(0);
   });
@@ -86,13 +86,13 @@ describe('1장 규칙', () => {
     // 닫힌 대문: 곧장 위로 못 들어간다
     s = walkTo(s, 46, 8.6, 3).state;
     expect(toLane(s.players[0]!).s).toBeLessThan(YARD.front);
-    // 자루를 멘 채로도 대문 앞에서 행동 → 빗장이 풀려 열린다(지도·내려놓기보다 먼저)
+    // 선물을 든 채로도 대문 앞에서 행동 → 빗장이 풀려 열린다(지도·내려놓기보다 먼저)
     expect(planAction(s, 'p0')).toEqual({ kind: 'gate', gateId: 'yuna' });
     const o = press(s);
     expect(o.events).toEqual([{ type: 'gateOpened', playerId: 'p0' }]);
     s = o.state;
     expect(s.gateOpen).toBe(true);
-    expect(s.items.find((i) => i.id === SACK)!.carriedBy).toBe('p0');
+    expect(s.items.find((i) => i.id === 'sketchbook')!.carriedBy).toBe('p0');
     expect(planAction(s, 'p0').kind).not.toBe('gate');
     r = walkTo(s, 45.3, 9.1, 4);
     expect(r.events.filter((e) => e === 'found')).toEqual(['found']);
@@ -122,9 +122,10 @@ describe('1장 규칙', () => {
     const s = walkPath(createChapter1(['p0', 'p1']), [[-4, 0], [18.6, 1.5], [30, 1.5]], 6).state;
     expect(toLane(s.players[0]!).s).toBeLessThan(STREETS.X.s1);
   });
-  it('빈손 요정(2P)은 지도를 편다. 편 동안은 움직이지 않고, 한 번 더 누르면 접는다', () => {
+  it('빈손 요정은 지도를 편다. 편 동안은 움직이지 않고, 한 번 더 누르면 접는다', () => {
     let s = createChapter1(['p0', 'p1']);
-    // 자루 속 선물은 집을 수 없다 → 2P는 빈손이라 지도를 편다
+    // 2P의 선물은 1P가 대신 들어 준 상태(2P 빈손)
+    s = { ...s, items: s.items.map((i) => (i.id === 'pencils' ? { ...i, carriedBy: 'p0' } : i)) };
     expect(planAction(s, 'p1')).toEqual({ kind: 'map', open: true });
     let r = step(s, { p0: idle, p1: { ...idle, actionDown: true } }, DT);
     expect(r.events).toEqual([{ type: 'map', playerId: 'p1', open: true }]);
@@ -135,22 +136,22 @@ describe('1장 규칙', () => {
     r = step(s, { p0: idle, p1: { ...idle, actionDown: true } }, DT);
     expect(r.state.players[1]!.mapOpen).toBe(false);
   });
-  it('1P는 물고기 자루를 멘 채 시작하고, 자루를 멘 요정은 지도를 펴지 못한다(내려놓기만). 내려놓은 자루는 누구든 다시 멘다', () => {
+  it('두 요정이 유나의 선물을 하나씩 든 채 시작하고(자루 없음), 선물을 든 요정은 지도를 펴지 못한다(내려놓기만). 내려놓은 선물은 누구든 다시 든다', () => {
     let s = createChapter1(['p0', 'p1']);
-    expect(s.packed).toBe(true);
-    expect(s.items.find((i) => i.id === SACK)!.carriedBy).toBe('p0');
+    expect(s.items.map((i) => [i.id, i.carriedBy])).toEqual([['sketchbook', 'p0'], ['pencils', 'p1']]);
     expect(['drop', 'blocked']).toContain(planAction(s, 'p0').kind);
     s = step(s, { p0: { ...idle, actionDown: true }, p1: idle }, DT).state;
-    const sack = s.items.find((i) => i.id === SACK)!;
-    expect(sack.carriedBy).toBeNull();
-    s = at(s, 'p1', toLane(sack).s - 0.6, toLane(sack).t, 0);
-    s = { ...s, players: s.players.map((q) => (q.id === 'p1' ? { ...q, facing: Math.atan2(sack.x - q.x, sack.z - q.z) } : q)) };
-    expect(planAction(s, 'p1')).toEqual({ kind: 'pick', itemId: SACK });
+    const g = s.items.find((i) => i.id === 'sketchbook')!;
+    expect(g.carriedBy).toBeNull();
+    s = { ...s, items: s.items.map((i) => (i.id === 'pencils' ? { ...i, carriedBy: null, ...W(-12, 3) } : i)) };
+    s = at(s, 'p1', toLane(g).s - 0.6, toLane(g).t, 0);
+    s = { ...s, players: s.players.map((q) => (q.id === 'p1' ? { ...q, facing: Math.atan2(g.x - q.x, g.z - q.z) } : q)) };
+    expect(planAction(s, 'p1')).toEqual({ kind: 'pick', itemId: 'sketchbook' });
   });
 });
 
 import { gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, throwTarget, CAUGHT_PAUSE, GAZE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
-import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, SENSOR_MELT, THROW, UNPACK_SEC, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
+import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, SENSOR_MELT, THROW, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
 
 /** 골목 좌표에 요정을 세운 상태 */
 function at(s: Ch1State, id: string, ls: number, lt: number, facing = Math.PI * 1.25): Ch1State {
@@ -256,7 +257,7 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     const o = open.players[0]!;
     expect(Math.hypot(a1.x - o.x, a1.z - o.z)).toBeLessThan(Math.hypot(a2.x - o.x, a2.z - o.z) * 0.7);
   });
-  it('들키면 검은 화면 동안 모두 멈추고, 가장 깜깜할 때 들킨 요정은 (멘 자루와 함께) 대문 앞으로. 밝아지면 유나는 다시 그림부터', () => {
+  it('들키면 검은 화면 동안 모두 멈추고, 가장 깜깜할 때 들킨 요정은 (든 선물과 함께) 대문 앞으로. 밝아지면 유나는 다시 그림부터', () => {
     let s = at(looking(), 'p0', 46, 0);
     let r = step(s, { p0: walkRight, p1: idle }, DT);
     s = r.state;
@@ -277,11 +278,23 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(gazeOf(s).phase).toBe('away');
     expect(s.caughtIds).toEqual([]);
   });
-  it('눈더미에서 초인종을 맞히고 장작까지 이동한 뒤 양동이로 시선을 돌려 두 선물을 배달한다', () => {
+  it('던질 요정은 선물을 내려놓고 눈을 뭉쳐 초인종을 맞히고, 둘이 숨어 다가가 현관에 선물을 하나씩 놓는다', () => {
     const thrower = W(44.6, 7.1);
     const bell = W(DOORBELL.s, DOORBELL.t);
     let s = at(looking(), 'p1', 44.6, 7.1, Math.atan2(bell.x - thrower.x, bell.z - thrower.z));
     s = at(s, 'p0', 44.6, 7.6);
+    // 선물을 든 채로는 눈을 못 뭉친다 → 내려놓고, 반 걸음 물러나 뭉친다
+    expect(planAction(s, 'p1').kind).toBe('drop');
+    s = press(s, 'p1').state;
+    expect(s.items.find((i) => i.id === 'pencils')!.carriedBy).toBeNull();
+    expect(planAction(s, 'p1').kind).toBe('pick');
+    // 내려놓은 선물에서 한 걸음 남짓 떨어진다(돌아서지 않아도 집기 범위 밖)
+    const g = s.items.find((i) => i.id === 'pencils')!;
+    const away = { x: thrower.x - g.x, z: thrower.z - g.z };
+    const al = Math.hypot(away.x, away.z) || 1;
+    const spot = { x: g.x + (away.x / al) * 1.45, z: g.z + (away.z / al) * 1.45 };
+    s = { ...s, players: s.players.map((q) => (q.id === 'p1' ? { ...q, ...spot, facing: Math.atan2(bell.x - spot.x, bell.z - spot.z) } : q)) };
+    expect(planAction(s, 'p1')).toEqual({ kind: 'snowball' });
     s = press(s, 'p1').state;
     const ring = flyUntil(throwAt(s, 'p1'), 'doorbell');
     expect(ring.hit).toBe(true);
@@ -298,15 +311,24 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     const hit = flyUntil(throwAt(s, 'p1', BUCKET), 'bucketHit');
     expect(hit.hit).toBe(true);
     expect(gazeOf(hit.state).phase).toBe('peer');
-    const delivery = walkPath(hit.state, [[51.5, 3.8], [PORCH.s - 0.6, PORCH.t]], 4);
+    const delivery = walkPath(hit.state, [[51.5, 3.8], [PORCH.s - 0.6, PORCH.t]], 5);
     expect(delivery.events).not.toContain('caught');
     expect(inPorch(delivery.state.players[0]!)).toBe(true);
-    s = step(delivery.state, { p0: { ...idle, actionHeld: true, actionDown: true }, p1: idle }, DT).state;
-    for (let i = 0; i < 310; i++) {
-      const r = step(s, { p0: { ...idle, actionHeld: true }, p1: idle }, DT);
-      expect(r.events.some(e => e.type === 'caught')).toBe(false);
-      s = r.state;
-    }
+    // 1P가 스케치북을 현관에 놓는다
+    s = { ...delivery.state, players: delivery.state.players.map((q) => (q.id === 'p0' ? { ...q, facing: Math.PI * 1.25 } : q)) };
+    expect(planAction(s, 'p0')).toEqual({ kind: 'place', itemId: 'sketchbook' });
+    let r = press(s);
+    expect(r.events).toContainEqual({ type: 'placed', itemId: 'sketchbook' });
+    expect(r.state.complete).toBe(false);
+    // 2P가 색연필 통을 가져와 놓으면(둘 다 놓으면) 유나가 문을 열고 발견한다
+    s = { ...r.state, items: r.state.items.map((i) => (i.id === 'pencils' ? { ...i, carriedBy: 'p1' } : i)) };
+    s = at(s, 'p1', PORCH.s - 0.6, PORCH.t + 0.9, Math.PI * 1.25);
+    s = at(s, 'p0', 40, 8);
+    expect(planAction(s, 'p1')).toEqual({ kind: 'place', itemId: 'pencils' });
+    r = press(s, 'p1');
+    expect(r.events).toContainEqual({ type: 'placed', itemId: 'pencils' });
+    s = at(r.state, 'p1', 40, 9.5);
+    for (let i = 0; i < Math.round((DOOR_TRIP.toDoor + 1) / DT) && !s.complete; i++) s = step(s, { p0: idle, p1: idle }, DT).state;
     expect(s.complete).toBe(true);
   });
   it('양동이 옆 눈밭에 떨어지면 오른쪽을 짧게 본다', () => {
@@ -340,16 +362,18 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
   });
   it('눈뭉치가 빗나가면 퍽(유나는 그대로), 살짝 누르면 가까이 떨어진다', () => {
     let s = at(looking(), 'p1', 50, 2, Math.PI * 1.25);
+    s = { ...s, items: s.items.map((i) => (i.id === 'pencils' ? { ...i, carriedBy: null, ...W(40, -6) } : i)) };
     s = step(s, { p0: idle, p1: { ...idle, actionDown: true } }, DT).state;
     s = step(s, { p0: idle, p1: { ...idle, actionDown: true, actionHeld: true } }, DT).state;
     const r = flyUntil(step(s, { p0: idle, p1: idle }, DT).state, 'splat');
     expect(r.hit).toBe(true);
     expect(r.state.yunaAway).toBe(0);
   });
-  it('역할: 자루를 든 요정은 눈을 뭉치지 못한다(앞마당에서 E는 내려놓기), 빈손 요정은 앞마당에서 눈을 뭉친다', () => {
+  it('선물을 든 요정은 눈을 뭉치지 못한다(앞마당에서 E는 내려놓기), 빈손 요정은 앞마당에서 눈을 뭉친다', () => {
     let s = at(looking(), 'p0', 50, 2, Math.PI * 1.25);
     s = at(s, 'p1', 50, 4, Math.PI * 1.25);
-    expect(s.items.find((i) => i.id === SACK)!.carriedBy).toBe('p0');
+    s = { ...s, items: s.items.map((i) => (i.id === 'pencils' ? { ...i, carriedBy: null, ...W(40, -6) } : i)) };
+    expect(s.items.find((i) => i.id === 'sketchbook')!.carriedBy).toBe('p0');
     expect(['drop', 'blocked']).toContain(planAction(s, 'p0').kind);
     expect(planAction(s, 'p1')).toEqual({ kind: 'snowball' });
   });
@@ -381,7 +405,7 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     const pressed = press(crossing.state);
     expect(pressed.events).toContainEqual({ type: 'porchSwitch', playerId: 'p0' });
     expect(pressed.state.switchOff).toBeCloseTo(PORCH_SWITCH.offSec - DT);
-    expect(pressed.state.items.find((i) => i.id === SACK)!.carriedBy).toBe('p0');
+    expect(pressed.state.items.find((i) => i.id === 'sketchbook')!.carriedBy).toBe('p0');
     expect(press(pressed.state).events).not.toContainEqual({ type: 'porchSwitch', playerId: 'p0' });
 
     s = at({ ...pressed.state, peer: 0, lightCool: 0 }, 'p0', PORCH.s - 2, PORCH.t);
@@ -409,49 +433,5 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
       caughtIds = r.events.filter((e) => e.type === 'caught').map((e) => (e as { playerId: string }).playerId);
     }
     expect(caughtIds).toEqual(['p1']);
-  });
-  it('현관 발판에서 자루를 열면 두 선물을 한 번에 꺼내 놓고(다시 못 집음, 빈 자루는 그대로 멘다), 유나가 문을 열고 발견 → 완료(한 번만)', () => {
-    let s = createChapter1(['p0', 'p1'], 7);
-    s = { ...s, time: 0, sensorOff: SENSOR_MELT }; // 센서등은 눈으로 덮어 둔 상태
-    const facePorch = Math.PI * 1.25; // 화면 위(집 쪽)를 본다
-    s = at(s, 'p0', PORCH.s - 0.75, PORCH.t, facePorch);
-    expect(planAction(s, 'p0')).toEqual({ kind: 'place', itemId: SACK });
-    // 누르고 있어야 열린다: 잠깐 누르고 떼면 그만둔다
-    let r = step(s, { p0: { ...idle, actionDown: true, actionHeld: true }, p1: idle }, DT);
-    r = step(r.state, { p0: idle, p1: idle }, DT);
-    expect(r.state.packed).toBe(true);
-    expect(r.state.players[0]!.unpack).toBeUndefined();
-    // UNPACK_SEC 동안 누르고 있으면 두 선물을 한 번에 꺼낸다
-    r = step(r.state, { p0: { ...idle, actionDown: true, actionHeld: true }, p1: idle }, DT);
-    const evs: string[] = [];
-    for (let i = 0; i < Math.round(UNPACK_SEC / DT) + 2; i++) {
-      r = step(r.state, { p0: { ...idle, actionHeld: true }, p1: idle }, DT);
-      evs.push(...r.events.map((e) => e.type));
-    }
-    s = r.state;
-    expect(evs.filter((e) => e === 'unpack').length).toBe(1);
-    expect(evs.filter((e) => e === 'placed').length).toBe(2);
-    r = { state: s, events: [] };
-    expect(s.packed).toBe(false);
-    expect(s.items.filter((i) => i.id !== SACK).every((i) => inPorch(i) && i.carriedBy === null)).toBe(true);
-    expect(s.items.find((i) => i.id === SACK)!.carriedBy).toBe('p0');
-    // 한 번 더 눌러도 다시 꺼내지 않는다
-    expect(step(s, { p0: { ...idle, actionDown: true }, p1: idle }, DT).events.some((e) => e.type === 'placed')).toBe(false);
-    // 물러나기만 해서는 끝나지 않는다
-    s = at(s, 'p0', 40, 8);
-    s = at(s, 'p1', 40, 9.5);
-    r = step(s, { p0: idle, p1: idle }, DT);
-    expect(r.events.some((e) => e.type === 'complete')).toBe(false);
-    // 따로 초인종을 누르지 않아도 문을 열고 발견한다.
-    s = r.state;
-    const ev: { type: string; found?: boolean }[] = [];
-    for (let i = 0; i < Math.round((DOOR_TRIP.toDoor + 0.5) / DT); i++) {
-      const q = step(s, { p0: idle, p1: idle }, DT);
-      s = q.state;
-      ev.push(...(q.events as { type: string; found?: boolean }[]));
-    }
-    expect(ev.filter((e) => e.type === 'complete').length).toBe(1);
-    expect(ev.find((e) => e.type === 'doorOpen')!.found).toBe(true);
-    expect(s.complete).toBe(true);
   });
 });

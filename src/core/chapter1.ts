@@ -16,18 +16,18 @@
 // - 빈손 요정의 눈뭉치가 초인종에 맞으면 유나는 현관 쪽을, 양동이에 맞으면 나무 쪽을 본다.
 //   양동이 근처 눈밭의 소리에는 짧게 반응한다. 그동안 다른 요정이 자루를 메고 건넌다.
 // - 현관에서 행동 버튼을 길게 눌러 두 선물을 놓으면 유나가 문을 열고 발견한다.
-import { applyAction, chooseTarget, planAction as planCarry, PICK_RANGE, type Item } from './carry';
+import { applyAction, chooseTarget, dropPoint, planAction as planCarry, PICK_RANGE, type Item } from './carry';
 import { stepPlayer, type PlayerState, type World } from './player';
 import type { SewingInput } from './sewing';
 import {
   BLIND,
+  DELIVERY_MAT,
+  GIFT_OFFSETS,
   CH1_BOUNDS,
   CH1_START,
   COVERS,
   gateNear,
   DOORBELL,
-  DELIVERY_MAT,
-  GIFT_OFFSETS,
   BUCKET,
   DOOR_EYE,
   DOOR_TRIP,
@@ -36,25 +36,20 @@ import {
   SENSOR_MELT,
   SENSOR_ZONE,
   PORCH_SWITCH,
-  UNPACK_SEC,
   WINDOW_TARGET,
   THROW,
   OUTSIDE_GATE,
   PORCH,
-  porchGroundY,
-  YUNA_HOME,
   W,
   YUNA_EYE,
   ch1Colliders,
   inPorch,
+  porchGroundY,
   inYunasYard,
   toLane,
 } from '../data/chapter1';
 
 export const CAMERA_YAW = Math.PI / 4;
-/** 물고기 자루(아이템 id) */
-export const SACK = 'sack';
-/** 자루에서 꺼낸 선물이 놓이는 자리(현관 발판 위, 왼쪽·오른쪽) */
 
 export interface Ch1Player extends PlayerState {
   id: string;
@@ -68,8 +63,6 @@ export interface Ch1Player extends PlayerState {
   /** 던질 힘을 모으는 중(초). 없으면 모으지 않는다 */
   charge?: number;
   aimYaw?: number;
-  /** 현관에서 자루를 여는 중(초, UNPACK_SEC가 되면 두 선물이 놓인다). 없으면 아니다 */
-  unpack?: number;
 
 }
 
@@ -83,8 +76,6 @@ export interface Ch1State {
   seed: number;
   /** 현관에 놓은 선물 */
   placed: string[];
-  /** 스케치북·색연필 통이 아직 자루 속에 있다 */
-  packed: boolean;
   /** 둘 다 놓고 물러났다 */
   complete: boolean;
   /** 유나네 나무 대문을 열었다 */
@@ -279,7 +270,6 @@ export type Ch1Event =
   | { type: 'found'; playerId: string }
   | { type: 'caught'; playerId: string }
   | { type: 'placed'; itemId: string }
-  | { type: 'unpack'; playerId: string }
   | { type: 'gateOpened'; playerId: string }
   | { type: 'gateLocked'; playerId: string; gateId: string }
   | { type: 'snowball'; playerId: string }
@@ -290,7 +280,6 @@ export type Ch1Event =
   | { type: 'windowTap'; playerId: string }
   | { type: 'porchLight'; playerId: string }
   | { type: 'porchSwitch'; playerId: string }
-  | { type: 'unpackStart'; playerId: string }
   | { type: 'doorOpen'; found: boolean }
   | { type: 'splat'; x: number; z: number }
   | { type: 'complete' };
@@ -321,11 +310,13 @@ export function createChapter1(playerIds: readonly string[], seed = 1): Ch1State
       return { id, x: sp.x, z: sp.z, facing: Math.PI + Math.PI / 4, moving: false, connected: true, mapOpen: false };
     }),
     items: [
-      // 자루(1P가 멘다) + 자루 속 선물 둘(꺼내기 전에는 숨어 있고 집을 수 없다)
-      { id: SACK, x: CH1_START.spawns[0]!.x, z: CH1_START.spawns[0]!.z, light: true, carriedBy: playerIds[0] ?? null },
-      ...CH1_START.items.map((it) => ({ id: it.id, x: it.x, z: it.z, light: true, carriedBy: null })),
+      // 유나의 선물 둘: 두 요정이 하나씩 들고 시작한다(혼자면 하나는 출발점 옆에)
+      ...CH1_START.items.map((it, k) => {
+        const holder = playerIds[k] ?? null;
+        const sp = CH1_START.spawns[k % CH1_START.spawns.length]!;
+        return { id: it.id, x: holder ? sp.x : it.x, z: holder ? sp.z : it.z, light: true, carriedBy: holder };
+      }),
     ],
-    packed: true,
     found: false,
     time: 0,
     seed,
@@ -345,10 +336,20 @@ export function createChapter1(playerIds: readonly string[], seed = 1): Ch1State
   };
 }
 
+/** 잠깐 내려놓을 자리: 앞이 막히면 옆·뒤(엄폐물·담에 붙어 서 있어도 내려놓을 수 있다) */
+function dropAround(s: Ch1State, p: Ch1Player): { x: number; z: number } | null {
+  for (const turn of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+    const q = { ...p, facing: p.facing + turn };
+    const a = planCarry(p.id, q, s.items, collidersOf(s), CH1_BOUNDS);
+    if (a.kind === 'drop') return { x: a.x, z: a.z };
+  }
+  return null;
+}
+
 /** 지금 행동하면 무엇을 하는지(미리보기와 실제 판정이 같이 쓴다) */
 export function planAction(s: Ch1State, playerId: string): Ch1Action {
   const p = s.players.find((q) => q.id === playerId);
-  if (!p || !p.connected || s.complete || s.caughtPause > 0 || p.unpack !== undefined) return { kind: 'none' };
+  if (!p || !p.connected || s.complete || s.caughtPause > 0) return { kind: 'none' };
   if (p.mapOpen) return { kind: 'map', open: false };
   // 대문 앞: 유나네는 열기(닫혀 있을 때만), 가짜 집은 덜컹
   const gate = gateNear(p);
@@ -362,17 +363,14 @@ export function planAction(s: Ch1State, playerId: string): Ch1Action {
   }
   const held = s.items.find((i) => i.carriedBy === playerId);
   if (held) {
-    if (held.id === SACK) {
-      const height = porchGroundY(p);
-      if (height === YUNA_HOME.stoop || (height > 0 && inPorch(p))) return { kind: 'place', itemId: held.id };
-    }
-    const a = planCarry(playerId, p, s.items, collidersOf(s), CH1_BOUNDS);
-    if (a.kind === 'drop' && inPorch(a)) return { kind: 'place', itemId: a.itemId };
-    // 자루를 든 요정은 배달 역할: 눈을 뭉치지 못한다(던지기는 빈손 친구가)
-    if (a.kind === 'drop') return { kind: 'drop', itemId: a.itemId };
+    // 선물을 든 요정: 현관(발판·계단 위)이면 문 앞에 놓고(배달), 아니면 잠깐 내려놓는다(두 손이 비어야 눈을 뭉친다)
+    const onStoop = porchGroundY(p) > 0 && Math.abs(toLane(p).t - PORCH.t) <= PORCH.ht;
+    if (inPorch(p) || inPorch(dropPoint(p)) || onStoop) return { kind: 'place', itemId: held.id };
+    const a = dropAround(s, p);
+    if (a) return { kind: 'drop', itemId: held.id };
     return { kind: 'blocked', itemId: held.id };
   }
-  const t = chooseTarget(p, s.items.filter((i) => !s.placed.includes(i.id) && !(s.packed && i.id !== SACK)));
+  const t = chooseTarget(p, s.items.filter((i) => !s.placed.includes(i.id)));
   if (t && Math.hypot(t.x - p.x, t.z - p.z) <= PICK_RANGE) return { kind: 'pick', itemId: t.id };
   // 유나네 앞마당: 빈손이면 눈을 뭉친다(지도는 앞마당 밖에서)
   if (yard) return { kind: 'snowball' };
@@ -396,7 +394,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
           const k = ids.indexOf(p.id);
           if (k < 0) return p;
           const to = W(OUTSIDE_GATE.s - 0.3 * k, OUTSIDE_GATE.t + (k % 2 ? 1 : -1) * 0.7 * Math.ceil(k / 2));
-          return { ...p, x: to.x, z: to.z, moving: false, mapOpen: false, facing: Math.PI + Math.PI / 4, unpack: undefined, charge: undefined, aimYaw: undefined };
+          return { ...p, x: to.x, z: to.z, moving: false, mapOpen: false, facing: Math.PI + Math.PI / 4, charge: undefined, aimYaw: undefined };
         }),
       };
       s = { ...s, items: s.items.map((i) => (i.carriedBy ? { ...i, ...pos(s, i.carriedBy) } : i)) };
@@ -412,24 +410,24 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
     if (a.kind === 'pick') {
       s = { ...s, items: applyAction(p.id, s.items, { kind: 'pick', itemId: a.itemId }) as Item[] };
       fx.push({ type: 'pick', playerId: p.id, itemId: a.itemId });
-    } else if (a.kind === 'drop' || a.kind === 'place') {
-      if (a.kind === 'place' && a.itemId === SACK) {
-        // 현관 발판: 자루를 열기 시작한다(누르고 있어야 꺼낸다). 이미 꺼냈으면 아무것도 안 한다
-        if (s.packed) {
-          s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, unpack: 0, moving: false } : q)) };
-          fx.push({ type: 'unpackStart', playerId: p.id });
-        }
-        continue;
+    } else if (a.kind === 'place') {
+      // 현관 문 앞 발판의 그 선물 자리(왼쪽 스케치북·오른쪽 색연필)
+      const k = Math.max(0, CH1_START.items.findIndex((it) => it.id === a.itemId));
+      const at = W(DELIVERY_MAT.s, DELIVERY_MAT.t + GIFT_OFFSETS[k]!);
+      s = { ...s, items: s.items.map((i) => (i.id === a.itemId ? { ...i, ...at, carriedBy: null } : i)) };
+      fx.push({ type: 'drop', playerId: p.id, itemId: a.itemId });
+      if (!s.placed.includes(a.itemId)) {
+        s = { ...s, placed: [...s.placed, a.itemId] };
+        fx.push({ type: 'placed', itemId: a.itemId });
+        // 두 선물이 다 놓이면 문 앞 바스락 소리에 유나가 현관으로 나와 발견한다(초인종 없이도)
+        if (s.placed.length === CH1_START.items.length) s = { ...s, yunaAway: YUNA_AWAY, peer: 0 };
       }
+    } else if (a.kind === 'drop') {
       const me = s.players.find((q) => q.id === p.id)!;
-      const plan = planCarry(p.id, me, s.items, collidersOf(s), CH1_BOUNDS);
-      if (plan.kind === 'drop') {
-        s = { ...s, items: applyAction(p.id, s.items, plan) as Item[] };
+      const at = dropAround(s, me);
+      if (at) {
+        s = { ...s, items: s.items.map((i) => (i.id === a.itemId ? { ...i, ...at, carriedBy: null } : i)) };
         fx.push({ type: 'drop', playerId: p.id, itemId: a.itemId });
-        if (inPorch(plan) && !s.placed.includes(a.itemId)) {
-          s = { ...s, placed: [...s.placed, a.itemId] };
-          fx.push({ type: 'placed', itemId: a.itemId });
-        }
       }
     } else if (a.kind === 'gate') {
       if (a.gateId === 'yuna') {
@@ -454,43 +452,13 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       fx.push({ type: 'map', playerId: p.id, open: a.open });
     }
   }
-  // 1-1) 자루 열기: 누르고 있는 동안 진행, 떼면 그만둔다. 다 되면 두 선물을 발판 위에 나란히 놓는다(빈 자루는 그대로 멘다)
-  for (const p of s.players) {
-    if (p.unpack === undefined) continue;
-    const inp = inputs[p.id];
-    if (!inp?.actionHeld || !p.connected || !s.packed) {
-      s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, unpack: undefined } : q)) };
-      continue;
-    }
-    const u = p.unpack + dt;
-    if (u < UNPACK_SEC) {
-      s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, unpack: u } : q)) };
-      continue;
-    }
-    const gifts = CH1_START.items.map((it) => it.id);
-    const at = (k: number) => W(DELIVERY_MAT.s, DELIVERY_MAT.t + GIFT_OFFSETS[k]!);
-    s = {
-      ...s,
-      packed: false,
-      yunaAway: YUNA_AWAY,
-      peer: 0,
-      players: s.players.map((q) => (q.id === p.id ? { ...q, unpack: undefined } : q)),
-      items: s.items.map((i) => {
-        const k = gifts.indexOf(i.id as (typeof gifts)[number]);
-        return k >= 0 ? { ...i, ...at(k), carriedBy: null } : i;
-      }),
-      placed: [...new Set([...s.placed, ...gifts])],
-    };
-    fx.push({ type: 'unpack', playerId: p.id });
-    for (const id of gifts) fx.push({ type: 'placed', itemId: id });
-  }
   // 2) 이동(지도를 편 요정은 서서 읽는다)
   const WORLD = s.gateOpen ? WORLD_OPEN : WORLD_SHUT;
   s = {
     ...s,
     players: s.players.map((p) => {
       const inp = inputs[p.id];
-      if (!p.connected || p.mapOpen || !inp || p.unpack !== undefined) return p.moving ? { ...p, moving: false } : p;
+      if (!p.connected || p.mapOpen || !inp) return p.moving ? { ...p, moving: false } : p;
       const crouching = !!inp.crouch;
       const move = crouching ? { x: inp.move.x * CROUCH_SPEED, y: inp.move.y * CROUCH_SPEED } : inp.move;
       return { ...p, ...stepPlayer(p, move, dt, WORLD), crouching };
@@ -587,7 +555,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
     }
   }
   // 움직이는 것으로 치는가(걷기·자루 열기)
-  const busy = (p: Ch1Player) => p.moving || p.unpack !== undefined;
+  const busy = (p: Ch1Player) => p.moving;
   if (s.yunaAway > 0) {
     // 초인종에 창가를 떠나 있다: 시선 시계는 멈춘 채(돌아오면 그림 그리기부터)
     const before = gazeOf(s);

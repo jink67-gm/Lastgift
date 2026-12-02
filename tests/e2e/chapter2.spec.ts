@@ -61,7 +61,7 @@ async function walk(page: Page, pid: Pid, to: { x: number; z: number }, tol = 0.
     const p = (await st(page)).players.find((q) => q.id === pid)!;
     const d = Math.hypot(to.x - p.x, to.z - p.z);
     if (d < tol) return;
-    await hold(page, { [pid]: keysFor(pid, to.x - p.x, to.z - p.z) }, Math.max(25, Math.min(120, (d / 3.6) * 800)));
+    await hold(page, { [pid]: keysFor(pid, to.x - p.x, to.z - p.z) }, Math.max(25, Math.min(120, (d / 2.8) * 800)));
   }
   throw new Error(`${pid} could not reach ${JSON.stringify(to)}`);
 }

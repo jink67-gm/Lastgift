@@ -1,5 +1,5 @@
 // 1장 04-4a: 돌 아치 → 우편함 골목 → 유나네 앞마당 찾기(실제 키). 지우의 그림 지도 펴기·접기.
-// 1P는 두 선물(스케치북·색연필)이 든 물고기 자루를 등에 메고 시작한다. 현관 발판에서 E → 두 선물을 꺼내 놓는다.
+// 두 요정이 유나의 선물을 하나씩(1P 스케치북, 2P 색연필 통) 들고 시작한다. 현관에서 E → 문 앞에 놓는다.
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 640, height: 360 } });
@@ -17,16 +17,16 @@ async function hold(page: Page, keys: string[], ms: number) {
   for (const k of keys) await page.keyboard.up(k);
 }
 
-test('1장: 자루를 메고 골목을 올라가고, 빈손 E로 지도를 펴며, 유나네 나무 대문을 E로 열고 들어서면 찾았다', async ({ page }) => {
+test('1장: 선물을 들고 골목을 올라가고, 선물을 내려놓은 빈손 E로 지도를 펴며, 유나네 나무 대문을 E로 열고 들어서면 찾았다', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/?chapter=1&test&noshadow&noestablish');
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch1?: unknown } }).__lastgift?.ch1, null, { timeout: 30_000 });
   await page.waitForTimeout(500);
-  // 1P는 처음부터 자루를 멨다(선물은 자루 안)
-  expect((await g(page)).items.find((i) => i.carriedBy === 'p0')?.id).toBe('sack');
-  expect((await g(page)).items.filter((i) => i.carriedBy).length).toBe(1);
+  // 두 요정이 선물을 하나씩 들고 시작한다
+  expect((await g(page)).items.find((i) => i.carriedBy === 'p0')?.id).toBe('sketchbook');
+  expect((await g(page)).items.find((i) => i.carriedBy === 'p1')?.id).toBe('pencils');
   // 위(W) = 골목 앞쪽: 들고 걸어도 골목 안
   const s0 = await g(page);
   const a = await lane(page, s0.players[0]!.x, s0.players[0]!.z);
@@ -40,8 +40,12 @@ test('1장: 자루를 메고 골목을 올라가고, 빈손 E로 지도를 펴�
   const b = await lane(page, s1.players[0]!.x, s1.players[0]!.z);
   expect(b.s - a.s).toBeGreaterThan(2);
   expect(Math.abs(b.t)).toBeLessThan(3.4);
-  // 2P(빈손): 선물에서 떨어진 곳에서 Enter → 지도를 편다. 편 동안 움직이지 않는다
+  // 2P: 선물을 내려놓고(Enter) 선물에서 떨어진 곳에서 Enter → 지도를 편다. 편 동안 움직이지 않는다
   await place(page, 'p1', 8, 1);
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await g(page)).items.find((i) => i.id === 'pencils')?.carriedBy ?? null).toBeNull();
+  await place(page, 'p1', 10.5, 1);
   await page.waitForTimeout(600);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(400);
@@ -134,8 +138,12 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   await page.keyboard.up('ShiftRight');
   await page.waitForTimeout(300);
   expect((await H(page, (h) => h.ch1())).players[0]!).toMatchObject({ crouching: false });
-  // 2P가 앞마당 가운데(집 쪽을 본다)에서 Enter → 눈을 뭉친다, F를 누르고 있다가 떼면 던진다
+  // 2P가 앞마당 가운데(집 쪽을 본다)에서 Enter → 들고 있던 선물을 내려놓고, 한 걸음 물러나 Enter → 눈을 뭉친다, F를 누르고 있다가 떼면 던진다
   await page.evaluate(() => (window as unknown as { __lastgift: Hook }).__lastgift.debugPlace('p1', 50, 2, Math.PI * 1.25));
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await H(page, (h) => h.ch1())).items.find((i) => i.id === 'pencils')?.carriedBy ?? null).toBeNull();
+  await page.evaluate(() => (window as unknown as { __lastgift: Hook }).__lastgift.debugPlace('p1', 48.6, 2, Math.PI * 1.25));
   await page.waitForTimeout(400);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
@@ -151,12 +159,12 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   expect(errors).toEqual([]);
 });
 
-test('1장 배달: 현관에서 자루를 풀어 두 선물을 한 번에 놓고, 유나가 발견하면 기억 1 → 끝 장면', async ({ page }) => {
+test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 유나가 발견하면 기억 1 → 끝 장면', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/?chapter=1&test&noshadow&noestablish');
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch1?: unknown } }).__lastgift?.ch1, null, { timeout: 30_000 });
   await page.waitForTimeout(400);
-  expect((await H(page, (h) => h.ch1())).items.find((i) => i.carriedBy === 'p0')?.id).toBe('sack');
+  expect((await H(page, (h) => h.ch1())).items.find((i) => i.carriedBy === 'p0')?.id).toBe('sketchbook');
   // 현관 앞으로(시각을 처음으로: 유나가 책상을 볼 때)
   await page.evaluate(() => {
     const h = (window as unknown as { __lastgift: Hook }).__lastgift;
@@ -166,12 +174,11 @@ test('1장 배달: 현관에서 자루를 풀어 두 선물을 한 번에 놓고
   });
   await page.evaluate(() => (window as unknown as { __lastgift: { coverSensor(): void } }).__lastgift.coverSensor()); // 센서등은 덮어 둔다
   await page.waitForTimeout(500);
-  // 자루 열기: E를 2초 넘게 누르고 있는다
-  await page.keyboard.down('KeyE');
-  await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ch1Events().some((e) => e.type === 'unpack'), null, { timeout: 15_000 });
-  await page.keyboard.up('KeyE');
-  expect((await H(page, (h) => h.ch1Events())).some((e) => e.type === 'unpack' && e.playerId === 'p0')).toBe(true);
-  expect((await H(page, (h) => h.ch1())).placed.sort()).toEqual(['pencils', 'sketchbook']);
+  // 1P는 E, 2P는 Enter로 문 앞에 하나씩 놓는다
+  await page.keyboard.press('KeyE');
+  await expect.poll(async () => (await H(page, (h) => h.ch1())).placed).toEqual(['sketchbook']);
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await H(page, (h) => h.ch1())).placed.sort()).toEqual(['pencils', 'sketchbook']);
   expect((await H(page, (h) => h.run())).phase).toBe('play');
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 1, null, { timeout: 30_000 });
   expect(await H(page, (h) => h.run())).toMatchObject({ phase: 'cutscene', chapterId: 2, memories: [1], cutscene: 'chapter1End' });

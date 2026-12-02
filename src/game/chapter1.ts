@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { createChapter1, gazeOf, planAction, step, targetAt, throwTarget, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, SACK, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
+import { createChapter1, gazeOf, planAction, step, targetAt, throwTarget, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter } from '../data/chapters';
-import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, UNPACK_SEC, WINDOW_TARGET, CH1_BOUNDS, CH1_START, THROW, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
+import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, WINDOW_TARGET, CH1_BOUNDS, CH1_START, THROW, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
@@ -19,7 +19,6 @@ import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../
 import { createChapter1Scene, FROST_LAYER, FROST_OPACITY } from '../scene/chapter1';
 import { createElfAvatar } from '../scene/elfAvatar';
 import { createGift, createTargetRing } from '../scene/gifts';
-import { createSack } from '../scene/chapter0';
 import { createHoldTween, giftScale, holdSpan, placeOnGround, placeOnHands } from '../scene/hold';
 import type { Models } from '../scene/models';
 import { createOcclusionFader } from '../scene/occlusionFade';
@@ -77,7 +76,6 @@ export function chapter1Checkpoint(roomId: string) {
 
 function iconOf(a: Ch1Action): ActionIcon {
   if (a.kind === 'pick') return 'pick';
-  if (a.kind === 'place' && a.itemId === SACK) return 'bag'; // 자루 열기(누르고 있기)
   if (a.kind === 'drop' || a.kind === 'place') return 'drop';
   if (a.kind === 'blocked') return 'blocked';
   if (a.kind === 'map') return a.open ? 'map' : 'mapClose';
@@ -281,13 +279,6 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     scene.add(r);
     return r;
   });
-  // 물고기 자루(0장에서 나눠 담은 것): 메면 등에(자루 목을 어깨에), 내려놓으면 땅에. 꺼낸 뒤에는 납작한 빈 자루
-  const sackRoot = new THREE.Group();
-  const sackBody = createSack('#2f6fd0', 1);
-  sackRoot.add(sackBody);
-  setShadows(sackRoot, true);
-  scene.add(sackRoot);
-  let sackOn = -1; // 자루를 멘 요정 번호(-1 = 땅)
   const gifts = new Map(
     CH1_START.items.map((g) => {
       const v = createGift(g.kind);
@@ -298,7 +289,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const span = holdSpan(v, ELF_SCALE);
       return [g.id, { v, span, outline: createOutline(v, 0.035) }] as const;
     }),
-  );  gifts.set(SACK, { v: sackRoot, span: 0.5, outline: createOutline(sackBody, 0.035) });
+  );
 
   // 지도를 편 요정의 손에 든 종이 지도(작게 접힌 종이 + 빨간 길)
   const paperMaps = PLAYERS.map(() => {
@@ -361,15 +352,6 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     return m;
   });
   const splats: { m: THREE.Mesh; at: number }[] = [];
-  const unpackRings = PLAYERS.map(() => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 32, 1, 0, 0.01), new THREE.MeshBasicMaterial({ color: '#7ee08a', transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
-    m.renderOrder = 31;
-    (m.material as THREE.MeshBasicMaterial).depthTest = false;
-    m.visible = false;
-    m.userData.u = 0;
-    scene.add(m);
-    return m;
-  });
   const _hl = new THREE.Vector3(), _hr = new THREE.Vector3();
   const rattles = new Map<string, number>();
   applyQuality();
@@ -597,18 +579,6 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
 
   function draw(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
-    const carrier = state.items.find(it => it.id === SACK)?.carriedBy;
-    const carrierIndex = carrier ? state.players.findIndex(p => p.id === carrier) : -1;
-    if (carrierIndex !== sackOn) {
-      if (sackOn >= 0) elves[sackOn]!.backpack?.(null);
-      sackOn = carrierIndex >= 0 && elves[carrierIndex]!.backpack?.(sackRoot) ? carrierIndex : -1;
-      if (sackOn < 0) {
-        scene.add(sackRoot);
-        sackRoot.quaternion.identity();
-        sackRoot.scale.setScalar(1);
-      }
-    }
-    sackBody.scale.set(state.packed ? 1 : 1.1, state.packed ? 1 : 0.5, state.packed ? 1 : 1.1);
     let mine: Ch1Action = { kind: 'none' };
     state.players.forEach((p, i) => {
       const e = elves[i]!;
@@ -620,10 +590,10 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const held = state.items.find((it) => it.carriedBy === p.id);
       const since = elapsed - (actAt.get(p.id) ?? -9);
       e.animate(elapsed, p.moving, {
-        carry: (held && held.id !== SACK) || p.mapOpen ? 'light' : 'none',
+        carry: held || p.mapOpen ? 'light' : 'none',
         act: since >= 0 && since < 0.35 ? since / 0.35 : 0,
         tired: false,
-        span: held && held.id !== SACK ? gifts.get(held.id)!.span : p.mapOpen ? 0.42 / ELF_SCALE : undefined,
+        span: held ? gifts.get(held.id)!.span : p.mapOpen ? 0.42 / ELF_SCALE : undefined,
         crouch: !!p.crouching,
       });
       e.root.updateMatrixWorld(true);
@@ -649,15 +619,6 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     for (const it of state.items) {
       const g = gifts.get(it.id)!;
       const idx = it.carriedBy ? state.players.findIndex((q) => q.id === it.carriedBy) : -1;
-      if (it.id === SACK) {
-        // 자루: 멘 요정이 바뀌면 그 요정 등으로(내려놓으면 땅으로). 꺼낸 뒤에는 납작한 빈 자루
-        if (sackOn < 0) {
-          placeOnGround(sackRoot, it.x, it.z);
-          sackRoot.position.y = porchGroundY(it);
-        }
-        continue;
-      }
-      g.v.visible = !state.packed; // 자루 속 선물은 꺼내기 전까지 보이지 않는다
       if (idx >= 0) {
         const e = elves[idx]!;
         const ps = shown.get(state.players[idx]!.id)!;
@@ -678,7 +639,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       holdTween.apply(it.id, g.v, idx >= 0, elapsed);
     }
     const actionIcon = iconOf(mine);
-    space.markDelivery(state.packed && (actionIcon === 'bag' || state.players.some((p) => p.id === ME && p.unpack !== undefined)));
+    // 선물을 든 요정이 앞마당에 들어서면 현관 발판(놓을 곳)을 살짝 빛낸다
+    space.markDelivery(state.found && state.placed.length < CH1_START.items.length && state.players.some((p) => p.id === ME && state.items.some((i) => i.carriedBy === p.id)));
     controls.update(actionIcon, actionIcon === 'throw' ? 'F' : 'E');
     // 앉기 안내: 유나네를 찾은 뒤(앞마당에서 숨을 때) 키보드 화면에 [C] + 앉기 그림
     const meP = state.players.find((p) => p.id === ME);
@@ -701,24 +663,6 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     // 현관 센서등: 켜짐(요정이 다가옴) · 눈 덮임(녹으며 줄어든다)
     const switchSeconds = Math.ceil(state.switchOff ?? 0);
     space.setPorchLight((state.lightOn ?? 0) > 0 ? 1 : 0, Math.min(1, (state.sensorOff ?? 0) / SENSOR_MELT), switchSeconds > 0);
-    // 자루 열기 진행 고리(현관 발판 위)
-    state.players.forEach((p, i) => {
-      const ur = unpackRings[i]!;
-      const u = p.unpack === undefined ? -1 : Math.min(1, p.unpack / UNPACK_SEC);
-      ur.visible = u >= 0;
-      if (u >= 0) {
-        if (Math.abs(u - (ur.userData.u as number)) > 0.02) {
-          ur.geometry.dispose();
-          ur.geometry = new THREE.RingGeometry(0.55, 0.75, 32, 1, Math.PI / 2, -Math.PI * 2 * Math.max(0.01, u));
-          ur.userData.u = u;
-        }
-        // 머리 위에 사진기를 보게 띄운다(계단에 가리지 않게)
-        const ps = shown.get(p.id) ?? p;
-        ur.position.set(ps.x, elves[i]!.root.position.y + 2.3 * ELF_SCALE, ps.z);
-        ur.quaternion.copy(camera.quaternion);
-        elves[i]?.act?.('Interact');
-      }
-    });
     const canThrow = !!aimedPlayer();
     aimHint.hidden = !run.canPlay || ending >= 0 || (!canThrow && !switchSeconds && actionIcon !== 'switch');
     if (!aimHint.hidden) {
@@ -867,7 +811,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     // 현관: 유나가 문을 열고 선물을 발견해 들여간다(문간 유나가 내려다본다) → 문을 닫는다
     space.setDoor(t < 2.0 ? 1 : Math.max(0, 1 - (t - 2.0) / 0.4), t < 2.0 ? 0 : null, t > 0.5); // 내려다보다가 활짝 웃는다
     const take = sg(0.9, 1.7);
-    for (const [id, g] of gifts) if (id !== SACK) g.v.scale.setScalar(Math.max(0.001, (1 - take) * (g.v.userData.baseScale as number)));
+    for (const [, g] of gifts) g.v.scale.setScalar(Math.max(0.001, (1 - take) * (g.v.userData.baseScale as number)));
     fade.style.opacity = '0';
     fader.update([], frame); // 놀이 중 흐려 둔 담·집을 되돌린다(끝 장면 화면 옆에 반투명 유령이 남지 않게)
     document.body.classList.add('cutscene');

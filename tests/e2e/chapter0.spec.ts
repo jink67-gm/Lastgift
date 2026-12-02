@@ -27,8 +27,10 @@ const KEYS = {
 type Pid = keyof typeof KEYS;
 const GRIP = 1.15;
 // 둥근 광장(docs/PLAZA_PLAN.md): 표식 = 골목 입구(반지름 13)
-// 썰매 옆 놓는 자리(data/chapter0 MARKERS): 유나네·할머니 댁은 자루(가운데), 민재네·수선집은 깔개
-const MARK = { yuna: { x: 2.5, z: 4.0 }, tailor: { x: -3.0, z: -4.1 }, minjae: { x: -2.4, z: -7.9 }, grandma: { x: 4.0, z: 2.5 } };
+// 트리 앞 모으는 곳(data/chapter0 COLLECT): 가운데 (3.5, 3.5), 긴 쪽이 (1, -1) 방향. 선물은 안쪽(북서) 줄에, 재봉틀은 앞쪽(남동) 줄에
+const SLOT = { a: { x: 1.95, z: 4.21 }, b: { x: 2.66, z: 3.5 }, c: { x: 3.5, z: 2.66 }, d: { x: 4.21, z: 1.95 } };
+/** 자리 앞(남동 0.53 m)에서 화면 위(북서)로 곧게 걸어 들어와 놓는다 */
+const into = (t: { x: number; z: number }) => [{ x: t.x + 1.3, z: t.z + 1.3 }, { x: t.x + 0.53, z: t.z + 0.53 }];
 
 function keysFor(pid: Pid, gx: number, gz: number): string[] {
   const sx = (gx - gz) / Math.SQRT2, sy = -(gx + gz) / Math.SQRT2;
@@ -70,11 +72,11 @@ async function walk(page: Page, pid: Pid, path: { x: number; z: number }[], tol 
         const g = groundOf(pid, keys);
         const proj = g.x * (to.x - p.x) + g.z * (to.z - p.z);
         // 키를 누르고 떼는 사이의 지연(브라우저·프레임)을 재서 빼 준다
-        const ms = Math.max(8, Math.min(1500, (proj / 3.6) * 1000 * 0.85 - lag));
+        const ms = Math.max(8, Math.min(1500, (proj / 2.8) * 1000 * 0.85 - lag));
         await hold(page, { [pid]: keys }, ms);
         const q = (await st(page)).sewing.players.find((r) => r.id === pid)!;
         const moved = g.x * (q.x - p.x) + g.z * (q.z - p.z);
-        if (moved > 0.05) lag = Math.max(0, Math.min(400, 0.6 * lag + 0.4 * ((moved / 3.6) * 1000 - ms)));
+        if (moved > 0.05) lag = Math.max(0, Math.min(400, 0.6 * lag + 0.4 * ((moved / 2.8) * 1000 - ms)));
       }
     }
     if (!ok) throw new Error(`${pid} could not reach ${JSON.stringify(to)} (stuck at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}) ${JSON.stringify((await st(page)).sewing.players)}`);
@@ -132,51 +134,39 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   await page.goto('/?chapter=0&test&noshadow'); // 규칙 시험: 그림자는 꺼서 소프트웨어 WebGL 부담을 줄인다(화면은 비교 촬영으로 확인)
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { sorting?: unknown } }).__lastgift?.sorting, null, { timeout: 30_000 });
 
-  // 1P: 스케치북 → 트리 앞 물고기 자루(유나네). 마지막 걸음은 자루를 향해 북쪽으로 곧게(멈추는 자리가 조금 달라도 자루를 보고 놓는다)
-  const toYuna = [{ x: 2.5, z: 6.0 }, { x: 2.5, z: 4.85 }];
-  await bring(page, 'p0', 'sketchbook', toYuna, MARK.yuna);
+  // 1P: 스케치북 → 모으는 곳(안쪽 줄 왼쪽)
+  await bring(page, 'p0', 'sketchbook', into(SLOT.a), SLOT.a);
   let s = await st(page);
   expect(s.items.find((i) => i.id === 'sketchbook')!.sorted).toBe(true);
-  if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_10_sack.png' }); // 점검 촬영(SHOTS=1)
-
-  // 1P: 축구공을 일부러 물고기 자루에 → 원래 자리로 돌아간다
-  await walk(page, 'p0', [{ x: 2.5, z: 6.0 }, { x: 5.6, z: 5.6 }, { x: 6.6, z: 1.0 }]);
-  await bring(page, 'p0', 'ball', [{ x: 6.6, z: 1.0 }, { x: 5.6, z: 5.6 }, ...toYuna], MARK.yuna);
-  s = await st(page);
-  const ball = s.items.find((i) => i.id === 'ball')!;
-  expect(ball.sorted).toBe(false);
-  expect([ball.x, ball.z]).toEqual([ball.homeX, ball.homeZ]);
-  expect(count(await evs(page), 'wrong')).toBe(1);
-
-  // 2P: 색연필 통 → 물고기 자루(남쪽에서 북쪽으로), 수리 상자 → 트리 앞 트리 집 자루(할머니 댁, 트리 서쪽으로 돌아 남쪽에서 북쪽으로)
-  await bring(page, 'p1', 'pencils', [{ x: -1.0, z: 6.6 }, ...toYuna], MARK.yuna);
-  await walk(page, 'p1', [{ x: 2.5, z: 6.0 }, { x: -1.0, z: 6.6 }, { x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }]);
-  await bring(page, 'p1', 'repair', [{ x: -6.6, z: -1.0 }, { x: -6.6, z: 3.2 }, { x: -1.0, z: 6.6 }, { x: 4.0, z: 5.6 }, { x: 4.0, z: 3.35 }], MARK.grandma);
-  // 1P: 축구공 → 눈사람 깔개(민재네, 자루 없이 깔개 위에): 트리와 썰매 사이를 지나 서북쪽으로
-  await walk(page, 'p0', [{ x: 4.8, z: -2.4 }]);
-  await bring(page, 'p0', 'ball', [{ x: 2.7, z: -3.55 }, { x: 0.0, z: -3.7 }, { x: -0.6, z: -6.1 }, { x: -1.9, z: -7.4 }], MARK.minjae);
+  if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_10_collect.png' }); // 점검 촬영(SHOTS=1)
+  // 1P: 축구공 → 모으는 곳(오른쪽 끝). 재봉틀 서쪽으로 돌아간다
+  await bring(page, 'p0', 'ball', [{ x: 5.5, z: 0.4 }, ...into(SLOT.d)], SLOT.d);
+  // 2P: 색연필 통 → 트리 남쪽으로, 수리 상자 → 트리 서쪽으로 돌아 남쪽에서
+  await bring(page, 'p1', 'pencils', [{ x: -1.0, z: 6.8 }, ...into(SLOT.b)], SLOT.b);
+  await walk(page, 'p1', [{ x: 1.0, z: 6.8 }, { x: -3.0, z: 7.0 }, { x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }]);
+  await bring(page, 'p1', 'repair', [{ x: -6.6, z: -1.0 }, { x: -6.6, z: 3.2 }, { x: -1.0, z: 6.8 }, ...into(SLOT.c)], SLOT.c);
   s = await st(page);
   expect(s.items.every((i) => i.sorted)).toBe(true);
   expect(s.complete).toBe(false); // 재봉틀이 아직
-  if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_11_sacks_full.png' });
+  if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_11_collected.png' });
 
-  // 재봉틀: 혼자서는 안 들린다 → 둘이 양끝을 잡아 단추 깔개(수선집)로(썰매 서북쪽에서 약 4 m)
+  // 재봉틀: 혼자서는 안 들린다 → 둘이 양끝을 잡아 모으는 곳 앞쪽 줄로
   const c = s.sewing.crate;
-  await walk(page, 'p0', [{ x: -4.2, z: -7.0 }, grip(c, 1)], 0.25);
+  await walk(page, 'p0', [{ x: 6.0, z: 3.0 }, { x: 8.9, z: 2.4 }, grip(c, 1)], 0.25);
   await press(page, 'p0');
   expect((await st(page)).sewing.crate.lifted).toBe(false);
-  await walk(page, 'p1', [{ x: 4.0, z: 5.6 }, { x: -1.0, z: 6.6 }, { x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.4, z: -4.3 }, { x: -5.5, z: -5.2 }, { x: -7.9, z: -5.6 }, grip(c, 0)], 0.25);
+  await walk(page, 'p1', [{ x: 5.2, z: 2.9 }, { x: 5.4, z: 1.2 }, grip(c, 0)], 0.25);
   await press(page, 'p1');
   expect((await st(page)).sewing.crate.lifted).toBe(true);
-  await carry(page, { x: -3.0, z: -4.1, yaw: Math.PI / 2 });
+  await carry(page, { x: 3.85, z: 3.85, yaw: (3 * Math.PI) / 4 });
   await press(page, 'p0');
   s = await st(page);
   expect(s.crateSorted).toBe(true);
   if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_12_crate.png' });
   if (process.env.SHOTS) {
-    // 끝 장면: 물고기 자루를 등에 메고 골목 쪽으로
+    // 끝 장면: 두 요정이 유나의 선물을 하나씩 들고 골목 쪽으로
     await page.waitForTimeout(1700);
-    await page.screenshot({ path: 'docs/screens/review/ch0/play_13_ending_sling.png' });
+    await page.screenshot({ path: 'docs/screens/review/ch0/play_13_ending_pick.png' });
     await page.waitForTimeout(1600);
     await page.screenshot({ path: 'docs/screens/review/ch0/play_14_ending_go.png' });
   }
