@@ -1,7 +1,7 @@
 // 0장 화면 소품(직접 제작): 배달지 그림 4종, 썰매 옆 그림 자루·놓는 자리, 골목 입구 길 찾기 표지판, 선물 이름표 카드.
 // 그림은 글자 없이 알아보게: 유나네 = 물고기, 수선집 = 단추, 민재네 = 눈사람, 할머니 댁 = 트리 있는 집.
 import * as THREE from 'three';
-import { ALLEY_SIGNS, COLLECT, type Dest } from '../data/chapter0';
+import { COLLECT, type Dest } from '../data/chapter0';
 
 const ACCENT: Record<Dest, string> = { yuna: '#2f6fd0', tailor: '#c8323c', minjae: '#2f9a4a', grandma: '#e0a021' };
 
@@ -137,7 +137,7 @@ export interface MarkerView {
   root: THREE.Group;
   /** 선물을 모으는 곳에 놓으면 구역이 잠깐 빛난다 */
   flash(): void;
-  /** 모으는 곳·골목 표지판 보이기(프롤로그: 썰매가 떨어진 뒤에 나타난다) */
+  /** 모으는 곳 보이기(프롤로그: 썰매가 떨어진 뒤에 나타난다) */
   showMats(on: boolean): void;
   update(dt: number): void;
 }
@@ -181,7 +181,7 @@ export function createSack(accent: string, seed = 1): THREE.Group {
 
 /**
  * 트리 앞 모으는 곳: 눈 위에 점선으로 둘린 둥근 모서리 직사각형(안쪽은 다진 눈처럼 살짝 밝게). 그림·글자 없음.
- * 놓을 때마다 테두리가 잠깐 금빛으로 빛난다. 골목 입구 그림 표지판(길 찾기)도 여기서 만든다.
+ * 놓을 때마다 테두리가 잠깐 금빛으로 빛난다. (골목 입구 그림 표지판은 없앴다: 다 모으면 빛길이 다음 갈 곳을 보여 준다)
  */
 export function createMarkers(): MarkerView {
   const root = new THREE.Group();
@@ -217,17 +217,6 @@ export function createMarkers(): MarkerView {
   glow.position.set(COLLECT.x, 0.02, COLLECT.z);
   root.add(glow);
   let flashT = 0;
-  // 길 찾기: 골목 입구 그림 표지판(기둥 + 그림판, 판정 없음)
-  for (const a of ALLEY_SIGNS) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.9, 8), new THREE.MeshStandardMaterial({ color: '#6b4428', roughness: 0.9 }));
-    pole.position.set(a.x, 0.95, a.z);
-    root.add(pole);
-    const board = new THREE.Sprite(new THREE.SpriteMaterial({ map: symbolCard(a.dest) }));
-    board.scale.set(1.15, 1.15, 1);
-    board.position.set(a.x, 2.25, a.z);
-    root.add(board);
-    mats.push(pole, board);
-  }
   return {
     root,
     flash() {

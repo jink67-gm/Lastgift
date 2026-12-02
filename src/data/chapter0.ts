@@ -4,7 +4,7 @@
 // 선물마다 받는 사람(dest)은 다음 장 연출용으로만 남긴다(판정 없음). 골목 입구 그림 표지판은 길 찾기 표시로만 남는다.
 import type { Collider } from '../core/collision';
 import type { GiftKind } from './gifts';
-import { ALLEYS, PLAZA_BOUNDS, PLAZA_COLLIDERS, SLEIGH } from './plaza';
+import { PLAZA_BOUNDS, PLAZA_COLLIDERS, SLEIGH } from './plaza';
 
 export type Dest = 'yuna' | 'tailor' | 'minjae' | 'grandma';
 
@@ -22,12 +22,6 @@ export function inCollect(p: { x: number; z: number }, margin = 0): boolean {
   const b = dx * Math.cos(COLLECT.yaw) - dz * Math.sin(COLLECT.yaw);
   return Math.abs(a) <= COLLECT.ha - margin && Math.abs(b) <= COLLECT.hb - margin;
 }
-
-/** 길 찾기: 그 장으로 가는 골목 입구 그림 표지판(판정 없음, data/plaza ALLEYS) */
-export const ALLEY_SIGNS: readonly { dest: Dest; x: number; z: number }[] = ALLEYS.map((a) => {
-  const c = Math.cos((a.deg * Math.PI) / 180), s = Math.sin((a.deg * Math.PI) / 180);
-  return { dest: a.dest, x: c * 14.8, z: s * 14.8 };
-});
 
 export interface SortGiftDef {
   id: string;
@@ -47,9 +41,6 @@ export const SORT_GIFTS: readonly SortGiftDef[] = [
   { id: 'repair', kind: 'repair', dest: 'grandma', x: -4.5, z: -4.5, light: true },
 ];
 
-/** 골목 표지판 기둥 */
-const signs: Collider[] = ALLEY_SIGNS.map((m): Collider => ({ kind: 'circle', x: m.x, z: m.z, r: 0.18 }));
-
 /** 썰매를 받치는 산타(광장 산타 자리 그대로, 썰매 앞쪽 모서리를 본다) */
 const SANTA_HOLD = { x: SLEIGH.x + 2.6, z: SLEIGH.z + 2.3, facing: Math.PI * 0.95 };
 /** 썰매 날(남쪽 뒤쪽)을 살피는 도토 */
@@ -57,7 +48,7 @@ const DOTO_FIX = { x: SLEIGH.x - 1.4, z: SLEIGH.z + 1.85, facing: Math.PI };
 
 export const CH0 = {
   bounds: PLAZA_BOUNDS,
-  walls: [...PLAZA_COLLIDERS, ...signs, { kind: 'circle', x: DOTO_FIX.x, z: DOTO_FIX.z, r: 0.4 }] as readonly Collider[],
+  walls: [...PLAZA_COLLIDERS, { kind: 'circle', x: DOTO_FIX.x, z: DOTO_FIX.z, r: 0.4 }] as readonly Collider[],
   santaHold: SANTA_HOLD,
   dotoFix: DOTO_FIX,
   /** 재봉틀 상자(무거움, 두 요정이 양끝을 함께 든다). 0장은 첫 함께 들기 연습: 썰매 남쪽 눈밭에 떨어져 모으는 곳까지 약 4 m */
