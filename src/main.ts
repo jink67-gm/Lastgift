@@ -51,7 +51,8 @@ if (cinema) {
     {
       const { onWhaleArt } = await import('./ui/storybook');
       await new Promise<void>((r) => onWhaleArt(r)); // 고래 그림을 먼저 불러 둔다
-      if (cinema === 'turntable') (await import('./cinema/turntable')).startTurntable(models);
+      if (cinema === 'intro2d') (await import('./cinema/intro2d')).startIntro2d();
+      else if (cinema === 'turntable') (await import('./cinema/turntable')).startTurntable(models);
       else (await import('./cinema/intro1')).startIntro1(models);
     }
   });
