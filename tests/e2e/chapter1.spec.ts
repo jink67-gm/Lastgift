@@ -170,7 +170,7 @@ test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 유나
     const h = (window as unknown as { __lastgift: Hook }).__lastgift;
     h.setTime(0.1);
     h.debugPlace('p0', 56.8, -0.8, Math.PI * 1.25);
-    h.debugPlace('p1', 55.6, 1.0, Math.PI * 1.25);
+    h.debugPlace('p1', 56.8, 1.0, Math.PI * 1.25);
   });
   await page.evaluate(() => (window as unknown as { __lastgift: { coverSensor(): void } }).__lastgift.coverSensor()); // 센서등은 덮어 둔다
   await page.waitForTimeout(500);
