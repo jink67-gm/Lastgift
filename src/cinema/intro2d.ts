@@ -1,6 +1,7 @@
 // 1장 인트로 2D 손그림 애니메이션 시안(?cinema=intro2d): 3D 에셋 없이 캔버스에 그림책 화풍으로 그린다.
 // 같은 렌더 스크립트(scripts/render-cinema.mjs intro2d)로 프레임을 받아 영상으로 만든다.
 import { drawWhale } from '../ui/storybook';
+import { hand, jiwooBody, jiwooHead, yunaBody, yunaHead, type Face } from './people2d';
 
 const W = 1280;
 const H = 720;
@@ -113,95 +114,6 @@ const ease = (x: number) => {
 const seg = (t: number, a: number, b: number) => Math.min(1, Math.max(0, (t - a) / (b - a)));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-// ── 얼굴(공통) ──
-interface Face {
-  blink: number; // 0 뜸 ~ 1 감음
-  look: [number, number]; // 눈동자 방향(-1~1)
-  mood: number; // 1 웃음 ~ -1 시무룩
-  freckles?: boolean;
-}
-function eyes(g: CanvasRenderingContext2D, f: Face, gap: number, y: number, r: number): void {
-  for (const s of [-1, 1]) {
-    const x = s * gap;
-    const open = (1 - f.blink) * (1 - 0.22 * Math.max(0, -f.mood));
-    if (open < 0.15) {
-      g.strokeStyle = C.line;
-      g.lineWidth = 3.5;
-      g.beginPath();
-      g.arc(x, y - 2, r * 0.9, 0.2 * Math.PI, 0.8 * Math.PI);
-      g.stroke();
-      continue;
-    }
-    g.save();
-    g.beginPath();
-    g.ellipse(x, y, r * 0.86, r * open, 0, 0, Math.PI * 2);
-    g.clip();
-    ell(g, x, y, r * 0.86, r, '#fffaf2', null);
-    const ix = x + f.look[0] * r * 0.22, iy = y + f.look[1] * r * 0.25 + r * 0.08;
-    const grd = g.createRadialGradient(ix, iy + r * 0.2, r * 0.1, ix, iy, r * 0.72);
-    grd.addColorStop(0, '#b0743c');
-    grd.addColorStop(1, '#5a301a');
-    ell(g, ix, iy, r * 0.68, r * 0.76, null, null);
-    g.fillStyle = grd;
-    g.fill();
-    ell(g, ix, iy + r * 0.05, r * 0.34, r * 0.4, '#2a1710', null);
-    ell(g, ix - r * 0.25, iy - r * 0.3, r * 0.2, r * 0.22, '#ffffff', null);
-    ell(g, ix + r * 0.22, iy + r * 0.28, r * 0.09, r * 0.09, '#ffffff', null);
-    g.restore();
-    // 윗눈꺼풀·속눈썹
-    g.strokeStyle = C.line;
-    g.lineWidth = 4.5;
-    g.beginPath();
-    g.ellipse(x, y, r * 0.9, r * open * 1.02, 0, Math.PI * 1.08, Math.PI * 1.92);
-    g.stroke();
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(x + s * r * 0.85, y - r * 0.35 * open);
-    g.lineTo(x + s * r * 1.08, y - r * 0.55 * open);
-    g.stroke();
-  }
-}
-function faceFeatures(g: CanvasRenderingContext2D, f: Face, r: number): void {
-  // 볼터치·주근깨
-  ell(g, -r * 0.52, r * 0.22, r * 0.2, r * 0.12, C.blush, null);
-  ell(g, r * 0.52, r * 0.22, r * 0.2, r * 0.12, C.blush, null);
-  if (f.freckles !== false) {
-    g.fillStyle = 'rgba(170,100,70,0.7)';
-    for (const s of [-1, 1]) for (const [dx, dy] of [[0.45, 0.1], [0.55, 0.14], [0.5, 0.2], [0.6, 0.06]]) {
-      g.beginPath();
-      g.arc(s * r * dx!, r * dy!, 2.2, 0, Math.PI * 2);
-      g.fill();
-    }
-  }
-  eyes(g, f, r * 0.36, -r * 0.05, r * 0.24);
-  // 눈썹: 시무룩하면 안쪽이 올라간다
-  g.strokeStyle = '#6a3e24';
-  g.lineWidth = 4.5;
-  g.lineCap = 'round';
-  for (const s of [-1, 1]) {
-    const sad = Math.max(0, -f.mood);
-    g.beginPath();
-    g.moveTo(s * r * 0.2, -r * 0.42 - sad * r * 0.08);
-    g.quadraticCurveTo(s * r * 0.36, -r * 0.5 + sad * r * 0.1, s * r * 0.52, -r * 0.4 + sad * r * 0.06);
-    g.stroke();
-  }
-  // 코
-  g.strokeStyle = C.skinShade;
-  g.lineWidth = 3;
-  g.beginPath();
-  g.arc(0, r * 0.18, r * 0.05, 0.1 * Math.PI, 0.9 * Math.PI);
-  g.stroke();
-  // 입: mood에 따라 웃음 ↔ 시무룩
-  g.strokeStyle = '#8a3a2a';
-  g.lineWidth = 3.5;
-  g.beginPath();
-  const w = r * (0.16 + 0.04 * Math.abs(f.mood));
-  const y = r * 0.36;
-  g.moveTo(-w, y - f.mood * r * 0.02);
-  g.quadraticCurveTo(0, y + f.mood * r * 0.12, w, y - f.mood * r * 0.02);
-  g.stroke();
-}
-
 // ── 유나(앉아서 무릎 위 스케치북에 그린다) ──
 interface YunaPose {
   t: number;
@@ -211,160 +123,51 @@ interface YunaPose {
   draw: number; // 그리는 손 움직임 크기(0~1)
   broke: boolean;
 }
-function yuna(g: CanvasRenderingContext2D, p: YunaPose): void {
-  const breathe = Math.sin(p.t * 2.2) * 2;
-  // 다리(남색 청바지·회색 접단·갈색 부츠)
-  for (const s of [-1, 1]) {
-    blob(g, [[s * 18, -10], [s * 62, -12], [s * 70, 60], [s * 66, 120], [s * 30, 122], [s * 26, 60]], C.jeans);
-    poly(g, [[s * 26, 112], [s * 70, 110], [s * 72, 132], [s * 24, 134]], C.cuff, C.line, 3, 5);
-    blob(g, [[s * 22, 132], [s * 72, 130], [s * 80, 172], [s * 92, 186], [s * 14, 188], [s * 16, 150]], C.boot);
-    g.strokeStyle = C.cream;
-    g.lineWidth = 2.5;
-    for (let k = 0; k < 3; k++) {
-      g.beginPath();
-      g.moveTo(s * 34, 142 + k * 11);
-      g.lineTo(s * 58, 140 + k * 11);
-      g.stroke();
-    }
-    poly(g, [[s * 12, 184], [s * 94, 182], [s * 94, 194], [s * 12, 196]], C.bootDark, C.line, 2.5, 4);
-  }
-  // 몸통(겨자색 스웨터)
-  const sw = g.createLinearGradient(-90, -200, 90, 0);
-  sw.addColorStop(0, C.sweater);
-  sw.addColorStop(1, C.sweaterShade);
-  blob(g, [[-86, -150 + breathe], [-96, -60], [-92, 6], [92, 6], [96, -60], [86, -150 + breathe], [40, -178 + breathe], [-40, -178 + breathe]], sw);
-  // 꽈배기 무늬(세로 결)
-  g.strokeStyle = 'rgba(150,100,20,0.35)';
-  g.lineWidth = 2.5;
-  for (let x = -70; x <= 70; x += 20) {
-    g.beginPath();
-    for (let y = -150; y < 0; y += 10) g.lineTo(x + Math.sin(y * 0.2) * 3, y);
-    g.stroke();
-  }
-  // 고무뜨개 아랫단
-  poly(g, [[-92, -12], [92, -12], [94, 10], [-94, 10]], C.sweaterShade, C.line, 3, 6);
-  // 마름모 띠
-  g.fillStyle = C.cream;
-  for (let x = -66; x <= 66; x += 22) {
-    g.beginPath();
-    g.moveTo(x, -150 + breathe);
-    g.lineTo(x + 7, -141 + breathe);
-    g.lineTo(x, -132 + breathe);
-    g.lineTo(x - 7, -141 + breathe);
-    g.fill();
-  }
-  // 가슴 주머니 + 색연필
-  ['#c8402e', '#3f8a46', '#7a4a2a'].forEach((c, i) => poly(g, [[-62 + i * 11, -114], [-55 + i * 11, -114], [-55 + i * 11, -88], [-62 + i * 11, -88]], c, C.line, 2, 2));
-  poly(g, [[-72, -98], [-34, -98], [-36, -62], [-70, -62]], C.sweaterShade, C.line, 3, 6);
-  // 동그란 깃
-  for (const s of [-1, 1]) blob(g, [[0, -176 + breathe], [s * 44, -184 + breathe], [s * 50, -160 + breathe], [s * 18, -150 + breathe]], C.cream, C.line, 3);
-  // 무릎 위 스케치북(유나 쪽으로 기울여 든다)
+function lapBook(g: CanvasRenderingContext2D): void {
   g.save();
-  g.translate(0, -18);
-  poly(g, [[-118, -8], [118, -8], [128, 52], [-128, 52]], '#b5402e', C.line, 3, 4);
-  poly(g, [[-112, -14], [0, -8], [112, -14], [120, 44], [0, 48], [-120, 44]], '#fffaf0', C.line, 3, 3);
+  g.translate(0, -16);
+  poly(g, [[-122, -8], [122, -8], [132, 54], [-132, 54]], '#b5402e', C.line, 3.5, 4);
+  poly(g, [[-116, -14], [0, -8], [116, -14], [124, 46], [0, 50], [-124, 46]], '#fffaf0', C.line, 3.5, 3);
   g.strokeStyle = 'rgba(120,90,60,0.4)';
   g.lineWidth = 2;
   g.beginPath();
-  g.moveTo(0, -6);
+  g.moveTo(0, -8);
   g.lineTo(0, 50);
   g.stroke();
   g.save();
   g.transform(1, 0.02, 0, 0.55, 0, 0);
-  drawWhale(g, 56, 30, 0.55, 0.78, '#2f6fd0', false, 3);
+  drawWhale(g, 58, 32, 0.56, 0.78, '#2f6fd0', false, 3);
   g.restore();
   g.restore();
-  // 팔: 왼팔은 스케치북 모서리를 잡고, 오른팔은 그린다(그릴 때 손이 작게 움직인다)
-  const hx = -40 + Math.sin(p.t * 9) * 10 * p.draw, hy = -24 + Math.cos(p.t * 7) * 5 * p.draw;
-  blob(g, [[-84, -146], [-104, -90], [-80, -40], [hx - 6, hy - 14], [hx + 6, hy + 4], [-62, -30], [-74, -96]], C.sweater);
-  ell(g, hx, hy, 15, 13, C.skin);
-  // 몽당 파란 색연필
+}
+function yuna(g: CanvasRenderingContext2D, p: YunaPose): void {
+  const hx = -36 + Math.sin(p.t * 9) * 10 * p.draw, hy = -10 + Math.cos(p.t * 7) * 5 * p.draw;
+  yunaBody(g, p.t, { r: [hx, hy], l: [100, -14] }, lapBook);
+  hand(g, 100, -14, 1, -0.3);
+  // 몽당 파란 색연필 + 그리는 손
   g.save();
-  g.translate(hx + 4, hy - 4);
+  g.translate(hx + 6, hy - 2);
   g.rotate(0.5);
   poly(g, [[-5, -26], [5, -26], [5, 0], [-5, 0]], '#2f6fd0', C.line, 2.5, 2);
   poly(g, [[-5, 0], [5, 0], [0, p.broke ? 6 : 12]], '#e8c79a', C.line, 2, 1);
   g.restore();
-  blob(g, [[84, -146], [104, -90], [110, -30], [96, -24], [84, -80], [74, -110]], C.sweater);
-  ell(g, 104, -26, 15, 13, C.skin);
-  // 머리
+  hand(g, hx, hy, 1, 0.4);
   g.save();
-  g.translate(0, -186 + p.headDrop + breathe);
+  g.translate(0, -282 + p.headDrop + Math.sin(p.t * 2.2) * 2);
   g.rotate(p.headTilt);
-  // 양 갈래(머리 뒤)
-  for (const s of [-1, 1]) {
-    blob(g, [[s * 92, -78], [s * 140, -40], [s * 146, 6], [s * 120, 30], [s * 96, 0], [s * 88, -40]], C.hairY);
-    g.strokeStyle = C.hairYHi;
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(s * 112, -40);
-    g.quadraticCurveTo(s * 132, -10, s * 118, 18);
-    g.stroke();
-    // 붉은 리본
-    blob(g, [[s * 98, -86], [s * 74, -110], [s * 70, -72]], C.bow, C.line, 3);
-    blob(g, [[s * 98, -86], [s * 126, -112], [s * 130, -70]], C.bow, C.line, 3);
-    ell(g, s * 98, -88, 10, 10, '#a8381f', C.line, 3);
-  }
-  // 얼굴
-  ell(g, 0, -96, 100, 92, C.skin);
-  ell(g, -96, -90, 14, 20, C.skin);
-  ell(g, 96, -90, 14, 20, C.skin);
-  // 머리카락(정수리 + 옆으로 쓸어 넘긴 앞머리)
-  const hg = g.createLinearGradient(0, -200, 0, -100);
-  hg.addColorStop(0, C.hairYHi);
-  hg.addColorStop(1, C.hairY);
-  blob(g, [[-104, -96], [-108, -150], [-60, -196], [10, -204], [74, -190], [108, -146], [104, -96], [90, -128], [40, -150], [-20, -132], [-66, -120], [-92, -104]], hg);
-  g.strokeStyle = C.hairYHi;
-  g.lineWidth = 3;
-  for (const [a, b] of [[-60, -180], [-10, -190], [40, -184]] as const) {
-    g.beginPath();
-    g.moveTo(a, b);
-    g.quadraticCurveTo(a + 26, b + 20, a + 50, b + 40);
-    g.stroke();
-  }
-  // 머리핀(왼쪽 = 화면 오른쪽)
-  for (let i = 0; i < 2; i++) blob(g, [[48, -152 + i * 14], [84, -160 + i * 14], [86, -152 + i * 14], [50, -144 + i * 14]], C.clip, C.line, 2.5);
-  g.translate(0, -84);
-  faceFeatures(g, p.face, 92);
+  yunaHead(g, p.face, p.t);
   g.restore();
 }
 
 // ── 지우(옆에 앉아 창밖을 보다가 유나를 본다) ──
-function jiwoo(g: CanvasRenderingContext2D, t: number, face: Face, turn: number): void {
-  const breathe = Math.sin(t * 2.0 + 1) * 2;
-  for (const s of [-1, 1]) {
-    blob(g, [[s * 18, -10], [s * 62, -12], [s * 66, 120], [s * 26, 122]], C.pants);
-    blob(g, [[s * 20, 116], [s * 70, 114], [s * 82, 170], [s * 92, 186], [s * 14, 188], [s * 16, 150]], C.boot);
-  }
-  const cg = g.createLinearGradient(-90, -200, 90, 20);
-  cg.addColorStop(0, C.coat);
-  cg.addColorStop(1, C.coatShade);
-  blob(g, [[-90, -150 + breathe], [-104, -40], [-100, 30], [100, 30], [104, -40], [90, -150 + breathe], [40, -180 + breathe], [-40, -180 + breathe]], cg);
-  g.strokeStyle = C.line;
-  g.lineWidth = 2.5;
-  g.beginPath();
-  g.moveTo(0, -170);
-  g.lineTo(0, 28);
-  g.stroke();
-  for (let i = 0; i < 3; i++) {
-    poly(g, [[-24, -130 + i * 44], [24, -130 + i * 44], [24, -122 + i * 44], [-24, -122 + i * 44]], C.toggle, C.line, 2, 4);
-    ell(g, 0, -126 + i * 44, 7, 5, '#c08a4a', C.line, 2);
-  }
-  for (const s of [-1, 1]) {
-    blob(g, [[s * 90, -146], [s * 110, -80], [s * 108, -10], [s * 88, -8], [s * 80, -80]], C.coat);
-    ell(g, s * 98, -6, 14, 12, C.skin);
-  }
-  blob(g, [[-48, -184 + breathe], [48, -184 + breathe], [36, -160 + breathe], [-36, -160 + breathe]], '#f1e6d0', C.line, 3); // 목폴라
+function jiwoo(g: CanvasRenderingContext2D, t: number, f: Face, turn: number): void {
+  jiwooBody(g, t, { r: [-96, 0], l: [96, 0] });
+  hand(g, -96, 2, 1, 0.2);
+  hand(g, 96, 2, 1, -0.2);
   g.save();
-  g.translate(-turn * 10, -192 + breathe);
-  ell(g, 0, -96, 98, 92, C.skin);
-  // 단발(턱선까지)
-  const hg = g.createLinearGradient(0, -200, 0, -30);
-  hg.addColorStop(0, C.hairJHi);
-  hg.addColorStop(1, C.hairJ);
-  blob(g, [[-112, -40], [-118, -130], [-70, -196], [10, -206], [80, -192], [118, -130], [112, -40], [92, -30], [96, -110], [50, -150], [-10, -136], [-60, -150], [-96, -110], [-92, -30]], hg);
-  g.translate(-turn * 14, -84);
-  faceFeatures(g, { ...face, look: [face.look[0] - turn * 0.8, face.look[1]] }, 90);
+  g.translate(-turn * 8, -290 + Math.sin(t * 2.0 + 1) * 2);
+  g.rotate(-turn * 0.06);
+  jiwooHead(g, { ...f, turn: -turn, look: [f.look[0] - turn * 0.9, f.look[1]] }, t);
   g.restore();
 }
 
@@ -589,13 +392,13 @@ export function startIntro2d(): Intro2d {
       classroom(g, t);
       g.save();
       g.translate(500, 548);
-      g.scale(0.82, 0.82);
+      g.scale(0.9, 0.9);
       yuna(g, { t, face: { blink: blinkAt(t, 0), look: [0.1, 0.8], mood: 0.8 }, headTilt: 0.06, headDrop: 10, draw: 1, broke: false });
       g.restore();
       g.save();
       g.translate(800, 548);
-      g.scale(0.86, 0.86);
-      jiwoo(g, t, { blink: blinkAt(t, 1.3), look: [0.6, -0.4], mood: 0.6, freckles: true }, ease(seg(u, 2.8, 3.6)) * 0.6 - 0.3);
+      g.scale(0.92, 0.92);
+      jiwoo(g, t, { blink: blinkAt(t, 1.3), look: [0.6, -0.4], mood: 0.6 }, ease(seg(u, 2.8, 3.6)) * 0.6 - 0.3);
       g.restore();
     } else if (t < shots[0]! + shots[1]!) {
       // ② 손 가까이: 꼬리 직전에 연필심이 똑
@@ -606,8 +409,8 @@ export function startIntro2d(): Intro2d {
       const sad = ease(seg(u, 0.6, 2.2));
       classroom(g, t);
       g.save();
-      g.translate(W / 2 + 40, H / 2 + 520);
-      g.scale(2.3, 2.3);
+      g.translate(W / 2 + 40, H / 2 + 600);
+      g.scale(2.05, 2.05);
       yuna(g, { t, face: { blink: blinkAt(t, 0.4) || (u > 2.6 && u < 2.75 ? 1 : 0), look: [0.15, 0.9], mood: lerp(0.6, -0.9, sad) }, headTilt: 0.04 + 0.08 * sad, headDrop: 6 + 14 * sad, draw: 0, broke: true });
       g.restore();
     }
