@@ -106,7 +106,7 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   await page.goto('/?chapter=1&test&noshadow&noestablish');
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch1?: unknown } }).__lastgift?.ch1, null, { timeout: 30_000 });
   await expect(page.locator('#peek')).toHaveCount(0); // 예전 엿보기 작은 화면은 없다
-  // 유나가 창밖을 보기 시작한 직후로 시각을 맞추고, 앞마당 한가운데에서 1P가 오른쪽(D)으로 걷는다
+  // 유나는 늘 창밖을 본다: 봐주는 처음 순간이 지난 시각으로 맞추고, 앞마당 한가운데에서 1P가 오른쪽(D)으로 걷는다
   const look = await H(page, (h) => {
     for (let t = 0; t < 40; t += 0.02) {
       h.setTime(t);
@@ -114,7 +114,7 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
     }
     return -1;
   });
-  expect(look).toBeGreaterThan(0);
+  expect(look).toBeGreaterThanOrEqual(0); // 유나는 처음부터 늘 창밖을 본다
   await page.evaluate((t) => {
     const h = (window as unknown as { __lastgift: Hook }).__lastgift;
     h.setTime(t + 0.4);
@@ -128,7 +128,7 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   const p0 = (await H(page, (h) => h.ch1())).players[0]!;
   const l = await page.evaluate(([x, z]) => (window as unknown as { __lastgift: Hook }).__lastgift.lane(x, z), [p0.x, p0.z] as const);
   expect(l.s).toBeLessThan(42.5); // 대문 앞(담 밖)
-  expect((await H(page, (h) => h.gaze())).phase).toBe('away');
+  expect((await H(page, (h) => h.gaze())).phase).toBe('look');
   // 앉기: 1P C(누르는 동안), 2P 오른쪽 Shift
   await page.keyboard.down('KeyC');
   await page.keyboard.down('ShiftRight');
@@ -158,7 +158,7 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   expect(errors).toEqual([]);
 });
 
-test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 유나가 발견하면 기억 1 → 끝 장면', async ({ page }) => {
+test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 담 밖으로 나가면 유나가 나와 발견 → 기억 1 → 끝 장면', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/?chapter=1&test&noshadow&noestablish');
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch1?: unknown } }).__lastgift?.ch1, null, { timeout: 30_000 });
@@ -178,6 +178,14 @@ test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 유나
   await expect.poll(async () => (await H(page, (h) => h.ch1())).placed).toEqual(['sketchbook']);
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await H(page, (h) => h.ch1())).placed.sort()).toEqual(['pencils', 'sketchbook']);
+  // 놓기만 해서는 유나가 나오지 않는다 → 둘 다 담 밖으로 나가면 나와서 발견한다
+  await page.waitForTimeout(1500);
+  expect((await H(page, (h) => h.ch1())).complete).toBe(false);
+  await page.evaluate(() => {
+    const h = (window as unknown as { __lastgift: Hook }).__lastgift;
+    h.debugPlace('p0', 40.5, 8.2, Math.PI * 1.25);
+    h.debugPlace('p1', 40.5, 9.4, Math.PI * 1.25);
+  });
   expect((await H(page, (h) => h.run())).phase).toBe('play');
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 1, null, { timeout: 30_000 });
   expect(await H(page, (h) => h.run())).toMatchObject({ phase: 'cutscene', chapterId: 2, memories: [1], cutscene: 'chapter1End' });

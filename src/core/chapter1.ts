@@ -421,8 +421,6 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       if (!s.placed.includes(a.itemId)) {
         s = { ...s, placed: [...s.placed, a.itemId] };
         fx.push({ type: 'placed', itemId: a.itemId });
-        // 두 선물이 다 놓이면 문 앞 바스락 소리에 유나가 현관으로 나와 발견한다(초인종 없이도)
-        if (s.placed.length === CH1_START.items.length) s = { ...s, yunaAway: YUNA_AWAY, peer: 0 };
       }
     } else if (a.kind === 'drop') {
       const me = s.players.find((q) => q.id === p.id)!;
@@ -532,6 +530,10 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
   // 5) 유나 시선(무궁화 꽃이 피었습니다): 창밖을 보는 동안 앞마당에서 움직인 요정은 들킨다(멈춰 있거나 엄폐물 뒤면 괜찮다)
   s = { ...s, time: s.time + dt };
   s = { ...s, switchOff: Math.max(0, (s.switchOff ?? 0) - dt), sensorOff: Math.max(0, (s.sensorOff ?? 0) - dt), lightOn: Math.max(0, (s.lightOn ?? 0) - dt), lightCool: Math.max(0, (s.lightCool ?? 0) - dt) };
+  // 5-00) 두 선물을 다 놓고 모두 담 밖(앞마당 밖)으로 나가면: 유나가 현관으로 나와 문을 열고 선물을 발견한다
+  if (!s.complete && !s.yunaAway && !s.caughtPause && s.placed.length === CH1_START.items.length && s.players.every((p) => !p.connected || !inYunasYard(p))) {
+    s = { ...s, yunaAway: YUNA_AWAY, peer: 0 };
+  }
   // 5-0) 현관 센서등: 덮여 있지 않으면 현관 가까이 온 요정에 불이 켜지고, 창가의 유나가 곧장 창밖을 본다
   if (!s.complete && !s.yunaAway && !s.peer && !s.sensorOff && !s.switchOff && !s.lightCool) {
     const who = s.players.find((p) => p.connected && inYunasYard(p) && nearSensor(p));

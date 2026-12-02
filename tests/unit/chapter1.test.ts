@@ -318,7 +318,13 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(planAction(s, 'p1')).toEqual({ kind: 'place', itemId: 'pencils' });
     r = press(s, 'p1');
     expect(r.events).toContainEqual({ type: 'placed', itemId: 'pencils' });
-    s = at(r.state, 'p1', 40, 9.5);
+    // 2P가 아직 앞마당 안이면 유나는 나오지 않는다
+    s = r.state;
+    for (let i = 0; i < Math.round((DOOR_TRIP.toDoor + 1) / DT); i++) s = step(s, { p0: idle, p1: idle }, DT).state;
+    expect(s.complete).toBe(false);
+    expect(s.yunaAway).toBe(0);
+    // 모두 담 밖으로 나가면 유나가 나와 발견한다
+    s = at(s, 'p1', 40, 9.5);
     for (let i = 0; i < Math.round((DOOR_TRIP.toDoor + 1) / DT) && !s.complete; i++) s = step(s, { p0: idle, p1: idle }, DT).state;
     expect(s.complete).toBe(true);
   });
