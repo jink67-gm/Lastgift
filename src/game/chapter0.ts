@@ -107,7 +107,10 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
    */
   /** 끝 장면: 연결된 앞의 두 요정이 유나의 선물(스케치북·색연필)로 걸어가 하나씩 집어 들고 → 유나네 골목 쪽으로 몇 걸음 */
   let ending: { clock: number; carry: { elf: number; item: string; from: { x: number; z: number } }[] } | null = null;
-  const ENDING = { walk: 1.3, pick: 1.45, go: 2.4, next: 4.0 } as const;
+  // 끝 장면: 집어 들기 → 트리 앞에서 유나네 골목까지 금빛 별이 차례로 켜진다(다음 갈 곳, 글·표지판 없이) → 빛을 따라 골목으로
+  const ENDING = { walk: 1.3, pick: 1.45, trail: 2.0, go: 2.9, next: 7.2 } as const;
+  const trail = createGuideTrail(COLLECT, PLAZA_DRESSING.alleyMouth);
+  scene.add(trail.root);
   scene.add(markers.root);
   // 썰매에서 떨어진 물건이 미끄러진 자국: 자국 끝에 주울 물건이 있다
   const sleighAt = PLAZA_PROPS.find((p) => p.kind === 'sleigh')!;
@@ -471,12 +474,15 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
           let yaw = Math.atan2(it.x - x, it.z - z);
           holding = t >= ENDING.pick;
           if (t >= ENDING.go) {
-            const g = Math.min(1.6, (t - ENDING.go) * 1.4);
-            const a = Math.atan2(mouth.x - gx, mouth.z - gz);
-            x = gx + Math.sin(a) * g;
-            z = gz + Math.cos(a) * g;
-            yaw = a;
-            walking = g < 1.6;
+            // 빛길을 따라 걷는다(둘째 요정은 조금 뒤에서): 먼저 빛길 첫 별 쪽으로 붙었다가 길을 따라
+            const dist = Math.max(0, (t - ENDING.go) * 2.1 - ending.carry.indexOf(mine) * 0.9);
+            const p = trail.at(dist);
+            const join = Math.min(1, (t - ENDING.go) / 0.8);
+            const nx = gx + (p.x - gx) * join, nz = gz + (p.z - gz) * join;
+            if (Math.hypot(nx - x, nz - z) > 1e-3) yaw = Math.atan2(nx - x, nz - z);
+            x = nx;
+            z = nz;
+            walking = dist < trail.length;
           }
           e.root.position.set(x, 0, z);
           e.root.rotation.y = yaw;
@@ -548,6 +554,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     doto.animate(elapsed, false);
     controls.update(iconOf(mine));
     markers.update(frame);
+    trail.update(ending ? ending.clock - ENDING.trail : -1, elapsed);
 
     // 카메라(연출 가이드 §5): 처음엔 광장 전체 → 두 요정을 함께 담고, 들고 가는 짐의 목적지 쪽을 조금 앞세운다
     establish = Math.max(0, establish - frame);
@@ -559,9 +566,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       if (ending) {
         // 끝 장면: 선물을 드는 요정들을 가까이, 출발하면 골목 쪽으로 조금 물러난다
         const cr = elves[ending.carry[0]!.elf]!.root.position;
-        const go = Math.min(1, Math.max(0, (ending.clock - ENDING.go) / 1.2));
+        // 빛이 켜지는 동안 사진기가 빛의 앞머리를 따라 골목 입구까지 갔다가, 요정들이 오면 함께 담는다
         const mouth = PLAZA_DRESSING.alleyMouth;
-        want = { x: cr.x + (mouth.x - cr.x) * 0.25 * go, z: cr.z + (mouth.z - cr.z) * 0.25 * go, viewH: 7 + 4 * go };
+        const k = Math.min(1, Math.max(0, (ending.clock - ENDING.trail) / 1.6));
+        const mid = { x: cr.x * 0.6 + mouth.x * 0.4, z: cr.z * 0.6 + mouth.z * 0.4 };
+        want = { x: cr.x + (mid.x - cr.x) * k, z: cr.z + (mid.z - cr.z) * k, viewH: 7 + 5 * k };
       }
       if (TEST_ZOOM !== 1) {
         // 확대 확인: 1P 몸 가운데(키 절반 높이)를 화면 가운데에
@@ -616,6 +625,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     const pts: THREE.Vector3[] = [];
     for (const p of sw.players) if (p.connected) pts.push(new THREE.Vector3(p.x, 0.5 * ELF_SCALE, p.z), new THREE.Vector3(p.x, 1.05 * ELF_SCALE, p.z));
     pts.push(new THREE.Vector3(c.x, 0.4, c.z));
+    // 끝 장면: 빛길(골목 입구까지)을 가리는 집도 흐리게
+    if (ending) for (let d = 0; d < trail.length; d += 2) {
+      const q = trail.at(d);
+      pts.push(new THREE.Vector3(q.x, 0.3, q.z));
+    }
     fader.update(pts, frame);
     renderer.render(scene, camera);
   }
@@ -757,4 +771,84 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       },
     };
   }
+}
+
+/**
+ * 다음 갈 곳 빛길: from(선물 모은 곳)에서 to(골목 입구)를 지나 골목 안쪽까지 금빛 별을 1 m쯤마다 둔다.
+ * 트리 화단을 피해 바깥으로 둥글게 돈다. t초(0부터)에 앞에서부터 하나씩 켜지고 반짝인다.
+ */
+function createGuideTrail(from: Pt, to: Pt): { root: THREE.Group; at(d: number): Pt; lit(t: number): number; length: number; update(t: number, now: number): void } {
+  const len = Math.hypot(to.x, to.z) || 1;
+  const inner = { x: to.x + (to.x / len) * 6, z: to.z + (to.z / len) * 6 };
+  const mid = { x: (from.x + to.x) / 2, z: (from.z + to.z) / 2 };
+  const ml = Math.hypot(mid.x, mid.z) || 1;
+  const ctrl = ml < 7 ? { x: (mid.x / ml) * 7, z: (mid.z / ml) * 7 } : mid;
+  const pts: Pt[] = [];
+  const N = 60;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
+    pts.push({ x: a * from.x + b * ctrl.x + c * to.x, z: a * from.z + b * ctrl.z + c * to.z });
+  }
+  for (let i = 1; i <= 10; i++) pts.push({ x: to.x + (inner.x - to.x) * (i / 10), z: to.z + (inner.z - to.z) * (i / 10) });
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z));
+  const length = cum[cum.length - 1]!;
+  const at = (d: number): Pt => {
+    const dd = Math.min(length, Math.max(0, d));
+    let i = 1;
+    while (i < cum.length - 1 && cum[i]! < dd) i++;
+    const k = (dd - cum[i - 1]!) / Math.max(1e-6, cum[i]! - cum[i - 1]!);
+    return { x: pts[i - 1]!.x + (pts[i]!.x - pts[i - 1]!.x) * k, z: pts[i - 1]!.z + (pts[i]!.z - pts[i - 1]!.z) * k };
+  };
+  // 별 그림(가운데 밝고 네 갈래 빛)
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const glow = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  glow.addColorStop(0, 'rgba(255,248,210,1)');
+  glow.addColorStop(0.25, 'rgba(255,214,120,0.85)');
+  glow.addColorStop(1, 'rgba(255,190,80,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(255,252,230,0.95)';
+  g.beginPath();
+  for (let k = 0; k < 8; k++) {
+    const r = k % 2 ? 9 : 60, a = (k / 8) * Math.PI * 2;
+    g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r);
+  }
+  g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const root = new THREE.Group();
+  root.visible = false;
+  const STEP = 1.05;
+  const stars: THREE.Sprite[] = [];
+  for (let d = 0.6; d < length; d += STEP) {
+    const p = at(d);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.position.set(p.x, 0.35, p.z);
+    sp.renderOrder = 20;
+    stars.push(sp);
+    root.add(sp);
+  }
+  const SPEED = 7; // 빛이 번지는 빠르기(m/초)
+  return {
+    root,
+    at,
+    length,
+    lit: (t) => Math.max(0, Math.min(length, t * SPEED)),
+    update(t, now) {
+      root.visible = t >= 0;
+      if (t < 0) return;
+      stars.forEach((sp, i) => {
+        const on = t - (0.6 + i * STEP) / SPEED;
+        const pop = on < 0 ? 0 : Math.min(1, on / 0.25);
+        const tw = 0.75 + 0.25 * Math.sin(now * 5 + i * 0.9);
+        const s = pop * (0.85 + (on < 0.25 ? 0.5 * (1 - on / 0.25) : 0)) * tw;
+        sp.scale.set(s, s, 1);
+        sp.position.y = 0.3 + 0.08 * Math.sin(now * 2.2 + i);
+        (sp.material as THREE.SpriteMaterial).opacity = pop;
+      });
+    },
+  };
 }
