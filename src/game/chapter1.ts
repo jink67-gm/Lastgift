@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { createChapter1, gazeOf, planAction, step, targetAt, throwTarget, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
+import { aimThrow, createChapter1, gazeOf, planAction, step, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter } from '../data/chapters';
-import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, WINDOW_TARGET, CH1_BOUNDS, CH1_START, THROW, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
+import { BUCKET, DOORBELL, DOOR_TRIP, PORCH, SENSOR, SENSOR_MELT, WINDOW_TARGET, CH1_BOUNDS, CH1_START, W, YARD, YUNA_WINDOW, porchGroundY, toLane } from '../data/chapter1';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
@@ -48,8 +48,6 @@ const ELF_SCALE = 1.2;
 /** 1장 화면 넓이 배율(광장 기준 구도 대비) */
 const VIEW_K = 1.3;
 const SIM_DT = 1 / 60;
-/** 눈뭉치 힘을 다 모으는 초(data THROW.chargeSec) */
-const THROW_CHARGE = THROW.chargeSec;
 /** 초인종에 나온 유나가 문간에 서 있는 초 */
 const DOOR_AT = DOOR_TRIP.atDoor;
 /** 현관문(가운데 왼쪽) 골목 좌표 t */
@@ -352,6 +350,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     return m;
   });
   const splats: { m: THREE.Mesh; at: number }[] = [];
+  /** 마우스·손가락으로 조준한 방향(요정별, 떨어질 곳 미리보기) */
+  const aimPreview = new Map<string, number | undefined>();
   const _hl = new THREE.Vector3(), _hr = new THREE.Vector3();
   const rattles = new Map<string, number>();
   applyQuality();
@@ -462,6 +462,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     if (selected && (touch.action.down || (keySelected && throwKeyDown))) cancelPointer = false;
     const combined = mergeIntents({ ...input, action: IDLE_INTENT.action }, touch);
     const yaw = !aimFinger || selected ? pointerYaw(p) : undefined;
+    aimPreview.set(id, yaw);
     return {
       ...combined,
       action: {
@@ -548,10 +549,20 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     if (e.type === 'gateLocked') rattles.set(e.gateId, elapsed);
     if (e.type === 'doorbell') bellAt = elapsed;
     if (e.type === 'splat') {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(0.45, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2;
-      m.scale.set(1.3, 0.8, 1);
-      m.position.set(e.x, porchGroundY(e) + 0.03, e.z);
+      // 맞은 자리에 눈자국: 땅이면 납작한 눈 얼룩, 과녁·벽이면 그 높이에 붙은 눈 덩어리(사진기 쪽). 잠깐 남았다가 녹아 사라진다
+      const onWall = !!e.wall && (e.y ?? 0) > 0.05;
+      const m = onWall
+        ? new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), new THREE.MeshStandardMaterial({ color: '#f6f9ff', roughness: 1, transparent: true, opacity: 0.95 }))
+        : new THREE.Mesh(new THREE.CircleGeometry(0.42, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }));
+      if (onWall) {
+        m.scale.set(1.25, 0.9, 0.45);
+        m.rotation.y = CAMERA_YAW;
+        m.position.set(e.x, e.y!, e.z);
+      } else {
+        m.rotation.x = -Math.PI / 2;
+        m.scale.set(1.3, 0.8, 1);
+        m.position.set(e.x, porchGroundY(e) + 0.03, e.z);
+      }
       scene.add(m);
       splats.push({ m, at: elapsed });
     }
@@ -682,15 +693,17 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
         if (e.hands?.(_hl, _hr)) hb.position.copy(_hr).add(new THREE.Vector3(0, 0.08, 0));
         else hb.position.set(ps.x, e.root.position.y + 1.2 * ELF_SCALE, ps.z);
       }
+      // 눈뭉치를 쥐고 있으면 떨어질 곳을 늘 보여 준다(과녁이면 과녁에, 벽이면 벽에 서서, 아니면 눈밭에 눕혀)
       const ar = aimRings[i]!;
-      ar.visible = p.charge !== undefined;
+      ar.visible = !!p.snowball && (!net || p.id === ME);
       if (ar.visible) {
-        const power = Math.min(1, (p.charge ?? 0) / THROW_CHARGE);
-        const tg = throwTarget(p, power);
-        const target = TARGETS.find((candidate) => candidate.id === targetAt(tg));
-        ar.rotation.set(target ? 0 : -Math.PI / 2, target ? CAMERA_YAW : 0, 0);
-        ar.position.set(tg.x, target?.y ?? porchGroundY(tg) + 0.04, tg.z);
-        ar.scale.setScalar(0.85 + Math.sin(elapsed * 10) * 0.08);
+        const aimYaw = p.id === ME || !net ? aimPreview.get(p.id) : undefined;
+        const tg = aimThrow(state, { ...p, aimYaw });
+        const upright = tg.target !== null || tg.wall;
+        ar.rotation.set(upright ? 0 : -Math.PI / 2, upright ? CAMERA_YAW : 0, 0);
+        ar.position.set(tg.x, upright ? tg.y : porchGroundY(tg) + 0.04, tg.z);
+        ar.scale.setScalar((tg.target ? 0.95 : 0.7) + Math.sin(elapsed * 10) * 0.08);
+        (ar.material as THREE.MeshBasicMaterial).color.set(tg.target ? '#7ee08a' : '#ffd84a');
       }
     });
     const balls = state.balls ?? [];
@@ -706,15 +719,16 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       const u = Math.min(1, b.t / b.dur);
       const dist = Math.hypot(b.x1 - b.x0, b.z1 - b.z0);
       // 초인종에 맞는 눈뭉치는 초인종 높이에서 끝난다(빗나가면 땅까지)
-      const endY = b.target === 'doorbell' ? DOORBELL.y : b.target === 'sensor' ? SENSOR.y : b.target === 'window' ? WINDOW_TARGET.y : b.target === 'bucket' ? BUCKET.y : porchGroundY({ x: b.x1, z: b.z1 });
+      const endY = b.y1 !== undefined && (b.target || b.wall) ? b.y1 : b.target === 'doorbell' ? DOORBELL.y : b.target === 'sensor' ? SENSOR.y : b.target === 'window' ? WINDOW_TARGET.y : b.target === 'bucket' ? BUCKET.y : porchGroundY({ x: b.x1, z: b.z1 });
       const startY = porchGroundY({ x: b.x0, z: b.z0 }) + 1.3 * ELF_SCALE;
       m.position.set(b.x0 + (b.x1 - b.x0) * u, startY * (1 - u) + endY * u + 4 * (1 + dist * 0.12) * u * (1 - u), b.z0 + (b.z1 - b.z0) * u);
     });
     for (let k = splats.length - 1; k >= 0; k--) {
       const sp = splats[k]!;
       const age = elapsed - sp.at;
-      (sp.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - age / 1.6));
-      if (age > 1.6) {
+      // 2.5초 남아 있다가 1.5초에 걸쳐 녹는다
+      (sp.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.92 * Math.min(1, 1 - (age - 2.5) / 1.5));
+      if (age > 4) {
         scene.remove(sp.m);
         splats.splice(k, 1);
       }

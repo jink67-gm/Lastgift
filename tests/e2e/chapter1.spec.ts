@@ -138,7 +138,7 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   await page.keyboard.up('ShiftRight');
   await page.waitForTimeout(300);
   expect((await H(page, (h) => h.ch1())).players[0]!).toMatchObject({ crouching: false });
-  // 2P가 앞마당 가운데(집 쪽을 본다)에서 Enter → 들고 있던 선물을 내려놓고, 한 걸음 물러나 Enter → 눈을 뭉친다, F를 누르고 있다가 떼면 던진다
+  // 2P가 앞마당 가운데(집 쪽을 본다)에서 Enter → 들고 있던 선물을 내려놓고, 한 걸음 물러나 Enter → 눈더미 곁에서 눈을 뭉친다, F를 누르면 던진다
   await page.evaluate(() => (window as unknown as { __lastgift: Hook }).__lastgift.debugPlace('p1', 50, 2, Math.PI * 1.25));
   await page.waitForTimeout(400);
   await page.keyboard.press('Enter');
@@ -148,9 +148,8 @@ test('1장 들키지 않기: 유나가 창밖을 볼 때 움직이면 화면이 
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
   expect((await H(page, (h) => h.ch1())).players[1]!).toMatchObject({ snowball: true });
-  await page.keyboard.down('KeyF');
-  await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ch1().players[1]!.charge !== undefined);
-  await page.keyboard.up('KeyF');
+  // F를 누르면 바로 던진다(힘 모으기 없음): 조준한 쪽 과녁, 없으면 앞 눈밭
+  await page.keyboard.press('KeyF');
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ch1Events().some((e) => e.type === 'doorbell' || e.type === 'splat'), null, { timeout: 10_000 });
   expect((await H(page, (h) => h.ch1Events())).some((e) => e.type === 'throw' && e.playerId === 'p1')).toBe(true);
   // 맞히면 유나가 현관 쪽을 본다

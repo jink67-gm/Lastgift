@@ -150,8 +150,8 @@ describe('1장 규칙', () => {
   });
 });
 
-import { gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, throwTarget, CAUGHT_PAUSE, GAZE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
-import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, SENSOR_MELT, THROW, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
+import { aimThrow, gazeAt, gazeOf, hiddenFromDoor, hiddenFromWindow, nearSnowPile, CAUGHT_PAUSE, LOOK_GRACE, YUNA_AWAY } from '../../src/core/chapter1';
+import { BUCKET, COVERS, DOOR_EYE, DOOR_TRIP, DOORBELL, GARDEN_PATH, OUTSIDE_GATE, PEER, PORCH, PORCH_SWITCH, SENSOR_MELT, WINDOW_TARGET, YUNA_EYE, inPorch } from '../../src/data/chapter1';
 
 /** 골목 좌표에 요정을 세운 상태 */
 function at(s: Ch1State, id: string, ls: number, lt: number, facing = Math.PI * 1.25): Ch1State {
@@ -169,19 +169,16 @@ function looking(seed = 7): Ch1State {
   return { ...s, gateOpen: true, time: firstLook(seed) + LOOK_GRACE + 0.05 };
 }
 const walkRight = { ...idle, move: { x: 1, y: 0 } };
-/** 눈뭉치를 쥔 요정이 초인종까지 거리에 맞게 누르고 있다가 뗀다 */
-function throwAt(s0: Ch1State, id: 'p0' | 'p1', target = DOORBELL): Ch1State {
-  let s = s0;
-  const p = s.players.find((q) => q.id === id)!;
+/** 눈뭉치를 쥔 요정이 과녁 쪽을 보고 한 번 누른다(힘 모으기 없음: 조준한 쪽 과녁에 맞는다) */
+function throwAt(s0: Ch1State, id: 'p0' | 'p1', target: { s: number; t: number } = DOORBELL): Ch1State {
+  const p = s0.players.find((q) => q.id === id)!;
   const c = W(target.s, target.t);
-  const power = (Math.hypot(c.x - p.x, c.z - p.z) - THROW.min) / (THROW.max - THROW.min);
-  const tg = throwTarget(p, power);
-  expect(Math.hypot(tg.x - c.x, tg.z - c.z)).toBeLessThan(DOORBELL.r * 0.5); // 대략 집 쪽을 보면 초인종 쪽으로 맞춰 준다
-  const held = { ...idle, actionHeld: true };
+  const facing = Math.atan2(c.x - p.x, c.z - p.z);
+  const s = { ...s0, players: s0.players.map((q) => (q.id === id ? { ...q, facing } : q)) };
+  const tg = aimThrow(s, { ...p, facing });
+  expect(Math.hypot(tg.x - c.x, tg.z - c.z)).toBeLessThan(0.05);
   const inp = (x: typeof idle) => (id === 'p0' ? { p0: x, p1: idle } : { p0: idle, p1: x });
-  s = step(s, inp({ ...held, actionDown: true }), DT).state;
-  for (let i = 1; i < Math.round((power * THROW.chargeSec) / DT); i++) s = step(s, inp(held), DT).state;
-  return step(s, inp(idle), DT).state;
+  return step(s, inp({ ...idle, actionDown: true, actionHeld: true }), DT).state;
 }
 /** 날아가는 눈뭉치가 떨어질 때까지(그 사건이 나오면 hit) */
 function flyUntil(s0: Ch1State, type: string): { state: Ch1State; hit: boolean } {
@@ -199,17 +196,12 @@ const behind = (c: (typeof COVERS)[number]) => {
 };
 
 describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => {
-  it('유나 시선: 그림 → 일어나 돌아서기(예고 1초) → 창밖 보기 → 다시 그림, 시드마다 같은 순서', () => {
-    const seen: string[] = [];
-    for (let t = 0; t < 20; t += 0.05) {
-      const p = gazeAt(t, 7).phase;
-      if (seen[seen.length - 1] !== p) seen.push(p);
-    }
-    expect(seen.slice(0, 5)).toEqual(['away', 'turn', 'look', 'back', 'away']);
-    const L = firstLook(7);
-    expect(gazeAt(L - 0.5, 7).phase).toBe('turn');
-    expect(GAZE.turn).toBeGreaterThanOrEqual(0.8);
-    expect(firstLook(7)).not.toBeCloseTo(firstLook(8), 1);
+  it('유나는 늘 창가에서 앞마당을 본다(눈뭉치로 시선을 돌려야 지나갈 수 있다)', () => {
+    for (let t = 0; t < 60; t += 0.5) expect(gazeAt(t, 7).phase).toBe('look');
+    // 앞마당 가운데에서 걸으면(봐주는 처음 순간이 지나면) 언제든 들킨다
+    let s = at(createChapter1(['p0', 'p1'], 7), 'p0', 49.7, 0);
+    s = { ...s, gateOpen: true, time: 20, gazeShift: 0 };
+    expect(step(s, { p0: walkRight, p1: idle }, DT).events.some((e) => e.type === 'caught')).toBe(true);
   });
   it('창에서 보이는가: 엄폐물 바로 뒤·창 바로 아래·앞마당 밖은 안 보이고, 앞마당 한가운데는 보인다', () => {
     for (const c of COVERS) {
@@ -222,10 +214,6 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(hiddenFromWindow(W(YUNA_EYE.s - 0.9, YUNA_EYE.t + 0.5))).toBe(true);
     expect(hiddenFromWindow(W(40, 0))).toBe(true);
     expect(hiddenFromWindow(W(41, -8))).toBe(true); // 담 밖
-    // 눈더미 바로 뒤(창 반대쪽)에 앉으면 창·문간에서 안 보인다, 서 있으면 보인다
-    expect(hiddenFromWindow({ ...W(44.6, 6.8), crouching: true })).toBe(true);
-    expect(hiddenFromWindow({ ...W(44.6, 6.8), crouching: false })).toBe(false);
-    expect(hiddenFromDoor({ ...W(44.6, 6.8), crouching: true })).toBe(true);
   });
   it('창밖을 보는 동안: 앞마당에서 움직이면 들키고, 멈춰 있으면 괜찮다', () => {
     let s = at(looking(), 'p0', 46, 0);
@@ -234,9 +222,9 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(r.events.filter((e) => e.type === 'caught').map((e) => (e as { playerId: string }).playerId)).toEqual(['p0']);
     expect(r.state.caughtPause).toBeCloseTo(CAUGHT_PAUSE);
   });
-  it('돌아본 첫 순간(봐주는 시간)에는 움직여도 괜찮다 — 돌아서는 걸 보고 멈출 틈', () => {
+  it('시선을 돌렸다가 다시 창밖을 보는 첫 순간(봐주는 시간)에는 움직여도 괜찮다 — 멈출 틈', () => {
     let s = createChapter1(['p0', 'p1'], 7);
-    s = at({ ...s, gateOpen: true, time: firstLook(7) + 0.05 }, 'p0', 46, 0);
+    s = at({ ...s, gateOpen: true, time: 10, gazeShift: 10 - 0.05 }, 'p0', 46, 0);
     expect(step(s, { p0: walkRight, p1: idle }, DT).events.some((e) => e.type === 'caught')).toBe(false);
   });
   it('엄폐물 뒤에서 앉은 채로는 살금살금 움직여도 괜찮고(느리게 걷는다), 서서 움직이면 들킨다. 앞마당 밖은 괜찮다', () => {
@@ -275,14 +263,15 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     const back = W(OUTSIDE_GATE.s, OUTSIDE_GATE.t);
     expect(Math.hypot(s.players[0]!.x - back.x, s.players[0]!.z - back.z)).toBeLessThan(0.3);
     expect(s.items.find((i) => i.carriedBy === 'p0')!.x).toBeCloseTo(s.players[0]!.x);
-    expect(gazeOf(s).phase).toBe('away');
+    expect(gazeOf(s).phase).toBe('look');
     expect(s.caughtIds).toEqual([]);
   });
   it('던질 요정은 선물을 내려놓고 눈을 뭉쳐 초인종을 맞히고, 둘이 숨어 다가가 현관에 선물을 하나씩 놓는다', () => {
-    const thrower = W(44.6, 7.1);
+    const thrower = W(48.2, 1.8);
     const bell = W(DOORBELL.s, DOORBELL.t);
-    let s = at(looking(), 'p1', 44.6, 7.1, Math.atan2(bell.x - thrower.x, bell.z - thrower.z));
+    let s = at(looking(), 'p1', 48.2, 1.8, Math.atan2(bell.x - thrower.x, bell.z - thrower.z));
     s = at(s, 'p0', 44.6, 7.6);
+    expect(nearSnowPile(s.players[1]!)).toBe(true);
     // 선물을 든 채로는 눈을 못 뭉친다 → 내려놓고, 반 걸음 물러나 뭉친다
     expect(planAction(s, 'p1').kind).toBe('drop');
     s = press(s, 'p1').state;
@@ -299,14 +288,16 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     const ring = flyUntil(throwAt(s, 'p1'), 'doorbell');
     expect(ring.hit).toBe(true);
     expect(gazeOf(ring.state).phase).toBe('peerLeft');
-    const crossing = walkPath(ring.state, [[44.8, 8.9], [46.3, 9], [51.1, 5.6]], 4);
+    const crossing = walkPath(ring.state, [[44.8, 8.9], [46.3, 9], [51.1, 5.6]], 6);
     expect(crossing.events).not.toContain('caught');
     expect(hiddenFromWindow({ ...crossing.state.players[0]!, crouching: true })).toBe(true);
 
+    // 2P는 눈더미로 돌아가 한 번 더 뭉쳐 양동이를 맞힌다
     const bucket = W(BUCKET.s, BUCKET.t);
-    s = at(crossing.state, 'p1', 51, 6);
+    s = at(crossing.state, 'p1', 49.3, 4.4);
     const helper = s.players[1]!;
-    s = at(s, 'p1', 51, 6, Math.atan2(bucket.x - helper.x, bucket.z - helper.z));
+    s = at(s, 'p1', 49.3, 4.4, Math.atan2(bucket.x - helper.x, bucket.z - helper.z));
+    expect(planAction(s, 'p1')).toEqual({ kind: 'snowball' });
     s = press(s, 'p1').state;
     const hit = flyUntil(throwAt(s, 'p1', BUCKET), 'bucketHit');
     expect(hit.hit).toBe(true);
@@ -358,16 +349,30 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
       if (q.events.some((e) => e.type === 'caught')) caught = true;
     }
     expect(caught).toBe(false);
-    expect(gazeOf(s).phase).toBe('away');
+    expect(gazeOf(s).phase).toBe('look');
   });
-  it('눈뭉치가 빗나가면 퍽(유나는 그대로), 살짝 누르면 가까이 떨어진다', () => {
-    let s = at(looking(), 'p1', 50, 2, Math.PI * 1.25);
+  it('눈뭉치는 눈더미 곁에서만 뭉친다. 과녁이 없는 쪽으로 던지면 눈밭에 퍽(유나는 그대로), 벽 쪽이면 벽에 눈자국', () => {
+    let s = at(looking(), 'p1', 49.6, 2.6, Math.PI * 1.25);
     s = { ...s, items: s.items.map((i) => (i.id === 'pencils' ? { ...i, carriedBy: null, ...W(40, -6) } : i)) };
+    // 눈더미에서 먼 곳(앞마당 왼쪽)에서는 뭉치지 못한다
+    expect(planAction(at(s, 'p1', 52, -6), 'p1').kind).toBe('none');
     s = step(s, { p0: idle, p1: { ...idle, actionDown: true } }, DT).state;
-    s = step(s, { p0: idle, p1: { ...idle, actionDown: true, actionHeld: true } }, DT).state;
-    const r = flyUntil(step(s, { p0: idle, p1: idle }, DT).state, 'splat');
+    expect(s.players[1]!.snowball).toBe(true);
+    // 대문 쪽(과녁 없음)으로 던진다
+    s = { ...s, players: s.players.map((q) => (q.id === 'p1' ? { ...q, facing: Math.PI * 0.25 } : q)) };
+    const tg = aimThrow(s, s.players[1]!);
+    expect(tg.target).toBeNull();
+    s = step(s, { p0: idle, p1: { ...idle, actionDown: true } }, DT).state;
+    const r = flyUntil(s, 'splat');
     expect(r.hit).toBe(true);
     expect(r.state.yunaAway).toBe(0);
+    // 담에 붙어 담 쪽으로 던지면 벽에 맞는다(떨어질 곳이 담 안쪽에서 멈춘다)
+    const a0 = W(50, -9), a1 = W(50, -14);
+    const w = at(s, 'p1', 50, -9, Math.atan2(a1.x - a0.x, a1.z - a0.z));
+    const wt = aimThrow(w, w.players[1]!);
+    expect(wt.wall).toBe(true);
+    expect(wt.dist).toBeLessThan(4);
+    expect(wt.y).toBeGreaterThan(0.3);
   });
   it('선물을 든 요정은 눈을 뭉치지 못한다(앞마당에서 E는 내려놓기), 빈손 요정은 앞마당에서 눈을 뭉친다', () => {
     let s = at(looking(), 'p0', 50, 2, Math.PI * 1.25);
@@ -377,10 +382,9 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(['drop', 'blocked']).toContain(planAction(s, 'p0').kind);
     expect(planAction(s, 'p1')).toEqual({ kind: 'snowball' });
   });
-  it('현관 센서등: 덮여 있지 않으면 현관 가까이 간 순간 불이 켜지고 유나가 곧장 창밖을 본다. 눈뭉치로 덮으면 한동안 꺼진다', () => {
+  it('현관 센서등: 덮여 있지 않으면 현관 가까이 간 순간 불이 켜진다. 눈뭉치로 덮으면 한동안 꺼진다', () => {
     let s = createChapter1(['p0', 'p1'], 7);
     s = { ...s, gateOpen: true, time: 0.5 };
-    expect(gazeOf(s).phase).toBe('away');
     s = at(s, 'p0', PORCH.s - 2.0, PORCH.t);
     let r = step(s, { p0: idle, p1: idle }, DT);
     expect(r.events.some((e) => e.type === 'porchLight')).toBe(true);
@@ -389,7 +393,6 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     s = { ...s, sensorOff: SENSOR_MELT };
     r = step(s, { p0: idle, p1: idle }, DT);
     expect(r.events.some((e) => e.type === 'porchLight')).toBe(false);
-    expect(gazeOf(r.state).phase).toBe('away');
   });
   it('양동이로 시선을 돌리는 동안 눈사람 옆을 지나 스위치로 현관 센서등을 잠시 끈다', () => {
     let s = at(looking(), 'p0', 53.35, -8);

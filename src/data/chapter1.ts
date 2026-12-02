@@ -182,7 +182,8 @@ export const LANDMARKS = {
 };
 
 /** 눈더미 뒤에서 현관 초인종까지 닿는 눈뭉치 사거리. */
-export const THROW = { min: 2.5, max: 18, chargeSec: 1.1, assist: 0.6 };
+/** 눈뭉치: 과녁을 맞혀 주는 거리(min~max)·조준 각 여유(라디안), 과녁이 없을 때 떨어지는 거리. 힘 모으기는 없앴다(2026-12-02) */
+export const THROW = { min: 2.5, max: 18, assist: 0.45, free: 7 };
 
 /** 시작: 아치 아래쪽 눈길(광장에서 걸어 들어온 자리). 두 선물은 요정 발치에 */
 export const CH1_START = {
@@ -377,7 +378,8 @@ export const YARD_BENCH = { width: 2.28, depth: 1.16, height: 1.46 };
  * 앞마당 엄폐물(골목 좌표, 반지름): 길 모퉁이·갈래 끝·담 밑에(길 위는 비운다). 그 뒤에서 **앉아야** 숨는다.
  */
 export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: number; r: number }[] = [
-  { id: 'entrySnow', kind: 'snowbank', s: 45.95, t: 6.5, r: 1.2 },
+  // 눈뭉치를 뭉치는 큰 눈더미: 대문 앞에서 마당 가운데 쪽으로 옮겼다(2026-12-02)
+  { id: 'entrySnow', kind: 'snowbank', s: 48.2, t: 3.6, r: 1.2 },
   { id: 'snowman', kind: 'snowman', s: 54.9, t: -7.3, r: 0.85 },
   { id: 'treeA', kind: 'tree', s: 50.6, t: 13.7, r: 0.95 }, // 창가 앞 틈 옆
   { id: 'westDrift', kind: 'snowbank', s: 57.7, t: -9.3, r: 0.98 },

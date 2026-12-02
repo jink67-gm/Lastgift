@@ -17,6 +17,7 @@
 //   양동이 근처 눈밭의 소리에는 짧게 반응한다. 그동안 다른 요정이 자루를 메고 건넌다.
 // - 현관에서 행동 버튼을 길게 눌러 두 선물을 놓으면 유나가 문을 열고 발견한다.
 import { applyAction, chooseTarget, dropPoint, planAction as planCarry, PICK_RANGE, type Item } from './carry';
+import { overlaps } from './collision';
 import { stepPlayer, type PlayerState, type World } from './player';
 import type { SewingInput } from './sewing';
 import {
@@ -113,6 +114,10 @@ export interface Snowball {
   dur: number;
   /** 맞는 과녁(떨어지는 곳이 그 과녁 아래): 그림은 과녁 높이에서 끝난다. 없으면 빗나감 */
   target: ThrowTargetId | null;
+  /** 끝나는 높이(과녁·벽이면 그 높이, 땅이면 0) */
+  y1?: number;
+  /** 벽·담·엄폐물에 맞았다(눈자국이 벽에 남는다) */
+  wall?: boolean;
 }
 
 export type ThrowTargetId = 'doorbell' | 'sensor' | 'window' | 'bucket';
@@ -124,22 +129,37 @@ export const TARGETS: readonly { id: ThrowTargetId; s: number; t: number; y: num
   { id: 'window', ...WINDOW_TARGET },
 ];
 
-/** 이 요정이 힘 power(0~1)로 던지면 떨어질 곳(바라보는 쪽, 과녁 쪽에 가까우면 가장 가까운 과녁 쪽으로 맞춰 준다) */
-export function throwTarget(p: { x: number; z: number; facing: number; aimYaw?: number }, power: number): { x: number; z: number; dist: number } {
-  const dist = THROW.min + (THROW.max - THROW.min) * Math.min(1, Math.max(0, power));
-  let yaw = p.aimYaw ?? p.facing;
-  // 직접 조준하면 방향을 그대로 사용한다. 키보드 이동 방향으로만 던질 때는 기존 보정.
-  let best = p.aimYaw === undefined ? THROW.assist : 0;
+/** 던지면 떨어질 곳(힘 모으기 없음). 바라보는(조준한) 쪽 ±THROW.assist 안, 사정거리 안의 과녁이 있으면 그 과녁에 맞고,
+ *  없으면 THROW.free m 앞 눈밭에 떨어진다. 가는 길에 벽·담·엄폐물이 있으면 거기에 맞는다(그 자리에 눈자국). */
+export function aimThrow(s: Pick<Ch1State, 'gateOpen'>, p: { x: number; z: number; facing: number; aimYaw?: number }): { x: number; z: number; y: number; dist: number; target: ThrowTargetId | null; wall: boolean } {
+  const yaw = p.aimYaw ?? p.facing;
+  let best = THROW.assist;
+  let pick: (typeof TARGETS)[number] | null = null;
   for (const tg of TARGETS) {
     const c = W(tg.s, tg.t);
+    const d = Math.hypot(c.x - p.x, c.z - p.z);
+    if (d < THROW.min || d > THROW.max) continue;
     const toC = Math.atan2(c.x - p.x, c.z - p.z);
-    const d = Math.abs(Math.atan2(Math.sin(toC - p.facing), Math.cos(toC - p.facing)));
-    if (d < best) {
-      best = d;
-      yaw = toC;
+    const a = Math.abs(Math.atan2(Math.sin(toC - yaw), Math.cos(toC - yaw)));
+    if (a < best) {
+      best = a;
+      pick = tg;
     }
   }
-  return { x: p.x + Math.sin(yaw) * dist, z: p.z + Math.cos(yaw) * dist, dist };
+  if (pick) {
+    const c = W(pick.s, pick.t);
+    return { x: c.x, z: c.z, y: pick.y, dist: Math.hypot(c.x - p.x, c.z - p.z), target: pick.id, wall: false };
+  }
+  const walls = s.gateOpen ? COLLIDERS_OPEN : COLLIDERS_SHUT;
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  for (let d = 0.7; d <= THROW.free; d += 0.15) {
+    const q = { x: p.x + dx * d, z: p.z + dz * d };
+    if (walls.some((w) => overlaps(q, 0.08, w))) {
+      const back = Math.max(0.5, d - 0.12);
+      return { x: p.x + dx * back, z: p.z + dz * back, y: 0.9, dist: back, target: null, wall: true };
+    }
+  }
+  return { x: p.x + dx * THROW.free, z: p.z + dz * THROW.free, y: 0, dist: THROW.free, target: null, wall: false };
 }
 
 /** 떨어질 곳 아래의 과녁(없으면 null) */
@@ -164,23 +184,14 @@ export const CAUGHT_PAUSE = 1.6;
 const CAUGHT_SWAP = 0.8; // 남은 시간이 이만큼이면(가장 깜깜할 때) 옮긴다
 export const GAZE = { awayMin: 4.2, awayRand: 2.2, turn: 1.0, lookMin: 2.6, lookRand: 1.0, back: 0.6 };
 
-/** 시각 t의 유나 시선(시드마다 같은 순서). k: 그 단계에서 지난 비율 */
-export function gazeAt(t: number, seed: number): { phase: GazePhase; k: number; left: number } {
-  // 시드를 고루 섞어(가까운 시드끼리도 순서가 달라지게) 시작
-  let r = ((Math.imul(seed | 0, 2654435761) >>> 0) % 2147483646) + 1;
-  const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 3; i++) rnd();
-  let at = 0;
-  for (let i = 0; i < 10000; i++) {
-    const away = GAZE.awayMin + GAZE.awayRand * rnd();
-    const look = GAZE.lookMin + GAZE.lookRand * rnd();
-    const parts: [GazePhase, number][] = [['away', away], ['turn', GAZE.turn], ['look', look], ['back', GAZE.back]];
-    for (const [phase, d] of parts) {
-      if (t < at + d) return { phase, k: (t - at) / d, left: at + d - t };
-      at += d;
-    }
-  }
-  return { phase: 'away', k: 0, left: 1 };
+/**
+ * 창가의 유나는 늘 창밖(앞마당)을 보고 있다(2026-12-02 사용자 결정: 그래야 눈뭉치로 시선을 돌리는 뜻이 산다).
+ * k·left는 "다시 보기 시작한 뒤 지난 초"를 담는다(since = t): 시선을 돌렸다가 돌아온 첫 LOOK_GRACE초는 봐준다.
+ */
+export function gazeAt(t: number, _seed: number): { phase: GazePhase; k: number; left: number } {
+  const span = 1000;
+  const u = Math.max(0, t);
+  return { phase: 'look', k: u / (u + span), left: span };
 }
 
 /** 지금 유나 시선(종 소리에 떠나 있으면 gone) */
@@ -198,27 +209,11 @@ export function gazeOf(s: Pick<Ch1State, 'time' | 'seed' | 'gazeShift' | 'yunaAw
   return gazeAt(s.time - (s.gazeShift ?? 0), s.seed);
 }
 
-/** 유나 시선 시계를 다음 "그림 그리기(away)" 시작으로 맞춘다(이미 그리는 중이면 그대로) */
+/** 유나 시선 시계를 처음으로(다시 창밖을 보기 시작): 돌아본 첫 LOOK_GRACE초는 봐준다 */
 function toNextAway(s: Ch1State): number {
-  let gt = s.time - s.gazeShift;
-  for (let i = 0; i < 8; i++) {
-    const g = gazeAt(gt, s.seed);
-    if (g.phase === 'away') break;
-    gt += g.left + 1e-6;
-  }
-  return s.time - gt;
+  return s.time;
 }
-
-/** 유나 시선 시계를 다음 "창밖 보기(look)" 시작으로(이미 보고 있으면 그대로): 센서등이 켜지면 곧장 본다 */
-function toNextLook(s: Ch1State): number {
-  let gt = s.time - s.gazeShift;
-  for (let i = 0; i < 8; i++) {
-    const g = gazeAt(gt, s.seed);
-    if (g.phase === 'look') break;
-    gt += g.left + 1e-6;
-  }
-  return s.time - gt;
-}
+const toNextLook = (s: Ch1State) => s.time - (s.time - s.gazeShift);
 
 /** 이 요정이 현관 센서등이 알아채는 곳에 있는가 */
 export function nearSensor(p: { x: number; z: number }): boolean {
@@ -281,7 +276,7 @@ export type Ch1Event =
   | { type: 'porchLight'; playerId: string }
   | { type: 'porchSwitch'; playerId: string }
   | { type: 'doorOpen'; found: boolean }
-  | { type: 'splat'; x: number; z: number }
+  | { type: 'splat'; x: number; z: number; y?: number; wall?: boolean }
   | { type: 'complete' };
 
 export type Ch1Action =
@@ -346,6 +341,13 @@ function dropAround(s: Ch1State, p: Ch1Player): { x: number; z: number } | null 
   return null;
 }
 
+/** 눈뭉치를 뭉칠 수 있는 눈더미 곁인가(더미 가장자리에서 SNOW_REACH m 안) */
+export const SNOW_REACH = 0.9;
+export function nearSnowPile(p: { x: number; z: number }): boolean {
+  const { s, t } = toLane(p);
+  return COVERS.some((c) => c.kind === 'snowbank' && Math.hypot(s - c.s, t - c.t) <= c.r + SNOW_REACH);
+}
+
 /** 지금 행동하면 무엇을 하는지(미리보기와 실제 판정이 같이 쓴다) */
 export function planAction(s: Ch1State, playerId: string): Ch1Action {
   const p = s.players.find((q) => q.id === playerId);
@@ -372,8 +374,8 @@ export function planAction(s: Ch1State, playerId: string): Ch1Action {
   }
   const t = chooseTarget(p, s.items.filter((i) => !s.placed.includes(i.id)));
   if (t && Math.hypot(t.x - p.x, t.z - p.z) <= PICK_RANGE) return { kind: 'pick', itemId: t.id };
-  // 유나네 앞마당: 빈손이면 눈을 뭉친다(지도는 앞마당 밖에서)
-  if (yard) return { kind: 'snowball' };
+  // 유나네 앞마당: 눈더미 곁에서 빈손이면 눈을 뭉친다(눈더미에서만, 지도는 앞마당 밖에서)
+  if (yard) return nearSnowPile(p) ? { kind: 'snowball' } : { kind: 'none' };
   // 빈손이고 집을 것이 없다 → 지도를 편다
   return { kind: 'map', open: true };
 }
@@ -443,8 +445,15 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, snowball: true, mapOpen: false } : q)) };
       fx.push({ type: 'snowball', playerId: p.id });
     } else if (a.kind === 'throw') {
-      // 힘 모으기 시작(떼는 순간 던진다)
-      if (p.charge === undefined) s = { ...s, players: s.players.map((q) => (q.id === p.id ? { ...q, charge: 0 } : q)) };
+      // 누르면 바로 던진다(힘 모으기 없음): 조준한 쪽의 과녁, 없으면 앞 눈밭, 가는 길에 벽이 있으면 벽
+      const aimYaw = inp.aimYaw ?? p.facing;
+      const tg = aimThrow(s, { ...p, aimYaw });
+      s = {
+        ...s,
+        players: s.players.map((q) => (q.id === p.id ? { ...q, charge: undefined, aimYaw: undefined, facing: aimYaw, snowball: false } : q)),
+        balls: [...(s.balls ?? []), { from: p.id, x0: p.x, z0: p.z, x1: tg.x, z1: tg.z, t: 0, dur: 0.4 + tg.dist * 0.04, target: tg.target, y1: tg.y, wall: tg.wall }],
+      };
+      fx.push({ type: 'throw', playerId: p.id, power: Math.min(1, tg.dist / THROW.max) });
     } else if (a.kind === 'blocked') {
       fx.push({ type: 'blocked', playerId: p.id, itemId: a.itemId });
     } else if (a.kind === 'map') {
@@ -464,29 +473,6 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
       return { ...p, ...stepPlayer(p, move, dt, WORLD), crouching };
     }),
   };
-  // 2-1) 눈뭉치: 누르고 있는 동안 힘을 모으고, 떼면 던진다
-  for (const p of s.players) {
-    if (p.charge === undefined) continue;
-    const inp = inputs[p.id];
-    if (!p.connected || inp?.cancelThrow) {
-      s = { ...s, players: s.players.map((q) => q.id === p.id ? { ...q, charge: undefined, aimYaw: undefined } : q) };
-      continue;
-    }
-    const aimYaw = inp?.aimYaw ?? p.aimYaw;
-    if (inp?.actionHeld) {
-      const charge = Math.min(THROW.chargeSec, p.charge + dt);
-      s = { ...s, players: s.players.map((q) => q.id === p.id ? { ...q, charge, aimYaw, facing: aimYaw ?? q.facing } : q) };
-      continue;
-    }
-    const power = Math.min(1, (p.charge ?? 0) / THROW.chargeSec);
-    const tg = throwTarget({ ...p, aimYaw }, power);
-    s = {
-      ...s,
-      players: s.players.map((q) => (q.id === p.id ? { ...q, charge: undefined, aimYaw: undefined, facing: aimYaw ?? q.facing, snowball: false } : q)),
-      balls: [...(s.balls ?? []), { from: p.id, x0: p.x, z0: p.z, x1: tg.x, z1: tg.z, t: 0, dur: 0.45 + tg.dist * 0.045, target: targetAt(tg) }],
-    };
-    fx.push({ type: 'throw', playerId: p.id, power });
-  }
   // 2-2) 날아가는 눈뭉치: 떨어지면 종을 맞혔나 본다
   if (s.balls?.length) {
     const flying: Snowball[] = [];
@@ -497,6 +483,8 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
         continue;
       }
       const land = toLane({ x: n.x1, z: n.z1 });
+      // 맞은 자리에 눈자국(과녁·벽은 그 높이에, 땅은 바닥에): 화면이 잠깐 남겼다가 지운다
+      fx.push({ type: 'splat', x: n.x1, z: n.z1, y: n.y1 ?? 0, wall: !!n.wall || !!n.target });
       const nearBucket = !n.target && Math.hypot(land.s - BUCKET.s, land.t - BUCKET.t) <= BUCKET.snowRadius;
       if (n.target === 'doorbell' || n.target === 'bucket' || nearBucket) {
         const bell = n.target === 'doorbell';
@@ -508,8 +496,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
           }
           s = { ...s, gazeShift: toNextAway(s) };
         }
-        if (nearBucket) fx.push({ type: 'splat', x: n.x1, z: n.z1 });
-        else fx.push({ type: bell ? 'doorbell' : 'bucketHit', playerId: n.from });
+        if (!nearBucket) fx.push({ type: bell ? 'doorbell' : 'bucketHit', playerId: n.from });
       } else if (n.target === 'sensor') {
         // 센서등을 눈으로 덮었다: 한동안 꺼진다(녹으면 다시)
         s = { ...s, sensorOff: SENSOR_MELT, lightOn: 0 };
@@ -521,7 +508,7 @@ export function step(state: Ch1State, inputs: Record<string, SewingInput>, dt: n
           s = { ...s, gazeShift: toNextAway(s) };
         }
         fx.push({ type: 'windowTap', playerId: n.from });
-      } else fx.push({ type: 'splat', x: n.x1, z: n.z1 });
+      }
     }
     s = { ...s, balls: flying };
   }
