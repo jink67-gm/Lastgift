@@ -251,7 +251,7 @@ const DESK = (() => {
   const q = new URLSearchParams(location.search).get('desk')?.split(',').map(Number);
   return { up: q?.[0] ?? -1.2, fore: q?.[1] ?? 0, in: q?.[2] ?? 0.1 };
 })();
-const CARD_DROP = Number(new URLSearchParams(location.search).get('drop') ?? 0.3);
+const CARD_DROP = Number(new URLSearchParams(location.search).get('drop') ?? 0.6);
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const lerpV = (a: THREE.Vector3, b: THREE.Vector3, k: number) => a.clone().lerp(b, k);
 
@@ -594,7 +594,6 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
   const elfCard = new THREE.Group();
   const elfFront = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), flat(canvasTexture(700, 500, (g, w, h) => drawCardFront(g, w, h, 1))));
   const elfBack = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), flat(canvasTexture(700, 500, drawCardBack)));
-  elfBack.rotation.y = Math.PI;
   elfCard.add(elfFront, elfBack);
   const snowPlaza = snowField(700, new THREE.Box3(v(-6, 0, -6), v(6, 6, 6)), 0.05);
   {
@@ -605,17 +604,26 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
     plane(plaza, 40, 30, toon('#e8eef8'), 0, 0, 0, -Math.PI / 2);
     const tree = createVillageTree({ lights: true });
     tree.scale.setScalar(0.55);
-    tree.position.set(-3.5, 0, -4.5);
+    tree.position.set(-4.2, 0, -3.2);
     plaza.add(tree);
     const warm = new THREE.PointLight('#ffcf8a', 8, 10, 1.4);
     warm.position.set(-3, 2.5, -3);
     plaza.add(warm);
     const lamp = townLamp();
-    lamp.position.set(3.2, 0, -3.5);
+    lamp.position.set(1.6, 0, -7.2);
     plaza.add(lamp);
     // 골목 입구(두 집 사이로 불빛)
-    for (const x of [4.5, 9.5]) box(plaza, 3.6, 5, 3, toon(x < 6 ? '#7f9fc4' : '#b5703f'), x, 2.5, -8);
-    plane(plaza, 1.2, 2, flat(canvasTexture(8, 8, (g) => ((g.fillStyle = '#ffd27a'), g.fillRect(0, 0, 8, 8)))), 4.5, 2.2, -6.49);
+    // 요정이 바라볼 골목 입구(두 집 사이, 창마다 불빛)
+    const lit = flat(canvasTexture(8, 8, (g) => ((g.fillStyle = '#ffd27a'), g.fillRect(0, 0, 8, 8))));
+    for (const [x, c] of [[-3.4, '#7f9fc4'], [3.4, '#b5703f'], [-3.6, '#5f8f5a'], [3.6, '#c9a46a']] as const) {
+      const z = c === '#5f8f5a' || c === '#c9a46a' ? -14 : -9.5;
+      box(plaza, 4, 5.5, 3.6, toon(c), x, 2.75, z);
+      for (const wx of [-0.9, 0.9]) plane(plaza, 0.8, 0.9, lit, x + wx, 3.2, z + 1.81);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.8, 4), toon('#eef4ff'));
+      roof.rotation.y = Math.PI / 4;
+      roof.position.set(x, 6.4, z);
+      plaza.add(roof);
+    }
     elf.root.scale.setScalar(1.25);
     plaza.add(elf.root);
     plaza.add(elfCard);
@@ -802,7 +810,7 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
       jiwooRoom.root.rotation.y = -0.35;
       deskCard.visible = false;
     },
-    cam: (u, l) => ({ p: lerpV(v(0.8, 1.85, 5.6), v(0.95, 1.85, 4.9), ease(u / l)), q: v(1.6, 2.25, 1.6), fov: 34 }),
+    cam: (u, l) => ({ p: lerpV(v(0.5, 2.45, 4.9), v(0.7, 2.45, 4.4), ease(u / l)), q: v(1.68, 2.2, 1.6), fov: 34 }),
     tick: () => {
       // 카드가 얼굴을 가리지 않게 가슴 앞으로 조금 내린다
       const card = jiwooRoom.bone('Card');
@@ -870,29 +878,28 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
     enter() {
       elf.act?.(null, { fade: 0 });
     },
+    // 요정은 골목 쪽(-z)을 보고 섰다. 사진기는 어깨 너머로 카드를 보다가(앞면 → 뒤집어 지도) 올라가며 골목을 보여 준다
     cam: (u) => {
-      const a = ease(seg(u, 0, 3.2));
-      const b = ease(seg(u, 3.6, 6.2));
-      const p = lerpV(lerpV(v(0.25, 2.2, 2.8), v(-0.7, 2.4, -1.3), a), v(-1.8, 3.6, 3.4), b);
-      const q = lerpV(lerpV(v(0, 1.25, 0), v(0.1, 1.0, 0.2), a), v(4.5, 2.2, -8), b);
+      const a = ease(seg(u, 0, 2.6));
+      const b = ease(seg(u, 3.4, 6.0));
+      const p = lerpV(lerpV(v(0.95, 2.75, 1.0), v(0.8, 2.7, 0.75), a), v(0.4, 3.4, 3.2), b);
+      const q = lerpV(v(-0.05, 0.85, -0.5), v(0, 2.3, -10), b);
       return { p, q, fov: 36 };
     },
     tick: (u) => {
       snowPlaza.update(u + 40);
-      const turn = ease(seg(u, 4.0, 5.2));
-      elf.root.rotation.y = turn * -0.9 + Math.PI * 0;
+      const up = ease(seg(u, 3.4, 4.4)); // 고개를 들어 골목을 본다
+      elf.root.rotation.y = Math.PI;
       elf.animate(u, false, { carry: 'light', act: 0, tired: false, span: 0.5 });
-      elf.look?.(0.45 * (1 - turn));
-      const pos = new THREE.Vector3();
-      const quat = new THREE.Quaternion();
-      if (elf.carryFrame?.(pos, quat)) {
-        elfCard.position.copy(pos).sub(plaza.position).add(v(0, 0.05, 0.12).applyQuaternion(quat));
-        elfCard.quaternion.copy(quat);
-        // 얼굴 쪽으로 세워 들고(앞면이 사진기 쪽) → 뒤집어 지도
-        const flip = ease(seg(u, 1.8, 2.5));
-        elfCard.rotateX(-0.75);
-        elfCard.rotateY(Math.PI * flip);
-      }
+      elf.look?.(0.5 * (1 - up));
+      // 카드: 요정 가슴 앞에 비스듬히(앞면 유나 그림이 요정 쪽) → 뒤집어 지도가 요정 쪽 → 고개를 들며 조금 내린다
+      // 뒤집기: 가로로 좁아졌다가 넓어지며 앞면 → 뒷면(지도)
+      const flip = seg(u, 1.6, 2.3);
+      elfFront.visible = flip < 0.5;
+      elfBack.visible = flip >= 0.5;
+      elfCard.position.set(0.22, 1.08 - 0.15 * up, -0.42);
+      elfCard.rotation.set(-0.95 + 0.35 * up, 0, 0);
+      elfCard.scale.set(Math.max(0.02, Math.abs(Math.cos(flip * Math.PI))), 1, 1);
     },
   });
 
@@ -989,7 +996,7 @@ export function startIntro1(models: Models, host: HTMLElement = document.body): 
       renderer.state.buffers.color.setMask(true);
       renderer.state.buffers.depth.setMask(true);
       renderer.state.buffers.depth.setTest(true);
-      renderer.setClearColor(0x000000, 1);
+      renderer.setClearColor(shot.set === plaza || shot.set === street ? 0x1c2747 : 0x000000, 1);
       renderer.clear(true, true, true);
       outline.render(scene, camera);
     }
