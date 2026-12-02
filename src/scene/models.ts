@@ -15,6 +15,8 @@ export const MODEL_FILES = {
   dog: 'quaternius/shiba-inu.glb',
   // 산타: 사용자가 준 에셋(Idle·ReceiveGift 동작 포함)
   santa: 'custom/santa.glb',
+  // 유나: 사용자가 준 에셋(Idle·Walk·WindowLook·DrawSeated·ShowSketch, 스케치북·연필 포함)
+  yuna: 'custom/yuna.glb',
   cabinWall: 'kenney-holiday/cabin-wall.glb',
   cabinCorner: 'kenney-holiday/cabin-corner.glb',
   cabinDoorway: 'kenney-holiday/cabin-doorway.glb',

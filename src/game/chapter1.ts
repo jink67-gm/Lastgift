@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { aimThrow, createChapter1, gazeOf, planAction, step, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
+import { aimThrow, createChapter1, gazeOf, YUNA_AWAY, planAction, step, TARGETS, CAMERA_YAW, CAUGHT_PAUSE, type Ch1Action, type Ch1Player, type Ch1Event, type Ch1State, type GazePhase } from '../core/chapter1';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter } from '../data/chapters';
@@ -820,8 +820,14 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     fader.update([], frame); // 놀이 중 흐려 둔 담·집을 되돌린다(끝 장면 화면 옆에 반투명 유령이 남지 않게)
     document.body.classList.add('cutscene');
     // 유나: 선물을 들고 창가로 돌아와 → 다 그린 고래를 펼쳐 보인다
-    space.setGaze(t < 2.4 ? 'door' : t < 3.2 ? 'turn' : 'look', t < 2.4 ? 0 : sg(2.4, 3.2), t);
-    book.visible = t > 2.8;
+    if (space.yunaModel) {
+      // 3D 유나: 창가로 돌아와 잠깐 밖을 보다가 에셋 안의 스케치북(다 그린 고래)을 머리 위로 들어 보인다
+      space.setGaze(t < 2.4 ? 'door' : t < 4.0 ? 'look' : 'show', 0, t);
+      book.visible = false;
+    } else {
+      space.setGaze(t < 2.4 ? 'door' : t < 3.2 ? 'turn' : 'look', t < 2.4 ? 0 : sg(2.4, 3.2), t);
+      book.visible = t > 2.8;
+    }
     drawBook(1); // 다 그린 고래
     // 책상에 눕혀 둔 스케치북을 세워 가슴 앞에 펼쳐 보인다(얼굴을 가리지 않게 턱 아래까지만: 웃는 얼굴 + 다 그린 고래)
     const lift = ez(sg(4.2, 5.0));
@@ -829,7 +835,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     book.position.set(0, base.y + 0.28 + lift * 0.06, 1.5 * 0.75 + 0.05);
     book.rotation.set(-1.0 * (1 - lift), 0, 0);
     book.scale.setScalar(0.55 + 0.25 * ez(sg(2.8, 3.4)) + 0.06 * lift);
-    if (lift > 0) space.yunaPlaceholder.position.y = base.y + Math.abs(Math.sin(t * 7)) * 0.12 * lift;
+    if (lift > 0 && !space.yunaModel) space.yunaPlaceholder.position.y = base.y + Math.abs(Math.sin(t * 7)) * 0.12 * lift;
     // 사진기: 지금 화면에서 현관 앞으로(유나가 선물을 발견) → 2.2~3.2초에 창 앞으로 옮겨 간다
     const k = ez(sg(0, 1.4));
     const toWin = ez(sg(2.2, 3.2));
@@ -889,6 +895,10 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       hitDoorbell: () => {
         const c = W(DOORBELL.s, DOORBELL.t);
         state = { ...state, balls: [...(state.balls ?? []), { from: PLAYERS[1] ?? 'p0', x0: c.x, z0: c.z, x1: c.x, z1: c.z, t: 0, dur: 0.01, target: 'doorbell' }] };
+      },
+      /** 시험·촬영: 유나가 현관으로 나가는 길(걸어 나감 → 문간 → 돌아옴)을 바로 시작 */
+      debugYunaAway: () => {
+        state = { ...state, yunaAway: YUNA_AWAY, peer: 0 };
       },
       doorstep: () => space.doorstep.map((v) => ({ ...toLane({ x: v.x, z: v.z }), y: v.y })),
       setTime: (t: number) => {

@@ -2,6 +2,7 @@
 // 배치는 src/data/chapter1.ts만 따른다(판정과 같은 값). 사람(유나·지우)은 사용자 에셋을 받아 넣는다(지금은 창가에 실루엣 자리만).
 import * as THREE from 'three';
 import { drawPerson, YUNA_2D } from '../ui/people2d';
+import { drawWhale } from '../ui/storybook';
 import {
   ARCH,
   CH1_HOUSES,
@@ -43,6 +44,7 @@ import {
 } from '../data/chapter1';
 import { MAILBOX_SCALE, TOWN } from '../data/townScale';
 import type { Models } from './models';
+import { createYuna, type YunaAvatar } from './yuna';
 import { alleyHouse, berm, contactShadow, edgeFence, footprints, packedPath, roundedBox, stoneWall } from './plazaDressing';
 import { townLamp } from './plaza';
 import { kenneyProp } from './kenney';
@@ -520,114 +522,419 @@ function yunaHouseShell(): { group: THREE.Group; leaf: THREE.Group } {
   return { group, leaf };
 }
 
-/** 전면 벽체의 개구부 안쪽 방과 창틀. */
-function yunaRoomWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette: THREE.Group; frost: THREE.Mesh } {
+/** 창 너머 유나 방(창 무리 기준: x = 길 오른쪽, +z = 바깥, 유리 z 1.5). 바닥은 현관 높이, 앞벽 안쪽 면 z 1.05 */
+const ROOM = { x0: -2.36, x1: 2.36, z0: -5.0, z1: 1.05, floor: YUNA_HOME.stoop, ceil: 6.55 };
+/** 창가 유나가 서는 자리(창 무리 기준) */
+const YUNA_STAND = new THREE.Vector3(0, ROOM.floor, 0.5);
+
+/** 캔버스 무늬 텍스처 */
+function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+  }
+  return t;
+}
+
+/** 방 안 재질: 등불 빛을 받은 듯 조금 스스로 빛나게(밤 바깥 빛만으로는 어둡다) */
+const roomMat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
+  std(color, { emissive: color, emissiveIntensity: 0.22, roughness: 0.95, ...extra });
+
+/** 유나 방: 벽지·마루·침대·책상·책꽂이·벽에 붙인 고래 그림·천장 등 */
+function yunaRoom(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'yunaRoom';
+  const { x0, x1, z0, z1, floor, ceil } = ROOM;
+  const W_ = x1 - x0, D = z1 - z0, H = ceil - floor;
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, parent: THREE.Object3D = g) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  };
+  // 마루(나뭇결 판자)
+  const planks = canvasTex(256, 256, (x) => {
+    x.fillStyle = '#b98656';
+    x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 8; i++) {
+      x.fillStyle = ['#c08e5c', '#b07c4c', '#c79766', '#ad7a4b'][i % 4]!;
+      x.fillRect(i * 32 + 1, 0, 30, 256);
+      x.fillStyle = '#8a5d38';
+      x.fillRect(i * 32, ((i * 97) % 256), 32, 2);
+    }
+  }, [W_ / 2.4, D / 2.4]);
+  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(W_, D), roomMat('#ffffff', { map: planks, emissiveMap: planks, emissiveIntensity: 0.3 }));
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.set(cx, floor + 0.005, cz);
+  g.add(floorMesh);
+  // 벽지(크림색 바탕 + 하늘색 물방울·작은 별) + 허리 아래 나무 판
+  const paper = canvasTex(128, 128, (x) => {
+    x.fillStyle = '#f6e7c8';
+    x.fillRect(0, 0, 128, 128);
+    x.fillStyle = '#b9d3e6';
+    for (const [px, py] of [[20, 24], [84, 40], [52, 92], [116, 104], [10, 76]]) {
+      x.beginPath();
+      x.arc(px!, py!, 4, 0, Math.PI * 2);
+      x.fill();
+    }
+    x.fillStyle = '#efc46a';
+    for (const [px, py] of [[60, 18], [106, 72], [30, 118]]) {
+      x.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const r = k % 2 ? 2.2 : 5.5;
+        const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
+        x.lineTo(px! + Math.cos(a) * r, py! + Math.sin(a) * r);
+      }
+      x.fill();
+    }
+  }, [1, 1]);
+  const wallMat = (len: number) => {
+    const t = paper.clone();
+    t.repeat.set(len / 1.3, H / 1.3);
+    t.needsUpdate = true;
+    return roomMat('#ffffff', { map: t, emissiveMap: t, emissiveIntensity: 0.3, side: THREE.DoubleSide });
+  };
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(W_, H), wallMat(W_));
+  back.position.set(cx, floor + H / 2, z0);
+  g.add(back);
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat(D));
+    wall.rotation.y = -side * Math.PI / 2;
+    wall.position.set(side < 0 ? x0 : x1, floor + H / 2, cz);
+    g.add(wall);
+  }
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W_, D), roomMat('#f3ead9'));
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(cx, ceil, cz);
+  g.add(ceiling);
+  const wainscot = roomMat('#cfa27a');
+  const skirting = roomMat('#8b5e3c');
+  box(W_, 1.0, 0.04, cx, floor + 0.5, z0 + 0.02, wainscot);
+  box(W_, 0.08, 0.07, cx, floor + 1.02, z0 + 0.04, skirting);
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? x0 + 0.02 : x1 - 0.02;
+    box(0.04, 1.0, D, x, floor + 0.5, cz, wainscot);
+    box(0.07, 0.08, D, x + (side < 0 ? 0.02 : -0.02), floor + 1.02, cz, skirting);
+  }
+
+  // 둥근 깔개(가운데)
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.25, 32), roomMat('#ffffff', {
+    map: canvasTex(128, 128, (x) => {
+      for (const [r, c] of [[64, '#3f6fa8'], [54, '#f2ead8'], [44, '#e58f6f'], [34, '#f2ead8'], [24, '#7fb6d8']] as const) {
+        x.fillStyle = c;
+        x.beginPath();
+        x.arc(64, 64, r, 0, Math.PI * 2);
+        x.fill();
+      }
+    }),
+  }));
+  rug.rotation.x = -Math.PI / 2;
+  rug.scale.y = 0.8;
+  rug.position.set(-0.25, floor + 0.012, -1.6);
+  g.add(rug);
+
+  // 침대(오른쪽 벽, 머리는 안쪽): 나무 틀 + 하늘색 고래 이불 + 베개 + 고래 인형
+  const bedW = 1.85, bedL = 3.6, bedX = x1 - bedW / 2 - 0.05, bedZ = z0 + bedL / 2 + 0.05;
+  const frameWood = roomMat('#a2683f');
+  box(bedW, 0.5, bedL, bedX, floor + 0.45, bedZ, frameWood);
+  for (const [z, hgt] of [[z0 + 0.12, 1.75], [z0 + bedL - 0.02, 1.15]] as const) box(bedW + 0.1, hgt, 0.14, bedX, floor + hgt / 2, z, frameWood);
+  box(bedW - 0.1, 0.28, bedL - 0.3, bedX, floor + 0.84, bedZ, roomMat('#f7f2e8'));
+  const quilt = canvasTex(128, 128, (x) => {
+    x.fillStyle = '#7fb3dd';
+    x.fillRect(0, 0, 128, 128);
+    x.fillStyle = '#a9cdea';
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) x.fillRect(i * 32, j * 32, 32, 32);
+    drawWhale(x, 64, 70, 0.55, 1, '#2a5f9e', true, 4);
+  });
+  box(bedW - 0.02, 0.16, bedL * 0.62, bedX, floor + 1.02, bedZ + bedL * 0.17, roomMat('#ffffff', { map: quilt }));
+  const pillow = new THREE.Mesh(roundedBox(1.2, 0.26, 0.62), roomMat('#fffaf0'));
+  pillow.position.set(bedX, floor + 1.1, z0 + 0.62);
+  g.add(pillow);
+  // 고래 인형(파란 몸 + 흰 배 + 꼬리)
+  const plush = new THREE.Group();
+  const blue = roomMat('#3d78c2');
+  const bodyM = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), blue);
+  bodyM.scale.set(1.35, 0.85, 1);
+  plush.add(bodyM);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), roomMat('#eef3f8'));
+  belly.scale.set(1.2, 0.55, 0.9);
+  belly.position.set(0.02, -0.12, 0.05);
+  plush.add(belly);
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.36, 3), blue);
+  tail.rotation.z = Math.PI / 2;
+  tail.scale.z = 0.35;
+  tail.position.x = -0.55;
+  plush.add(tail);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#1b1b22' }));
+    eye.position.set(0.32, 0.05, s * 0.2);
+    plush.add(eye);
+  }
+  plush.rotation.y = 0.9;
+  plush.position.set(bedX - 0.1, floor + 1.32, z0 + 1.35);
+  g.add(plush);
+
+  // 책상(왼쪽 벽, 창 가까이) + 의자 + 스탠드 + 색연필 통 + 펼친 스케치북
+  const deskX = x0 + 0.55, deskZ = -0.55, deskTop = floor + 1.75;
+  const deskWood = roomMat('#b88456');
+  box(1.05, 0.1, 2.1, deskX, deskTop, deskZ, deskWood);
+  for (const dz of [-0.95, 0.95]) for (const dx of [-0.42, 0.42]) box(0.09, 1.7, 0.09, deskX + dx, floor + 0.85, deskZ + dz, deskWood);
+  box(0.9, 0.42, 0.95, deskX, deskTop - 0.27, deskZ + 0.45, roomMat('#a8744a'));
+  const chair = new THREE.Group();
+  const chairM = roomMat('#d9744f');
+  box(0.85, 0.09, 0.85, 0, 1.0, 0, chairM, chair);
+  box(0.85, 1.0, 0.09, -0.42, 1.5, 0, chairM, chair).rotation.y = Math.PI / 2;
+  for (const dx of [-0.36, 0.36]) for (const dz of [-0.36, 0.36]) box(0.07, 1.0, 0.07, dx, 0.5, dz, chairM, chair);
+  chair.position.set(deskX + 0.95, floor, deskZ - 0.35);
+  chair.rotation.y = 0.25;
+  g.add(chair);
+  const lampG = new THREE.Group();
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.26, 14, 1, true), std('#f4c86a', { emissive: '#ffcf7a', emissiveIntensity: 0.8, side: THREE.DoubleSide }));
+  shade.position.set(0.12, 0.62, 0);
+  shade.rotation.z = -0.35;
+  lampG.add(shade);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.6, 6), std('#3b3f4a'));
+  pole.position.y = 0.3;
+  lampG.add(pole);
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.05, 12), std('#3b3f4a'));
+  lampG.add(lampBase);
+  lampG.position.set(deskX - 0.2, deskTop + 0.05, deskZ - 0.75);
+  g.add(lampG);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.22, 10), roomMat('#e9e2d3'));
+  cup.position.set(deskX - 0.25, deskTop + 0.16, deskZ + 0.7);
+  g.add(cup);
+  ['#d23a3a', '#2f6fd0', '#2f9a4a', '#f2c230'].forEach((c, i) => {
+    const pencil = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 6), std(c));
+    pencil.position.set(deskX - 0.25 + (i - 1.5) * 0.03, deskTop + 0.3, deskZ + 0.7 + ((i % 2) - 0.5) * 0.04);
+    pencil.rotation.z = (i - 1.5) * 0.12;
+    g.add(pencil);
+  });
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.44), new THREE.MeshBasicMaterial({
+    map: canvasTex(128, 92, (x) => {
+      x.fillStyle = '#fffdf6';
+      x.fillRect(0, 0, 128, 92);
+      drawWhale(x, 64, 50, 0.32, 0.6, '#2f6fd0', false, 3);
+    }),
+  }));
+  pad.rotation.set(-Math.PI / 2, 0, 0.3);
+  pad.position.set(deskX + 0.05, deskTop + 0.056, deskZ + 0.05);
+  g.add(pad);
+
+  // 책꽂이(안쪽 벽 왼쪽): 세 칸에 알록달록한 책
+  const shelf = new THREE.Group();
+  const shelfWood = roomMat('#9a6a44');
+  const sw = 1.6, sh = 3.0, sd = 0.6;
+  for (const s of [-1, 1]) box(0.08, sh, sd, s * (sw / 2 - 0.04), sh / 2, 0, shelfWood, shelf);
+  box(sw, sh, 0.05, 0, sh / 2, -sd / 2 + 0.025, shelfWood, shelf);
+  const colors = ['#d23a3a', '#2f6fd0', '#2f9a4a', '#f2c230', '#7a4ad0', '#e67e22', '#1f8a8a'];
+  for (let row = 0; row < 4; row++) {
+    const y = row * (sh - 0.08) / 3;
+    box(sw - 0.08, 0.07, sd, 0, y + 0.035, 0, shelfWood, shelf);
+    if (row === 3) break;
+    let x = -sw / 2 + 0.14;
+    for (let i = 0; x < sw / 2 - 0.2; i++) {
+      const bw = 0.1 + ((i * 7 + row * 3) % 4) * 0.025;
+      const bh = 0.55 + ((i * 5 + row) % 3) * 0.1;
+      const lean = row === 1 && i === 5 ? 0.3 : 0;
+      const b = box(bw, bh, sd * 0.75, x + bw / 2, y + 0.07 + bh / 2, 0.02, roomMat(colors[(i + row * 2) % colors.length]!), shelf);
+      b.rotation.z = lean;
+      x += bw + 0.015 + lean * 0.4;
+    }
+  }
+  shelf.position.set(x0 + 1.15, floor, z0 + sd / 2 + 0.02);
+  g.add(shelf);
+
+  // 안쪽 벽에 핀으로 붙인 고래 그림들(하나는 아직 꼬리가 없다)
+  const sketches: [number, number, number, number, number][] = [
+    [0.35, floor + 3.6, 0.95, 0.7, 1],
+    [1.45, floor + 3.95, 0.75, 0.56, 0.75],
+    [0.85, floor + 2.75, 0.72, 0.52, 0.55],
+    [-0.5, floor + 4.1, 0.6, 0.6, 0.9],
+  ];
+  sketches.forEach(([x, y, w, h, p], i) => {
+    const tex = canvasTex(128, Math.round((128 * h) / w), (c) => {
+      const hh = c.canvas.height;
+      c.fillStyle = ['#fffdf6', '#fdf3dc', '#f4f8ff', '#fff7f0'][i]!;
+      c.fillRect(0, 0, 128, hh);
+      c.fillStyle = '#cfe3f5';
+      c.fillRect(0, hh * 0.68, 128, hh * 0.32);
+      drawWhale(c, 64, hh * 0.55, 0.42, p, ['#2f6fd0', '#1f57c0', '#3a8ad0', '#2a5f9e'][i]!, p > 0.7, 4);
+    });
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, color: '#f4e2c6' }));
+    sheet.position.set(x, y, z0 + 0.03 + i * 0.002);
+    sheet.rotation.z = (i % 2 ? 1 : -1) * 0.06;
+    g.add(sheet);
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), std(['#d23a3a', '#f2c230', '#2f9a4a', '#2f6fd0'][i]!));
+    pin.position.set(x, y + h / 2 - 0.06, z0 + 0.06);
+    g.add(pin);
+  });
+  // 안쪽 벽 위 꼬마 전구 줄(늘어진 곡선)
+  const bulbs = ['#ffd36b', '#ff8a7a', '#9fe3a0', '#8fc4ff'];
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 12;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: bulbs[i % 4] }));
+    b.position.set(x0 + 0.3 + u * (W_ - 0.6), ceil - 0.45 - Math.sin(u * Math.PI * 2) ** 2 * 0.35, z0 + 0.06);
+    g.add(b);
+  }
+
+  // 천장 등(줄 + 갓 + 전구)
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.75, 4), std('#2b2b2b'));
+  cord.position.set(cx, ceil - 0.375, -1.8);
+  g.add(cord);
+  const pendant = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.36, 18, 1, true), std('#f2b45c', { emissive: '#ffbe6a', emissiveIntensity: 0.6, side: THREE.DoubleSide }));
+  pendant.position.set(cx, ceil - 0.9, -1.8);
+  g.add(pendant);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff3c4' }));
+  bulb.position.set(cx, ceil - 1.02, -1.8);
+  g.add(bulb);
+  const light = new THREE.PointLight('#ffcf8a', 9, 9, 1.6);
+  light.position.set(cx, ceil - 1.2, -1.2);
+  g.add(light);
+
+  // 창 안쪽 커튼(양옆으로 묶어 둔)
+  const curtainM = roomMat('#c8665c', { emissiveIntensity: 0.15 });
+  for (const side of [-1, 1]) {
+    const cur = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, YUNA_WINDOW.height + 0.5, 10, 1), curtainM);
+    cur.scale.z = 0.45;
+    cur.position.set(side * (YUNA_WINDOW.width / 2 + 0.12), YUNA_WINDOW.sill + (YUNA_WINDOW.height + 0.5) / 2 - 0.3, z1 - 0.18);
+    g.add(cur);
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.04, 6, 14), std('#f2c230'));
+    tie.rotation.x = Math.PI / 2;
+    tie.position.set(cur.position.x, YUNA_WINDOW.sill + 0.9, z1 - 0.18);
+    g.add(tie);
+  }
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, YUNA_WINDOW.width + 1.0, 6), std('#6b4a30'));
+  rod.rotation.z = Math.PI / 2;
+  rod.position.set(0, YUNA_WINDOW.sill + YUNA_WINDOW.height + 0.22, z1 - 0.18);
+  g.add(rod);
+  // 안쪽 창턱(작은 화분 하나)
+  box(YUNA_WINDOW.width + 0.2, 0.08, 0.32, 0, YUNA_WINDOW.sill - 0.04, z1 - 0.1, roomMat('#e9e2d6'));
+  const potM = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.2, 10), roomMat('#c46a43'));
+  potM.position.set(1.15, YUNA_WINDOW.sill + 0.1, z1 - 0.1);
+  g.add(potM);
+  const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), roomMat('#4f9a55'));
+  leaves.position.set(1.15, YUNA_WINDOW.sill + 0.3, z1 - 0.1);
+  g.add(leaves);
+  return g;
+}
+
+/** 현관문 안쪽 작은 현관(문을 열면 보인다): 마루·벽지·옷걸이·신발. 무리 기준 +z = 바깥, 문 면 z 0 */
+function entryHall(): THREE.Group {
+  const g = new THREE.Group();
+  const w = YUNA_HOME.doorWidth + 0.5, d = 2.6, hgt = YUNA_HOME.doorHeight + 0.6;
+  const z0 = -0.4 - d;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roomMat('#b98656'));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, 0.004, z0 + d / 2);
+  g.add(floor);
+  const paper = roomMat('#f2dfbd', { side: THREE.DoubleSide, emissiveIntensity: 0.35 });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(w, hgt), paper);
+  back.position.set(0, hgt / 2, z0);
+  g.add(back);
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(d, hgt), paper);
+    wall.rotation.y = -side * Math.PI / 2;
+    wall.position.set(side * w / 2, hgt / 2, z0 + d / 2);
+    g.add(wall);
+  }
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roomMat('#efe4d0'));
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(0, hgt, z0 + d / 2);
+  g.add(ceiling);
+  const wood = roomMat('#8b5e3c');
+  const add = (m: THREE.Mesh, x: number, y: number, z: number) => {
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  add(new THREE.Mesh(new THREE.BoxGeometry(w, 0.7, 0.04), roomMat('#cfa27a')), 0, 0.35, z0 + 0.02);
+  // 옷걸이 + 빨간 목도리·노란 외투, 아래에 작은 장화 한 켤레
+  add(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.08), wood), -0.3, 3.3, z0 + 0.05);
+  for (const x of [-0.85, -0.3, 0.25]) add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.18, 6), wood), x, 3.25, z0 + 0.14).rotation.x = Math.PI / 2;
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.5, 0.22), roomMat('#d9a53a')), -0.85, 2.45, z0 + 0.2);
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.2, 0.08), roomMat('#c8443a')), -0.3, 2.6, z0 + 0.16);
+  for (const x of [0.55, 0.85]) {
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.5, 0.26), roomMat('#c8443a')), x, 0.25, z0 + 0.45);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.5), roomMat('#c8443a')), x, 0.06, z0 + 0.58);
+  }
+  // 벽에 건 작은 액자(고래)
+  const pic = add(new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), new THREE.MeshBasicMaterial({
+    map: canvasTex(112, 80, (x) => {
+      x.fillStyle = '#8a5a3a';
+      x.fillRect(0, 0, 112, 80);
+      x.fillStyle = '#eaf3fb';
+      x.fillRect(6, 6, 100, 68);
+      drawWhale(x, 56, 44, 0.36, 1, '#2f6fd0', true, 3);
+    }),
+    color: '#f4e2c6',
+  })), 0.75, 3.1, z0 + 0.03);
+  pic.rotation.z = 0.03;
+  // 천장 등 빛
+  const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff3c4' })), 0, hgt - 0.2, z0 + d / 2);
+  lamp.scale.y = 0.6;
+  return g;
+}
+
+/** 전면 벽체의 개구부: 창틀·유리·성에 + 창 너머 유나 방 + 창가에 선 유나(에셋이 없으면 그림책 화풍 세움판) */
+function yunaRoomWindow(yuna3d: YunaAvatar | null): { group: THREE.Group; seat: THREE.Vector3; silhouette: THREE.Group; frost: THREE.Mesh } {
   const g = new THREE.Group();
   const w = YUNA_WINDOW.width;
   const sill = YUNA_WINDOW.sill;
   const h = YUNA_WINDOW.height;
   const depth = 1.5;
   const frame = std('#dbe5ed', { roughness: 0.76 });
-  const room = std('#ffd7a0', { emissive: '#ffb860', emissiveIntensity: 0.55, roughness: 1 });
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), room);
-  back.position.set(0, sill + h / 2, 0.02);
-  g.add(back);
-  const curtain = std('#bd6c63');
+  g.add(yunaRoom());
+  // 창 홈(앞벽 두께) 안쪽 면
+  const reveal = std('#e9e2d6');
   for (const side of [-1, 1]) {
     const jamb = new THREE.Mesh(roundedBox(0.21, h + 0.18, 0.22), frame);
     jamb.position.set(side * w / 2, sill + h / 2, depth);
     g.add(jamb);
-    const recess = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, depth), room);
-    recess.position.set(side * w / 2, sill + h / 2, depth / 2);
+    const recess = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, depth - ROOM.z1), reveal);
+    recess.position.set(side * (w / 2 + 0.03), sill + h / 2, (depth + ROOM.z1) / 2);
     g.add(recess);
-    const cur = new THREE.Mesh(roundedBox(0.3, h * 0.85, 0.12), curtain);
-    cur.position.set(side * (w / 2 - 0.21), sill + h * 0.55, depth - 0.32);
-    g.add(cur);
   }
-  // 책상(창턱 높이)
-  const desk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.12, 0.7), std('#8a5a3a'));
-  desk.position.set(0, sill + 0.05, depth - 0.55);
-  g.add(desk);
-  // 방 안 살림(단색 벽이던 것): 벽 액자, 책꽂이, 책상 스탠드
-  const frameTex = (() => {
-    const c = document.createElement('canvas');
-    c.width = 96;
-    c.height = 72;
-    const x = c.getContext('2d')!;
-    x.fillStyle = '#8a5a3a';
-    x.fillRect(0, 0, 96, 72);
-    x.fillStyle = '#fff8e8';
-    x.fillRect(7, 7, 82, 58);
-    x.fillStyle = '#7fb6e8';
-    x.fillRect(7, 7, 82, 30);
-    x.fillStyle = '#e57a3a';
-    x.beginPath();
-    x.moveTo(30, 44);
-    x.lineTo(48, 26);
-    x.lineTo(66, 44);
-    x.fill();
-    x.fillStyle = '#f2c230';
-    x.fillRect(36, 44, 24, 18);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  })();
-  const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.52), new THREE.MeshBasicMaterial({ map: frameTex }));
-  pic.position.set(-w * 0.3, sill + h * 0.74, 0.04);
-  g.add(pic);
-  const shelf = new THREE.Group();
-  const wood = std('#9a6a44');
-  const sideBoard = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.32), wood);
-  for (const y of [0, 0.42, 0.84]) {
-    const b = sideBoard.clone();
-    b.position.y = y;
-    shelf.add(b);
-  }
-  ['#d23a3a', '#2f6fd0', '#2f9a4a', '#f2c230', '#7a4ad0'].forEach((c, i) => {
-    const book = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.3 + (i % 2) * 0.06, 0.24), std(c));
-    book.position.set(-0.24 + i * 0.11, 0.18 + (i % 2) * 0.03, 0);
-    shelf.add(book);
-  });
-  shelf.position.set(w * 0.34, sill + h * 0.32, 0.2);
-  g.add(shelf);
-  const lamp = new THREE.Group();
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.22, 14, 1, true), std('#f4c86a', { emissive: '#ffcf7a', emissiveIntensity: 0.7, side: THREE.DoubleSide }));
-  shade.position.y = 0.42;
-  lamp.add(shade);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6), std('#3b3f4a'));
-  pole.position.y = 0.2;
-  lamp.add(pole);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff3c4' }));
-  bulb.position.y = 0.36;
-  lamp.add(bulb);
-  lamp.position.set(-w * 0.36, sill + 0.11, depth - 0.6);
-  g.add(lamp);
-  // 유나 자리(사용자 에셋이 올 때까지 그림책 화풍 세움판)
+  const head = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, depth - ROOM.z1), reveal);
+  head.position.set(0, sill + h + 0.03, (depth + ROOM.z1) / 2);
+  g.add(head);
+  // 유나: 창 바로 안쪽에 서서 바깥을 본다
   const yuna = new THREE.Group();
   yuna.name = 'yunaPlaceholder';
-  // 그림책 화풍 유나(ui/people2d): 앞모습·뒷모습 판을 등지게 붙여 돌리면 "몸 돌리기"가 보인다(사람 에셋을 받으면 3D 인물로)
-  const card = (back: boolean) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = 256;
-    drawPerson(c.getContext('2d')!, YUNA_2D, 128, 256, 1.05, { back, mood: 1 });
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.73, 1.73), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5 }));
-    m.position.y = 0.8;
-    return m;
-  };
-  const front = card(false);
-  front.position.z = 0.01;
-  yuna.add(front);
-  const backSide = card(true);
-  backSide.rotation.y = Math.PI;
-  backSide.position.z = -0.01;
-  yuna.add(backSide);
-  yuna.position.set(0, sill + 0.12, depth * 0.45);
+  if (yuna3d) {
+    yuna.add(yuna3d.root);
+    yuna3d.play('WindowLook');
+  } else {
+    // 그림책 화풍 유나(ui/people2d): 앞모습·뒷모습 판을 등지게 붙여 돌리면 "몸 돌리기"가 보인다
+    const card = (back: boolean) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 256;
+      drawPerson(c.getContext('2d')!, YUNA_2D, 128, 256, 1.05, { back, mood: 1 });
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.73, 1.73), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5 }));
+      m.position.y = 0.8;
+      return m;
+    };
+    const front = card(false);
+    front.position.z = 0.01;
+    yuna.add(front);
+    const backSide = card(true);
+    backSide.rotation.y = Math.PI;
+    backSide.position.z = -0.01;
+    yuna.add(backSide);
+  }
+  const seat = yuna3d ? YUNA_STAND.clone() : new THREE.Vector3(0, sill + 0.12, depth * 0.45);
+  yuna.position.copy(seat);
   g.add(yuna);
-  const silhouette = yuna;
   // 유리(아주 옅게) + 가운데 창살
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: '#cfe3ff', transparent: true, opacity: 0.18, roughness: 0.1, depthWrite: false }));
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: '#cfe3ff', transparent: true, opacity: 0.14, roughness: 0.1, depthWrite: false }));
   glass.position.set(0, sill + h / 2, depth);
   g.add(glass);
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, h, 0.1), frame);
@@ -650,7 +957,7 @@ function yunaRoomWindow(): { group: THREE.Group; seat: THREE.Vector3; silhouette
   const pool = warmPool(2.6);
   pool.position.set(0, 0.006, depth + 1.4);
   g.add(pool);
-  return { group: g, seat: new THREE.Vector3(0, sill + 0.12, depth * 0.45), silhouette, frost };
+  return { group: g, seat, silhouette: yuna, frost };
 }
 
 /** 성에 무늬(희뿌연 바탕 + 얼음 잎맥) */
@@ -1008,9 +1315,20 @@ function porchSensor() {
   };
 }
 
-/** 현관에 나온 유나(그림책 화풍 세움판, 발끝까지): look -1·0·1 세 장(두리번) */
-function doorYuna(): { group: THREE.Group; look(i: number, smile?: boolean): void } {
+/** 현관에 나온 유나: 3D 에셋이면 서서 두리번(고개·윗몸), 없으면 그림책 화풍 세움판 세 장 */
+function doorYuna(yuna3d: YunaAvatar | null): { group: THREE.Group; look(i: number, smile?: boolean): void } {
   const g = new THREE.Group();
+  if (yuna3d) {
+    g.add(yuna3d.root);
+    yuna3d.play('Idle');
+    return {
+      group: g,
+      // smile: 문 앞 선물을 내려다본다
+      look(i, smile) {
+        yuna3d.look(smile ? 0 : -i * 0.6, smile ? 0.45 : 0);
+      },
+    };
+  }
   // 두리번(왼·가운데·오른쪽) 셋 + 선물을 발견해 웃는 얼굴 하나
   const mats = [[-1, 0], [0, 0], [1, 0], [0, 1]].map(([look, mood]) => {
     const c = document.createElement('canvas');
@@ -1055,7 +1373,9 @@ export interface Ch1Scene {
   /** 창 성에(끝 장면에서 걷는다) */
   frost: THREE.Object3D;
   /** 창가 유나 자리 모습(사용자 에셋이 오기 전 실루엣): 유나 시선 단계 */
-  setGaze(phase: 'away' | 'turn' | 'look' | 'back' | 'gone' | 'door' | 'peer' | 'peerLeft', k: number, t: number): void;
+  setGaze(phase: 'away' | 'turn' | 'look' | 'back' | 'gone' | 'door' | 'peer' | 'peerLeft' | 'show', k: number, t: number): void;
+  /** 창가 유나가 3D 에셋인가(그렇다면 끝 장면 스케치북도 에셋 안의 것을 쓴다: setGaze 'show') */
+  yunaModel: boolean;
   /** 창 가운데(월드, 망보는 작은 화면이 보는 곳) */
   windowCenter: THREE.Vector3;
   /** 현관 계단 위 선물 두 자리(월드) */
@@ -1212,7 +1532,8 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(ct);
 
   // 유나네 창가
-  const win = yunaRoomWindow();
+  const windowYuna = createYuna(models);
+  const win = yunaRoomWindow(windowYuna);
   win.group.position.copy(at(YUNA_WINDOW.s + 1.42, YUNA_WINDOW.t));
   win.group.rotation.y = YAW.back;
   root.add(win.group);
@@ -1300,14 +1621,12 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(bellPlate.group);
   // 현관문이 열리면: 문간에 따뜻한 방 빛 + 문간에 선 유나(두리번)
   const stoopY = YUNA_HOME.stoop;
-  const doorway = new THREE.Mesh(
-    new THREE.PlaneGeometry(YUNA_HOME.doorWidth, YUNA_HOME.doorHeight),
-    new THREE.MeshBasicMaterial({ color: '#e6ba87' }),
-  );
-  doorway.position.copy(at(door.s + 2.4, PORCH.t, stoopY + YUNA_HOME.doorHeight / 2));
+  const doorway = entryHall();
+  doorway.position.copy(at(door.s, PORCH.t, stoopY));
   doorway.rotation.y = YAW.back;
   root.add(doorway);
-  const dy = doorYuna();
+  const porchYuna = createYuna(models);
+  const dy = doorYuna(porchYuna);
   dy.group.position.copy(at(door.s - 1.3, PORCH.t, stoopY)); // 문을 열고 계단 윗단 앞쪽에 나와 선다(현관 지붕에 머리가 가리지 않게)
   dy.group.rotation.y = YAW.back;
   dy.group.visible = false;
@@ -1331,6 +1650,44 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   const sil = win.silhouette;
   const baseY = sil.position.y;
   const baseX = sil.position.x;
+  let lastT: number | null = null;
+  /** 창가 3D 유나: 단계마다 동작·몸 방향·자리 */
+  const gaze3d = (y: YunaAvatar, phase: Parameters<Ch1Scene['setGaze']>[0], k: number) => {
+    sil.visible = true;
+    sil.position.set(baseX, baseY, win.seat.z);
+    sil.rotation.y = 0;
+    if (phase === 'gone') {
+      // 초인종: 몸을 돌려 현관 쪽(왼쪽)으로 걸어 나가 창이 빈다 → 끝에 걸어 돌아온다
+      const out = Math.min(1, k / 0.1, (1 - k) / 0.1);
+      const leaving = k < 0.5;
+      sil.position.x = baseX - out * 2.3;
+      sil.rotation.y = leaving ? -Math.PI / 2 : Math.PI / 2;
+      sil.visible = out < 0.98;
+      if (out < 0.02) {
+        sil.rotation.y = 0;
+        y.play('WindowLook');
+      } else y.play('Walk', { fade: 0.2 });
+      return;
+    }
+    if (phase === 'peer' || phase === 'peerLeft') {
+      const side = phase === 'peerLeft' ? -1 : 1;
+      const lean = Math.min(1, (1 - k) * 6);
+      sil.rotation.y = side * 0.55 * lean;
+      sil.position.x = baseX + side * 0.55 * lean;
+      sil.position.z = win.seat.z + 0.2 * lean;
+      y.play('WindowLook');
+      return;
+    }
+    if (phase === 'show') {
+      // 끝: 다 그린 고래 스케치북을 머리 위로 들어 보인다(마지막 자세 유지)
+      y.play('ShowSketch', { once: true, fade: 0.3 });
+      return;
+    }
+    const e = k * k * (3 - 2 * k);
+    const turn = phase === 'away' ? 0 : phase === 'turn' ? e : phase === 'back' ? 1 - e : 1;
+    sil.rotation.y = Math.PI * (1 - turn);
+    y.play(turn > 0.5 ? 'WindowLook' : 'Idle');
+  };
   return {
     root,
     doorstep,
@@ -1354,10 +1711,15 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
     yunaPlaceholder: sil,
     frost: win.frost,
     windowCenter,
+    yunaModel: !!windowYuna,
     setGaze(phase, k, t) {
       // door: 현관에 나가 있다(창은 비어 있다)
       if (phase === 'door') {
         sil.visible = false;
+        return;
+      }
+      if (windowYuna) {
+        gaze3d(windowYuna, phase, k);
         return;
       }
       // gone: 초인종에 일어나 옆으로 걸어 나가 창이 빈다(처음 0.08·끝 0.08 동안 나가고 들어온다)
@@ -1380,14 +1742,18 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
         sil.position.y = baseY + 0.16 * lean;
         return;
       }
-      // away: 등을 보이고 고개 숙여 그림(살짝 들썩) / turn: 일어나며 돌아선다 / look: 창밖을 본다 / back: 다시 돌아앉는다
+      // away: 등을 보이고 고개 숙여 그림(살짝 들썩) / turn: 일어나며 돌아선다 / look·show: 창밖을 본다 / back: 다시 돌아앉는다
       const e = k * k * (3 - 2 * k);
-      const turn = phase === 'away' ? 0 : phase === 'turn' ? e : phase === 'look' ? 1 : 1 - e;
+      const turn = phase === 'away' ? 0 : phase === 'turn' ? e : phase === 'back' ? 1 - e : 1;
       sil.rotation.y = Math.PI * (1 - turn);
       sil.position.y = baseY - 0.28 * (1 - turn) + (phase === 'away' ? Math.abs(Math.sin(t * 5)) * 0.03 : 0);
     },
     update(t) {
       for (const p of pots) if (p.spin) p.spin.rotation.z = -t * 2.2;
+      const dt = lastT === null ? 0 : Math.max(0, Math.min(0.1, t - lastT));
+      lastT = t;
+      windowYuna?.update(dt);
+      if (porchYuna && dy.group.visible) porchYuna.update(dt);
     },
     setGateOpen(k) {
       const g = gates.get('yuna');
