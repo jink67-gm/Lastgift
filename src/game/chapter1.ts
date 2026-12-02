@@ -358,10 +358,6 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
 
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'none';
-  const aimHint = document.createElement('span');
-  aimHint.hidden = true;
-  aimHint.style.cssText = 'position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:10;pointer-events:none;background:#1b2433d9;color:white;padding:6px 10px;border-radius:8px;font:600 13px system-ui;text-align:center;max-width:48vw';
-  document.body.appendChild(aimHint);
   let cursor: { x: number; y: number } | undefined;
   let aimFinger: { id: number; actionButton: boolean } | undefined;
   let pointerPlayer: string | undefined;
@@ -557,7 +553,9 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       if (onWall) {
         m.scale.set(1.25, 0.9, 0.45);
         m.rotation.y = CAMERA_YAW;
-        m.position.set(e.x, e.y!, e.z);
+        // 창유리·문틀에 묻히지 않게 사진기 쪽으로 조금 내어 붙인다
+        m.position.set(e.x + Math.sin(CAMERA_YAW) * 0.25, e.y!, e.z + Math.cos(CAMERA_YAW) * 0.25);
+        m.scale.multiplyScalar(1.35);
       } else {
         m.rotation.x = -Math.PI / 2;
         m.scale.set(1.3, 0.8, 1);
@@ -674,15 +672,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     // 현관 센서등: 켜짐(요정이 다가옴) · 눈 덮임(녹으며 줄어든다)
     const switchSeconds = Math.ceil(state.switchOff ?? 0);
     space.setPorchLight((state.lightOn ?? 0) > 0 ? 1 : 0, Math.min(1, (state.sensorOff ?? 0) / SENSOR_MELT), switchSeconds > 0);
-    const canThrow = !!aimedPlayer();
-    aimHint.hidden = !run.canPlay || ending >= 0 || (!canThrow && !switchSeconds && actionIcon !== 'switch');
-    if (!aimHint.hidden) {
-      if (switchSeconds) aimHint.textContent = `센서등 꺼짐 · ${switchSeconds}초`;
-      else if (actionIcon === 'switch') aimHint.textContent = '현관 센서등 끄기';
-      else aimHint.textContent = controls.touchMode
-        ? '마당을 누르고 끌어 조준 · 오래 누를수록 멀리'
-        : '마우스로 조준 · F를 오래 누를수록 멀리 · 떼면 던지기';
-    }
+    // (글 안내 없음: 조준은 떨어질 곳 고리, 센서등은 꺼진 모습으로만 보여 준다)
     // 눈뭉치: 손에 쥔 것 · 힘 모을 때 떨어질 자리 · 날아가는 것 · 떨어진 자국
     state.players.forEach((p, i) => {
       const e = elves[i]!;
