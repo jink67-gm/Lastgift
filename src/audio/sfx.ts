@@ -247,13 +247,19 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'porchSwitch':
       return 'switch';
     case 'snowball':
-    case 'shovel':
     case 'climb':
+    case 'brace':
+    case 'keyPicked':
       return 'pick';
-    case 'dig':
     case 'boxPushed':
+    case 'keyLanded':
       return 'drop';
-    case 'bolt':
+    case 'keyFound':
+    case 'keyCaught':
+      return 'chime';
+    case 'keyThrown':
+      return 'throw';
+    case 'unlock':
       return 'switch';
     case 'splat':
       return 'drop';

@@ -1,7 +1,7 @@
 // 행동 그림(직접 제작 SVG). 글 대신 그림으로 "지금 누르면 무슨 일이 일어나는지" 보여 준다.
 import type { Action } from '../core/carry';
 
-export type ActionIcon = 'pick' | 'drop' | 'tooHeavy' | 'blocked' | 'swap' | 'latch' | 'door' | 'map' | 'mapClose' | 'signal' | 'throw' | 'plug' | 'crank' | 'switch' | 'peek' | 'bag' | 'give' | 'snowball' | 'climb' | 'push' | 'shovel' | 'dig' | 'none';
+export type ActionIcon = 'pick' | 'drop' | 'tooHeavy' | 'blocked' | 'swap' | 'latch' | 'door' | 'map' | 'mapClose' | 'signal' | 'throw' | 'plug' | 'crank' | 'switch' | 'peek' | 'bag' | 'give' | 'snowball' | 'climb' | 'push' | 'shovel' | 'dig' | 'key' | 'unlock' | 'none';
 
 const HAND =
   '<path d="M20 44c-5-5-9-11-9-15 0-2 2-3 4-2l5 5V13a3 3 0 0 1 6 0v12V9a3 3 0 0 1 6 0v16V11a3 3 0 0 1 6 0v14-9a3 3 0 0 1 6 0v18c0 7-4 12-10 13h-6c-4 0-6-1-8-3z" fill="#fff" stroke="#1b2433" stroke-width="2.5" stroke-linejoin="round"/>';
@@ -44,6 +44,8 @@ const SVG: Record<ActionIcon, string> = {
   // 건네기: 두 손 위 둥근 유리
   give: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="24" r="14" fill="#dff0ff" stroke="#1b2433" stroke-width="2.5"/><rect x="22" y="36" width="20" height="6" rx="2" fill="#7a4a2e" stroke="#1b2433" stroke-width="2"/><path d="M8 50c8 0 14-6 24-6s16 6 24 6" fill="none" stroke="#ffd84a" stroke-width="5" stroke-linecap="round"/></svg>`,
   // 빈 손: 할 일이 없다
+  key: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="20" cy="32" r="11" fill="none" stroke="#ffd84a" stroke-width="6"/><path d="M31 32h26M49 32v9M56 32v7" fill="none" stroke="#ffd84a" stroke-width="6" stroke-linecap="round"/><path d="M8 12l3 6M16 8v6M24 12l-3 6" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`,
+  unlock: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 30V20a12 12 0 0 1 23-5" fill="none" stroke="#c9d3de" stroke-width="6" stroke-linecap="round"/><rect x="10" y="30" width="30" height="26" rx="4" fill="#d8a34e" stroke="#1b2433" stroke-width="2.5"/><circle cx="25" cy="41" r="3.5" fill="#1b2433"/><path d="M25 44v6" stroke="#1b2433" stroke-width="3" stroke-linecap="round"/><path d="M44 40h14m-6-6 6 6-6 6" fill="none" stroke="#ffd84a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   push: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 56h56" stroke="#fff" stroke-width="4" stroke-linecap="round"/><rect x="26" y="30" width="26" height="26" fill="#a5774d" stroke="#1b2433" stroke-width="2.5"/><path d="M30 38h18M30 48h18" stroke="#7a5534" stroke-width="2.5"/><circle cx="12" cy="24" r="5" fill="#fff"/><path d="M12 30l2 12-6 14M14 42l6 14M12 33l12 3" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M30 20h24m0 0-7-6m7 6-7 6" fill="none" stroke="#ffd84a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   climb: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M4 56h56" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M26 56V30M34 56V30M22 36h16M22 48h16" stroke="#8a6a4a" stroke-width="4" stroke-linecap="round"/><rect x="8" y="42" width="14" height="14" fill="#a5774d" stroke="#1b2433" stroke-width="2.5"/><path d="M14 36C16 16 40 8 50 26m0 0 2-9m-2 9-9-2" fill="none" stroke="#ffd84a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   shovel: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M40 8 22 40" stroke="#8a6a4a" stroke-width="5" stroke-linecap="round"/><path d="M36 6h12" stroke="#1b2433" stroke-width="5" stroke-linecap="round"/><path d="M14 36l14 8-6 12c-4 4-12 0-14-4z" fill="#9aa7b4" stroke="#1b2433" stroke-width="2.5" stroke-linejoin="round"/><path d="M50 30v18m-6-6 6 6 6-6" fill="none" stroke="#ffd84a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
@@ -56,8 +58,8 @@ export function iconFor(a: Action): ActionIcon {
 }
 
 /** 2장 운반 행동 → 그림 */
-export function sewingIcon(kind: 'grab' | 'handover' | 'release' | 'latch' | 'door' | 'climb' | 'push' | 'bolt' | 'shovel' | 'dig' | 'none'): ActionIcon {
-  return ({ grab: 'pick', handover: 'swap', release: 'drop', latch: 'latch', door: 'door', climb: 'climb', push: 'push', bolt: 'latch', shovel: 'shovel', dig: 'dig', none: 'none' } as const)[kind];
+export function sewingIcon(kind: 'grab' | 'handover' | 'release' | 'latch' | 'door' | 'climb' | 'push' | 'search' | 'throwKey' | 'pickKey' | 'unlock' | 'none'): ActionIcon {
+  return ({ grab: 'pick', handover: 'swap', release: 'drop', latch: 'latch', door: 'door', climb: 'climb', push: 'push', search: 'key', throwKey: 'throw', pickKey: 'key', unlock: 'unlock', none: 'none' } as const)[kind];
 }
 
 export function iconSvg(icon: ActionIcon): string {

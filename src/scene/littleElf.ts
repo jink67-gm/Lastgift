@@ -75,10 +75,10 @@ function addClothUv(g: THREE.BufferGeometry): void {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-type Proc = 'Wave' | 'Interact' | 'HitRecieve' | 'Death' | 'GetUp' | 'Sling' | 'Climb' | 'ClimbOut' | 'Push' | 'Dig' | 'ShovelReady';
-const PROCS: readonly string[] = ['Wave', 'Interact', 'HitRecieve', 'Death', 'GetUp', 'Sling', 'Climb', 'ClimbOut', 'Push', 'Dig', 'ShovelReady'];
+type Proc = 'Wave' | 'Interact' | 'HitRecieve' | 'Death' | 'GetUp' | 'Sling' | 'Climb' | 'ClimbOut' | 'Push' | 'Unlock' | 'Dig' | 'ShovelReady';
+const PROCS: readonly string[] = ['Wave', 'Interact', 'HitRecieve', 'Death', 'GetUp', 'Sling', 'Climb', 'ClimbOut', 'Push', 'Unlock', 'Dig', 'ShovelReady'];
 /** 열쇠 자세로 만드는 동작(화면이 몸 위치·높이를 같은 박자로 옮긴다) */
-const KEYED = new Set(['Climb', 'ClimbOut', 'Push', 'Dig', 'ShovelReady']);
+const KEYED = new Set(['Climb', 'ClimbOut', 'Push', 'Unlock', 'Dig', 'ShovelReady']);
 
 /**
  * 열쇠 자세(라디안, 인물 기준 축): 허벅지 tl·tr(-: 앞으로 듦), 정강이 sl·sr(+: 무릎 굽힘), 허리 sp(+: 앞으로 숙임)·spY(비틀기),
@@ -141,6 +141,24 @@ const PUSH_KEYS: Key[] = [
   key(1, {}),
 ];
 /**
+ * 자물쇠 열기(1.4초, 규칙 unlock과 같은 박자. 문 쪽을 보고 선다): 오른손에 든 열쇠를 앞으로 내밀고 →
+ * 왼손으로 자물쇠를 받치고 열쇠를 꽂아 → 손목을 돌리듯 몸을 살짝 비튼다 → 자물쇠가 풀리면 움찔 반 걸음 물러섰다가 →
+ * 두 팔을 번쩍 든다
+ */
+const UNLOCK_SEC = 1.4;
+const UNLOCK_IN = { tl: -0.15, tr: 0.05, sl: 0.25, sr: 0.1, sp: 0.22, al: -0.95, ar: -1.3, fa: -0.15, lean: 0.08 };
+const UNLOCK_KEYS: Key[] = [
+  key(0, {}),
+  key(0.12, { al: -0.3, ar: -1.0, fa: -0.6, sp: 0.1 }),
+  key(0.3, UNLOCK_IN),
+  key(0.42, { ...UNLOCK_IN, spY: -0.2 }),
+  key(0.55, { ...UNLOCK_IN, spY: -0.22, sp: 0.25 }),
+  key(0.64, { tl: 0.2, tr: -0.35, sl: 0.3, sr: 0.45, sp: -0.05, al: -0.5, ar: -0.7, fa: -0.6, lean: -0.08 }),
+  key(0.78, { tl: -0.3, tr: -0.3, sl: 0.45, sr: 0.45, al: -2.8, ar: -2.8, az: 0.35, fa: -0.2, hy: 0.04 }),
+  key(0.9, { al: -2.5, ar: -2.5, az: 0.3, fa: -0.3 }),
+  key(1, {}),
+];
+/**
  * 삽질 한 번(0.5초): 무릎을 굽히고 허리를 숙여 날을 눈에 꽂고 → 들어 올리며 → 몸을 옆으로 비틀어 눈을 던지고 → 다시 잡는다
  */
 const DIG_SEC = 0.5;
@@ -152,7 +170,7 @@ const DIG_KEYS: Key[] = [
   key(1, { tl: -0.35, tr: -0.35, sl: 0.5, sr: 0.5, sp: 0.2, al: -0.9, ar: -0.9, fa: -0.6, hy: -0.06 }),
 ];
 /** 열쇠 자세 동작의 길이(초): act(…, { at })로 진행을 규칙에 맞출 때 쓴다 */
-const KEYED_SEC: Record<string, number> = { Climb: CLIMB_SEC, ClimbOut: CLIMB_SEC, Push: PUSH_SEC, Dig: DIG_SEC };
+const KEYED_SEC: Record<string, number> = { Climb: CLIMB_SEC, ClimbOut: CLIMB_SEC, Push: PUSH_SEC, Unlock: UNLOCK_SEC, Dig: DIG_SEC };
 /** 삽을 들고 서 있을 때(무릎 살짝 굽혀 두 손으로 앞에) */
 const SHOVEL_READY = DIG_KEYS[0]!;
 /** 열쇠 자세 사이를 부드럽게 */
@@ -581,9 +599,9 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
             procW = 0;
           }
         } else if (KEYED.has(kind)) {
-          const dur = kind === 'Climb' || kind === 'ClimbOut' ? CLIMB_SEC : kind === 'Push' ? PUSH_SEC : DIG_SEC;
+          const dur = KEYED_SEC[kind] ?? DIG_SEC;
           const u = Math.min(1, procT / dur);
-          const keys = kind === 'Climb' ? CLIMB_KEYS : kind === 'ClimbOut' ? CLIMB_OUT_KEYS : kind === 'Push' ? PUSH_KEYS : DIG_KEYS;
+          const keys = kind === 'Climb' ? CLIMB_KEYS : kind === 'ClimbOut' ? CLIMB_OUT_KEYS : kind === 'Push' ? PUSH_KEYS : kind === 'Unlock' ? UNLOCK_KEYS : DIG_KEYS;
           const k = kind === 'ShovelReady' ? SHOVEL_READY : sampleKeys(keys, u);
           model.rotation.x = k.lean * w;
           model.position.y = baseY + k.hy * hipH * w;

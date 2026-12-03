@@ -8,7 +8,7 @@
 // - 팀원(연결 중)과 재봉틀이 모두 통로 끝을 넘으면 작업실을 한 번만 확정한다(체크포인트는 그대로).
 import { moveCircle, obbCorners, obbOverlaps, overlaps, type Collider, type ObbCollider } from './collision';
 import { screenToGround } from './screenSpace';
-import { BOX_AT_FENCE_Z, boxCollider, CH2, GATE_CLOSED, snowCollider, type SpaceId } from '../data/chapter2';
+import { BOX_AT_FENCE_Z, boxCollider, CH2, GATE_CLOSED, type SpaceId } from '../data/chapter2';
 import { SEWING_LAYOUTS, type SewingLayout, type SewingLayoutId } from '../data/sewingLayouts';
 
 export const ELF_R = 0.35;
@@ -63,33 +63,39 @@ export interface SewingState {
   /** 공간 전환 번호(포털 이벤트 중복 제거용) */
   transition: number;
   delivered: boolean;
-  /** 2장 울타리문 열기(밀 수 있는 나무 상자·담 넘기·안쪽 빗장·삽·눈더미) */
+  /** 2장 울타리문 열기(둘이 미는 나무 상자·담 넘기·화분 밑 열쇠·안쪽 자물쇠) */
   route?: Ch2Route;
 }
 
 export interface Ch2Route {
   /** 나무 상자 자리 */
   box: { x: number; z: number };
-  /** 안쪽 빗장을 열었다 */
-  bolt: boolean;
-  /** 문 앞 눈더미 남은 층(0이면 치웠다) */
-  snow: number;
-  /** 빗장과 눈더미가 모두 끝나 문이 열렸다 */
+  /** 자물쇠를 열어 문이 열렸다 */
   gateOpen: boolean;
-  /** 삽을 든 요정(없으면 울타리에 기대 있다) */
-  shovel: string | null;
-  /** 다음 삽질까지 남은 시간(초) */
-  dig: number;
   /** 상자를 밟고 담을 넘는 중(한 번에 한 명) */
   climb: ClimbState | null;
-  /** E로 상자를 한 번 미는 중(한 번에 한 명) */
+  /** 상자 한 면에 두 손을 대고 친구를 기다리는 요정들(둘이 같은 면에 모이면 함께 민다) */
+  brace: Brace[];
+  /** 둘이 함께 상자를 한 번 미는 중 */
   push: PushState | null;
+  /** 열쇠: 화분 밑 → 손 → 날아감 → 땅/손 → 자물쇠 */
+  key: KeyState;
+  /** 자물쇠에 열쇠를 꽂아 돌리는 중 */
+  unlock: { id: string; t: number } | null;
 }
 
 /** 담 넘기: 출발(fx,fz) → 상자(bx,bz)·울타리 → 내려설 자리(tx,tz). out = 안에서 바깥으로 */
 export interface ClimbState { id: string; t: number; fx: number; fz: number; tx: number; tz: number; bx: number; bz: number; out: boolean }
-/** 상자 밀기: 요정 출발(px,pz), 상자 (bx,bz) → (nbx,nbz), 미는 방향(dx,dz: 축 하나의 단위) */
-export interface PushState { id: string; t: number; px: number; pz: number; bx: number; bz: number; nbx: number; nbz: number; dx: number; dz: number }
+/** 상자에 손을 댄 요정: 미는 방향(dx,dz: 축 하나의 단위), 면 위 옆 자리(lat, m) */
+export interface Brace { id: string; dx: number; dz: number; lat: number }
+/** 함께 밀기: 상자 (bx,bz) → (nbx,nbz), 미는 요정들(면 위 옆 자리 lat) */
+export interface PushState { t: number; bx: number; bz: number; nbx: number; nbz: number; dx: number; dz: number; who: { id: string; lat: number }[] }
+export type KeyState =
+  | { at: 'hidden' }
+  | { at: 'held'; id: string }
+  | { at: 'flying'; by: string; fx: number; fz: number; tx: number; tz: number; t: number; catcher: string | null }
+  | { at: 'ground'; x: number; z: number }
+  | { at: 'lock' };
 
 export interface SewingInput {
   move: { x: number; y: number };
@@ -114,9 +120,13 @@ export type SewingEvent =
   | { type: 'spaceCommitted'; space: SpaceId; transition: number }
   | { type: 'boxPushed' }
   | { type: 'climb'; playerId: string }
-  | { type: 'bolt'; playerId: string }
-  | { type: 'shovel'; playerId: string; on: boolean }
-  | { type: 'dig'; playerId: string; left: number }
+  | { type: 'brace'; playerId: string }
+  | { type: 'keyFound'; playerId: string }
+  | { type: 'keyThrown'; playerId: string }
+  | { type: 'keyCaught'; playerId: string }
+  | { type: 'keyLanded' }
+  | { type: 'keyPicked'; playerId: string }
+  | { type: 'unlock'; playerId: string }
   | { type: 'gateOpened' }
   | { type: 'delivered' };
 
@@ -125,9 +135,10 @@ export type SewingAction =
   | { kind: 'handover'; handle: HandleIndex }
   | { kind: 'climb' }
   | { kind: 'push' }
-  | { kind: 'bolt' }
-  | { kind: 'shovel' }
-  | { kind: 'dig' }
+  | { kind: 'search' }
+  | { kind: 'throwKey' }
+  | { kind: 'pickKey' }
+  | { kind: 'unlock' }
   | { kind: 'release' }
   | { kind: 'latch' }
   | { kind: 'door' }
@@ -179,7 +190,7 @@ export function createSewing(playerIds: readonly string[], layout: SewingLayoutI
     transition: 0,
     delivered: false,
     ...(layout === 'ch2'
-      ? { route: { box: { x: CH2.climbBox.x, z: CH2.climbBox.z }, bolt: false, snow: CH2.snow.layers, gateOpen: false, shovel: null, dig: 0, climb: null, push: null } }
+      ? { route: { box: { x: CH2.climbBox.x, z: CH2.climbBox.z }, gateOpen: false, climb: null, brace: [], push: null, key: { at: 'hidden' }, unlock: null } }
       : {}),
   };
 }
@@ -193,7 +204,6 @@ function worldColliders(s: SewingState): Collider[] {
   if (L.spaces && s.space === 'yard') out.push(L.spaces.waitWall);
   if (s.route) {
     if (!s.route.gateOpen) out.push(GATE_CLOSED);
-    if (s.route.snow > 0) out.push(snowCollider(s.route.snow));
   }
   return out;
 }
@@ -208,7 +218,7 @@ export function boxAtFence(r: Ch2Route): boolean {
 /** 담을 넘어 내려설 자리(안쪽이면 안, 바깥이면 밖) */
 function climbTarget(s: SewingState, p: CarryPlayer): { x: number; z: number } | null {
   const r = s.route;
-  if (!r || r.climb || r.push || !boxAtFence(r)) return null;
+  if (!r || r.climb || r.push || !boxAtFence(r) || holdsKey(r, p.id) || r.brace.some((b) => b.id === p.id)) return null;
   const inside = p.z < CH2.fence.z;
   if (!inside) {
     // 바깥: 상자 바로 뒤(남쪽)에 서서 → 안쪽 상자 맞은편으로(옆에 서면 상자를 민다)
@@ -269,59 +279,129 @@ export function climbPose(c: ClimbState): { x: number; z: number; y: number } {
   return { x: t > 0.8 ? x + (c.tx - x) * Math.min(1, (t - 0.8) / 0.06) : x, z: z0 + (z1 - z0) * f, y: y0 + (y1 - y0) * f };
 }
 
-/** E로 한 번 밀 때 상자가 가는 거리(m)와 걸리는 시간(초) */
+/** 함께 한 번 밀 때 상자가 가는 거리(m)와 걸리는 시간(초) */
 export const PUSH_STEP = 1.0;
 export const PUSH_SEC = 0.8;
+/** 둘이 한 면에 설 때 옆 자리(면 가운데에서 m) */
+export const BRACE_LAT = 0.37;
 
-/** 상자가 nb 자리에 놓일 수 있는가(벽·울타리·상자·다른 요정) */
-function boxFits(s: SewingState, nb: { x: number; z: number }, pusher: string): boolean {
+function holdsKey(r: Ch2Route, id: string): boolean {
+  return r.key.at === 'held' && r.key.id === id;
+}
+
+/** 함께 밀어야 하는 인원(혼자 남았으면 혼자서도 민다) */
+export function pushersNeeded(s: SewingState): number {
+  return Math.min(2, s.players.filter((p) => p.connected).length);
+}
+
+/** 상자가 nb 자리에 놓일 수 있는가(벽·울타리·상자·미는 요정 말고 다른 요정) */
+function boxFits(s: SewingState, nb: { x: number; z: number }, pushers: readonly string[]): boolean {
   const c = boxCollider(nb);
   const L = layoutOf(s);
   const h = CH2.climbBox.half;
   if (nb.x - h < L.bounds.minX || nb.x + h > L.bounds.maxX || nb.z - h < L.bounds.minZ || nb.z + h > L.bounds.maxZ) return false;
   if (worldColliders(s).some((w) => colliderOverlap(c, w))) return false;
   if (obbOverlaps(crateObb(s.crate), c)) return false;
-  return !s.players.some((q) => q.connected && q.id !== pusher && overlaps(q, ELF_R, c));
+  return !s.players.some((q) => q.connected && !pushers.includes(q.id) && overlaps(q, ELF_R, c));
 }
 
-/** 빈손 요정이 상자 한 면 앞에 서 있으면 → 그 면에서 반대쪽으로 한 번 민 자리(못 밀면 null) */
-function pushTarget(s: SewingState, p: CarryPlayer): Omit<PushState, 'id' | 't'> | null {
+/** dir 쪽으로 상자를 한 번 밀면 갈 자리(못 가면 null). 울타리 바깥 면에 닿으면 딱 붙인다 */
+function pushGoal(s: SewingState, dx: number, dz: number, pushers: readonly string[]): { x: number; z: number } | null {
+  const r = s.route!;
+  let d = 0;
+  for (let step = 0.02; step <= PUSH_STEP + 1e-9; step += 0.02) {
+    if (!boxFits(s, { x: r.box.x + dx * step, z: r.box.z + dz * step }, pushers)) break;
+    d = step;
+  }
+  let nb = { x: r.box.x + dx * d, z: r.box.z + dz * d };
+  if (dz !== 0 && Math.abs(nb.z - BOX_AT_FENCE_Z) < 0.16) nb = { x: nb.x, z: BOX_AT_FENCE_Z };
+  return Math.hypot(nb.x - r.box.x, nb.z - r.box.z) < 0.08 ? null : nb;
+}
+
+/** 빈손 요정이 상자 한 면 앞에 서 있으면 → 그 면(미는 방향)과 비어 있는 옆 자리(이미 둘이면 null) */
+function braceSpot(s: SewingState, p: CarryPlayer): Brace | null {
   const r = s.route;
-  if (!r || r.climb || r.push || p.holding !== null) return null;
+  if (!r || r.climb || r.push || r.unlock || p.holding !== null || r.key.at === 'held' && r.key.id === p.id) return null;
+  if (r.brace.some((b) => b.id === p.id)) return null;
   const h = CH2.climbBox.half;
   const to = { x: r.box.x - p.x, z: r.box.z - p.z };
   const alongX = Math.abs(to.x) > Math.abs(to.z);
   const main = alongX ? to.x : to.z;
   const minor = alongX ? to.z : to.x;
-  if (Math.abs(main) > h + ELF_R + 0.4 || Math.abs(minor) > h + 0.05) return null;
+  if (Math.abs(main) > h + ELF_R + 0.45 || Math.abs(minor) > h + 0.35) return null;
   const dx = alongX ? Math.sign(main) : 0;
   const dz = alongX ? 0 : Math.sign(main);
-  // 막히기 전까지 얼마나 갈 수 있나(조금씩 늘려 본다)
-  let d = 0;
-  for (let step = 0.02; step <= PUSH_STEP + 1e-9; step += 0.02) {
-    if (!boxFits(s, { x: r.box.x + dx * step, z: r.box.z + dz * step }, p.id)) break;
-    d = step;
-  }
-  let nb = { x: r.box.x + dx * d, z: r.box.z + dz * d };
-  // 울타리에 닿으면 딱 붙인다(밟고 넘을 수 있게)
-  if (dz !== 0 && Math.abs(nb.z - BOX_AT_FENCE_Z) < 0.16) nb = { x: nb.x, z: BOX_AT_FENCE_Z };
-  if (Math.hypot(nb.x - r.box.x, nb.z - r.box.z) < 0.08) return null;
-  return { px: p.x, pz: p.z, bx: r.box.x, bz: r.box.z, nbx: nb.x, nbz: nb.z, dx, dz };
+  const mates = r.brace.filter((b) => b.dx === dx && b.dz === dz);
+  const need = pushersNeeded(s);
+  if (mates.length >= need) return null;
+  // 그쪽으로 밀 수 없으면(울타리·벽에 붙어 있다) 손을 대지 않는다
+  if (!pushGoal(s, dx, dz, [p.id, ...mates.map((b) => b.id)])) return null;
+  if (need < 2) return { id: p.id, dx, dz, lat: 0 };
+  const side = -minor >= 0 ? 1 : -1; // 요정이 면 가운데에서 어느 쪽에 있나
+  const lat = mates.some((b) => Math.sign(b.lat) === side) ? -side * BRACE_LAT : side * BRACE_LAT;
+  return { id: p.id, dx, dz, lat };
 }
 
-/** 밀기 진행(0~1) → 상자 위치와 미는 요정 위치 */
-export function pushPose(ps: PushState): { box: { x: number; z: number }; elf: { x: number; z: number } } {
+/** 면 위 자리(상자에 두 손을 댄 요정의 발 위치) */
+export function braceSpotPos(box: { x: number; z: number }, b: { dx: number; dz: number; lat: number }): { x: number; z: number } {
+  const gap = CH2.climbBox.half + ELF_R + 0.04;
+  // 면과 나란한 방향(미는 방향에 수직)
+  const px = b.dz, pz = b.dx;
+  return { x: box.x - b.dx * gap + px * b.lat, z: box.z - b.dz * gap + pz * b.lat };
+}
+
+/** 함께 밀기 진행(0~1) → 상자 위치와 미는 요정들 위치 */
+export function pushPose(ps: PushState): { box: { x: number; z: number }; elves: { id: string; x: number; z: number }[] } {
   const t = Math.min(1, Math.max(0, ps.t));
-  // 몸을 기울여 손을 대고(0~0.2) → 밀고(0.2~0.85) → 멈춘다
+  // 몸을 기울여 버티고(0~0.2) → 밀고(0.2~0.85) → 멈춘다
   const f0 = Math.min(1, Math.max(0, (t - 0.2) / 0.65));
   const f = f0 * f0 * (3 - 2 * f0);
   const box = { x: ps.bx + (ps.nbx - ps.bx) * f, z: ps.bz + (ps.nbz - ps.bz) * f };
-  const gap = CH2.climbBox.half + ELF_R + 0.04;
-  const hold = { x: box.x - ps.dx * gap, z: box.z - ps.dz * gap };
-  const a0 = Math.min(1, t / 0.2);
-  const a = a0 * a0 * (3 - 2 * a0);
-  const start = { x: ps.px + (ps.bx - ps.dx * gap - ps.px) * a, z: ps.pz + (ps.bz - ps.dz * gap - ps.pz) * a };
-  return { box, elf: t < 0.2 ? start : hold };
+  return { box, elves: ps.who.map((w) => ({ id: w.id, ...braceSpotPos(box, { dx: ps.dx, dz: ps.dz, lat: w.lat }) })) };
+}
+
+// ── 2장 열쇠 ──
+
+/** 열쇠를 던지면: 조준(없으면 바라보는) 방향 ±assist 안의 친구에게, 아니면 free m 앞 빈 땅에 */
+export function keyAim(s: SewingState, p: CarryPlayer, aimYaw?: number): { x: number; z: number; catcher: string | null } {
+  const T = CH2.keyThrow;
+  const yaw = aimYaw ?? p.facing;
+  let best: number = T.assist;
+  let catcher: CarryPlayer | null = null;
+  for (const q of s.players) {
+    if (q.id === p.id || !q.connected || q.holding !== null) continue;
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d < T.min || d > T.max) continue;
+    let da = Math.atan2(q.x - p.x, q.z - p.z) - yaw;
+    while (da > Math.PI) da -= 2 * Math.PI;
+    while (da < -Math.PI) da += 2 * Math.PI;
+    if (Math.abs(da) < best) {
+      best = Math.abs(da);
+      catcher = q;
+    }
+  }
+  if (catcher) return { x: catcher.x, z: catcher.z, catcher: catcher.id };
+  const spot = freeGround(s, p, yaw, T.free);
+  return { ...spot, catcher: null };
+}
+
+/** 던진 방향으로 d m 앞(벽·상자 안이면 조금씩 당겨 빈 땅으로) */
+function freeGround(s: SewingState, from: { x: number; z: number }, yaw: number, d0: number): { x: number; z: number } {
+  const L = layoutOf(s);
+  const blockers = [...worldColliders(s), ...(s.route ? [boxCollider(s.route.box)] : [])];
+  for (let d = d0; d > 0.3; d -= 0.1) {
+    const x = from.x + Math.sin(yaw) * d, z = from.z + Math.cos(yaw) * d;
+    if (x < L.bounds.minX + 0.2 || x > L.bounds.maxX - 0.2 || z < L.bounds.minZ + 0.2 || z > L.bounds.maxZ - 0.2) continue;
+    if (!blockers.some((c) => overlaps({ x, z }, 0.15, c))) return { x, z };
+  }
+  return { x: from.x, z: from.z };
+}
+
+/** 날아가는 열쇠 위치(포물선: 손 높이 → 울타리 위로 높이 → 받는 손/땅) */
+export function keyFlight(k: Extract<KeyState, { at: 'flying' }>): { x: number; z: number; y: number } {
+  const t = Math.min(1, Math.max(0, k.t));
+  const end = k.catcher ? 0.85 : 0.03;
+  return { x: k.fx + (k.tx - k.fx) * t, z: k.fz + (k.tz - k.fz) * t, y: 1.0 + (end - 1.0) * t + 4 * 1.5 * t * (1 - t) };
 }
 
 /** 상자(축 정렬) 하나와 다른 충돌체가 겹치는가 */
@@ -338,9 +418,11 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
   if (!p || !p.connected || s.delivered) return { kind: 'none' };
   if (p.holding !== null) return { kind: 'release' };
   const r = s.route;
-  if (r?.climb?.id === p.id || r?.push?.id === p.id) return { kind: 'none' };
-  // 삽을 든 요정: 눈더미 앞이면 퍼내고, 아니면 삽을 울타리에 다시 기대 둔다
-  if (r && r.shovel === p.id) return r.snow > 0 && dist(p, CH2.snow) <= CH2.snow.range ? { kind: 'dig' } : { kind: 'shovel' };
+  if (r && (r.climb?.id === p.id || r.push?.who.some((w) => w.id === p.id) || r.unlock?.id === p.id || r.brace.some((b) => b.id === p.id))) return { kind: 'none' };
+  // 열쇠를 든 요정: 안쪽 자물쇠 앞이면 꽂고, 아니면 던진다(손이 차 있어 담을 못 탄다)
+  if (r && holdsKey(r, p.id)) {
+    return !r.gateOpen && p.z < CH2.fence.z && dist(p, { x: CH2.lock.x, z: CH2.lock.standZ }) <= CH2.lock.range ? { kind: 'unlock' } : { kind: 'throwKey' };
+  }
   const options: { d: number; a: SewingAction }[] = [];
   for (const h of [0, 1] as const) {
     const d = dist(p, gripPos(s.crate, h));
@@ -350,11 +432,11 @@ export function planAction(s: SewingState, playerId: string): SewingAction {
   }
   const L = layoutOf(s);
   if (r && !r.gateOpen) {
-    if (!r.bolt && p.z < CH2.fence.z && dist(p, CH2.bolt) <= CH2.bolt.range) options.push({ d: dist(p, CH2.bolt), a: { kind: 'bolt' } });
-    if (r.shovel === null && r.snow > 0 && p.z > CH2.fence.z && dist(p, CH2.shovel) <= CH2.shovel.range) options.push({ d: dist(p, CH2.shovel), a: { kind: 'shovel' } });
+    if (r.key.at === 'hidden' && p.z > CH2.fence.z && dist(p, CH2.keyPot) <= CH2.keyPot.range) options.push({ d: dist(p, CH2.keyPot), a: { kind: 'search' } });
+    if (r.key.at === 'ground' && dist(p, r.key) <= CH2.keyThrow.pickR) options.push({ d: dist(p, r.key) - 0.2, a: { kind: 'pickKey' } });
     if (climbTarget(s, p)) options.push({ d: 0.5, a: { kind: 'climb' } });
   }
-  if (r && pushTarget(s, p)) options.push({ d: 0.55, a: { kind: 'push' } });
+  if (r && braceSpot(s, p)) options.push({ d: 0.55, a: { kind: 'push' } });
   if (!s.route && L.door && L.latch && !s.door.latched) {
     const dl = dist(p, L.latch);
     if (dl <= L.latch.range) options.push({ d: dl, a: { kind: 'latch' } });
@@ -557,21 +639,33 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       s = { ...s, route: { ...s.route, climb: { id: p.id, t: 0, fx: p.x, fz: p.z, tx: to.x, tz: to.z, bx: b.x, bz: b.z, out: p.z < CH2.fence.z } } };
       fx.push({ type: 'climb', playerId: p.id });
     } else if (a.kind === 'push' && s.route) {
-      const pt = pushTarget(s, p)!;
-      s = { ...s, route: { ...s.route, push: { id: p.id, t: 0, ...pt } } };
-      fx.push({ type: 'boxPushed' });
-    } else if (a.kind === 'bolt' && s.route) {
-      s = { ...s, route: { ...s.route, bolt: true } };
-      fx.push({ type: 'bolt', playerId: p.id });
-    } else if (a.kind === 'shovel' && s.route) {
-      const on = s.route.shovel !== p.id;
-      s = { ...s, route: { ...s.route, shovel: on ? p.id : null, dig: 0 } };
-      fx.push({ type: 'shovel', playerId: p.id, on });
-    } else if (a.kind === 'dig' && s.route && s.route.dig <= 0) {
-      const left = s.route.snow - 1;
-      // 다 퍼내면 삽은 울타리에 다시 기대 둔다
-      s = { ...s, route: { ...s.route, snow: left, dig: CH2.digSec, shovel: left > 0 ? s.route.shovel : null } };
-      fx.push({ type: 'dig', playerId: p.id, left });
+      // 상자 면에 두 손을 대고 버틴다(친구가 같은 면에 오면 함께 민다)
+      const b = braceSpot(s, p)!;
+      const at = braceSpotPos(s.route.box, b);
+      s = { ...s, route: { ...s.route, brace: [...s.route.brace, b] }, players: s.players.map((q) => (q.id === p.id ? { ...q, x: at.x, z: at.z, facing: Math.atan2(b.dx, b.dz), moving: false } : q)) };
+      fx.push({ type: 'brace', playerId: p.id });
+    } else if (a.kind === 'search' && s.route) {
+      s = { ...s, route: { ...s.route, key: { at: 'held', id: p.id } } };
+      fx.push({ type: 'keyFound', playerId: p.id });
+    } else if (a.kind === 'pickKey' && s.route) {
+      s = { ...s, route: { ...s.route, key: { at: 'held', id: p.id } } };
+      fx.push({ type: 'keyPicked', playerId: p.id });
+    } else if (a.kind === 'throwKey' && s.route) {
+      const aim = keyAim(s, p, inp.aimYaw);
+      const yaw = Math.atan2(aim.x - p.x, aim.z - p.z);
+      s = {
+        ...s,
+        route: { ...s.route, key: { at: 'flying', by: p.id, fx: p.x, fz: p.z, tx: aim.x, tz: aim.z, t: 0, catcher: aim.catcher } },
+        players: s.players.map((q) => (q.id === p.id ? { ...q, facing: yaw } : q)),
+      };
+      fx.push({ type: 'keyThrown', playerId: p.id });
+    } else if (a.kind === 'unlock' && s.route) {
+      s = {
+        ...s,
+        route: { ...s.route, key: { at: 'lock' }, unlock: { id: p.id, t: 0 } },
+        players: s.players.map((q) => (q.id === p.id ? { ...q, x: CH2.lock.x, z: CH2.lock.standZ, facing: 0, moving: false } : q)),
+      };
+      fx.push({ type: 'unlock', playerId: p.id });
     } else if (a.kind === 'latch') {
       s = { ...s, door: { ...s.door, latched: true } };
       fx.push({ type: 'latched', playerId: p.id });
@@ -580,10 +674,22 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     }
   }
 
-  // 1-1) 2장 울타리문: 담 넘기 진행, 삽질 쉬는 시간, 빗장 + 눈더미가 다 되면 문이 열린다
+  // 1-1) 2장 울타리문: 함께 밀기 · 담 넘기 · 열쇠 날기 · 자물쇠 열기
   if (s.route) {
     let r = s.route;
-    if (r.dig > 0) r = { ...r, dig: Math.max(0, r.dig - dt) };
+    // 같은 면에 손을 댄 요정이 다 모이면 함께 민다
+    if (!r.push && r.brace.length) {
+      const need = pushersNeeded(s);
+      for (const b of r.brace) {
+        const team = r.brace.filter((q) => q.dx === b.dx && q.dz === b.dz);
+        if (team.length < need) continue;
+        const goal = pushGoal(s, b.dx, b.dz, team.map((q) => q.id));
+        if (!goal) continue;
+        r = { ...r, brace: r.brace.filter((q) => !team.includes(q)), push: { t: 0, bx: r.box.x, bz: r.box.z, nbx: goal.x, nbz: goal.z, dx: b.dx, dz: b.dz, who: team.map((q) => ({ id: q.id, lat: q.lat })) } };
+        fx.push({ type: 'boxPushed' });
+        break;
+      }
+    }
     if (r.climb) {
       const c = r.climb;
       const t = c.t + dt / CH2.climbSec;
@@ -597,15 +703,41 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       const t = ps.t + dt / PUSH_SEC;
       const pp = pushPose({ ...ps, t });
       // 미는 사이 다른 요정이 앞을 막으면 거기서 멈춘다
-      const blocked = s.players.some((q) => q.connected && q.id !== ps.id && overlaps(q, ELF_R, boxCollider(pp.box)));
-      const box = blocked ? r.box : pp.box;
-      const elf = blocked ? { x: r.box.x - ps.dx * (CH2.climbBox.half + ELF_R + 0.04), z: r.box.z - ps.dz * (CH2.climbBox.half + ELF_R + 0.04) } : pp.elf;
-      s = { ...s, players: s.players.map((q) => (q.id === ps.id ? { ...q, x: elf.x, z: elf.z, facing: Math.atan2(ps.dx, ps.dz), moving: false } : q)) };
-      r = { ...r, box, push: t >= 1 || blocked ? null : { ...ps, t } };
+      const ids = ps.who.map((w) => w.id);
+      const blocked = s.players.some((q) => q.connected && !ids.includes(q.id) && overlaps(q, ELF_R, boxCollider(pp.box)));
+      const now = blocked ? pushPose({ ...ps, nbx: r.box.x, nbz: r.box.z, bx: r.box.x, bz: r.box.z, t: 1 }) : pp;
+      s = { ...s, players: s.players.map((q) => { const e = now.elves.find((w) => w.id === q.id); return e ? { ...q, x: e.x, z: e.z, facing: Math.atan2(ps.dx, ps.dz), moving: false } : q; }) };
+      r = { ...r, box: now.box, push: t >= 1 || blocked ? null : { ...ps, t } };
     }
-    if (!r.gateOpen && r.bolt && r.snow <= 0) {
-      r = { ...r, gateOpen: true };
-      fx.push({ type: 'gateOpened' });
+    // 손을 댄 채 기다리는 요정: 친구가 나가면(연결 끊김) 손을 뗀다
+    if (r.brace.length) {
+      const live = r.brace.filter((b) => s.players.some((q) => q.id === b.id && q.connected));
+      if (live.length !== r.brace.length) r = { ...r, brace: live };
+    }
+    if (r.key.at === 'flying') {
+      const k = r.key;
+      const t = k.t + dt / CH2.keyThrow.sec;
+      // 받을 친구 쪽으로 따라간다(조금 움직여도 손에 들어온다)
+      const c = k.catcher ? s.players.find((q) => q.id === k.catcher && q.connected) : undefined;
+      const tx = c ? c.x : k.tx, tz = c ? c.z : k.tz;
+      if (t < 1) r = { ...r, key: { ...k, t, tx, tz } };
+      else if (c && c.holding === null && !r.climb && Math.hypot(c.x - tx, c.z - tz) <= CH2.keyThrow.catchR) {
+        r = { ...r, key: { at: 'held', id: c.id } };
+        fx.push({ type: 'keyCaught', playerId: c.id });
+      } else {
+        const g = freeGround(s, { x: k.fx, z: k.fz }, Math.atan2(tx - k.fx, tz - k.fz), Math.hypot(tx - k.fx, tz - k.fz));
+        r = { ...r, key: { at: 'ground', x: g.x, z: g.z } };
+        fx.push({ type: 'keyLanded' });
+      }
+    }
+    if (r.unlock) {
+      const u = r.unlock;
+      const t = u.t + dt / CH2.unlockSec;
+      if (!r.gateOpen && t >= CH2.unlockOpen) {
+        r = { ...r, gateOpen: true };
+        fx.push({ type: 'gateOpened' });
+      }
+      r = { ...r, unlock: t >= 1 ? null : { ...u, t } };
     }
     if (r !== s.route) s = { ...s, route: r };
   }
@@ -629,7 +761,8 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
   const carriers = s.players.filter((p) => p.holding !== null);
   const L = layoutOf(s);
   const freeBlockers: Collider[] = [...world, ...(L.benchCollider ? [L.benchCollider] : []), crateObb(s.crate), ...carriers.map((c) => ({ kind: 'circle', x: c.x, z: c.z, r: ELF_R }) as Collider)];
-  const busy = new Set([s.route?.climb?.id, s.route?.push?.id]);
+  const busy = new Set([s.route?.climb?.id, s.route?.unlock?.id, ...(s.route?.push?.who.map((w) => w.id) ?? [])]);
+  const braced = new Set(s.route?.brace.map((b) => b.id) ?? []);
   const moved: CarryPlayer[] = [];
   for (const p of s.players) {
     if (p.holding !== null || !p.connected || busy.has(p.id)) {
@@ -642,6 +775,8 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
       moved.push(p.moving ? { ...p, moving: false } : p);
       continue;
     }
+    // 상자에 손을 대고 있다가 걸으면 손을 뗀다
+    if (braced.has(p.id) && s.route) s = { ...s, route: { ...s.route, brace: s.route.brace.filter((b) => b.id !== p.id) } };
     const delta = { x: g.x * FREE_SPEED * dt, z: g.z * FREE_SPEED * dt };
     const blockers = s.route ? [...freeBlockers, boxCollider(s.route.box)] : freeBlockers;
     const next = moveCircle(p, delta, ELF_R, blockers, L.bounds);

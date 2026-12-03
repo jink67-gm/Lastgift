@@ -43,20 +43,22 @@ export const CH2 = {
     workshop: { minX: -2.5, maxX: 2.5, minZ: -9.5, maxZ: -3 },
   } as Record<SpaceId, Bounds>,
 
-  // ── 울타리문 열기: ① 나무 상자를 담 앞으로 밀고 밟고 넘어가 안쪽 빗장 ② 삽으로 문 앞 눈더미 치우기 ──
+  // ── 울타리문 열기: ① 둘이 함께 나무 상자를 담 앞으로 밀고 한 명이 밟고 넘는다
+  //                  ② 바깥 요정이 화분 밑 열쇠를 찾아 담 너머로 던지고 ③ 안쪽 요정이 자물쇠에 꽂으면 문이 열린다 ──
   fence: { z: FENCE_Z, t: FENCE_T, halfGap: GATE_HALF },
   /** 밀 수 있는 나무 상자(처음 자리, 반 크기) */
   climbBox: { x: -3.4, z: 21.6, half: 0.45 },
   /** 상자를 밟고 넘는 데 걸리는 시간(초) */
   climbSec: 1.7,
-  /** 문 안쪽 빗장(안에서만 손이 닿는다) */
-  bolt: { x: -0.95, z: FENCE_Z - 0.42, range: 0.8 },
-  /** 문 앞(바깥) 눈더미: 삽으로 layers번 퍼내면 사라진다 */
-  snow: { x: 0, z: FENCE_Z + 0.95, r: 0.75, layers: 3, range: 1.25 },
-  /** 울타리에 기대 세워 둔 삽 */
-  shovel: { x: 1.75, z: FENCE_Z + 0.45, range: 0.85 },
-  /** 삽질 한 번 사이(초) */
-  digSec: 0.45,
+  /** 문 안쪽 자물쇠(빗장 고리에 걸려 있다). 요정은 (x, standZ)에 서서 +z(문)를 보고 연다 */
+  lock: { x: -0.77, y: 0.7, z: FENCE_Z - 0.13, standZ: FENCE_Z - 0.55, range: 0.85 },
+  /** 열쇠를 꽂고 돌리는 시간(초). 진행 open에서 자물쇠가 풀려 문이 열린다 */
+  unlockSec: 1.4,
+  unlockOpen: 0.58,
+  /** 바깥 마당 화분(밑에 열쇠가 숨어 있다) */
+  keyPot: { x: 3.7, z: 20.4, r: 0.3, range: 0.95 },
+  /** 열쇠 던지기: 친구가 조준 방향 ±assist(라디안), min~max m 안에 있으면 그 친구에게, 아니면 free m 앞에 떨어진다 */
+  keyThrow: { free: 3.4, min: 0.9, max: 8, assist: 0.85, sec: 0.8, catchR: 1.0, pickR: 0.8 },
 
   // ── 뒷마당 지그재그: 장작더미(오른쪽) → 빨래 건조대(왼쪽) → 화분들 ──
   woodpile: { x: 2.8, z: 14.6, w: 6.8, d: 0.9 },
@@ -82,6 +84,8 @@ export const CH2 = {
     box(-2.1, 6.175, 7.8, 3.65),
     box(-3.6, 3.25, 4.8, 2.2),
     box(5.0, 5.075, 2.0, 5.85),
+    // 열쇠 화분(바깥 마당)
+    circle(3.7, 20.4, 0.3),
     // 울타리(문 양옆)
     box(-(6.3 + GATE_HALF) / 2, FENCE_Z, 6.3 - GATE_HALF, FENCE_T),
     box((6.3 + GATE_HALF) / 2, FENCE_Z, 6.3 - GATE_HALF, FENCE_T),
@@ -113,8 +117,6 @@ export const BENCH_COLLIDER: Collider = box(CH2.bench.x, CH2.bench.z, CH2.bench.
 
 /** 닫힌 울타리문 */
 export const GATE_CLOSED: Collider = box(0, FENCE_Z, GATE_HALF * 2, FENCE_T);
-/** 문 앞 눈더미(남은 층만큼) */
-export const snowCollider = (layers: number): Collider => circle(CH2.snow.x, CH2.snow.z, 0.35 + (CH2.snow.r - 0.35) * (layers / CH2.snow.layers));
 /** 나무 상자 */
 export const boxCollider = (b: { x: number; z: number }): Collider => box(b.x, b.z, CH2.climbBox.half * 2, CH2.climbBox.half * 2);
 /** 상자가 울타리 바깥 면에 붙어 있으면 이 z(가운데) */

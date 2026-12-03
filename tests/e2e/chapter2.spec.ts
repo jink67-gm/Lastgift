@@ -13,7 +13,7 @@ interface S {
   door: { latched: boolean; open: boolean };
   space: 'yard' | 'workshop';
   transition: number;
-  route?: { gateOpen: boolean; bolt: boolean; snow: number; shovel: string | null; box: { x: number; z: number }; climb: unknown; push: unknown };
+  route?: { gateOpen: boolean; box: { x: number; z: number }; climb: unknown; push: unknown; key: unknown; unlock: unknown; brace: unknown[] };
   delivered: boolean;
 }
 type Ev = { type: string; [k: string]: unknown };
@@ -98,7 +98,7 @@ async function placeCarry(page: Page, pose: { x: number; z: number; yaw: number 
   const g0 = grip(pose, 0), g1 = grip(pose, 1);
   const next: S = {
     ...s,
-    route: s.route ? { ...s.route, bolt: true, snow: 0, gateOpen: true, shovel: null, climb: null, push: null } : s.route,
+    route: s.route ? { ...s.route, gateOpen: true, climb: null, push: null, brace: [], key: { at: 'lock' }, unlock: null } : s.route,
     crate: { ...s.crate, ...pose, lifted: true, place: 'ground' },
     handles: ['p0', 'p1'],
     players: s.players.map((p) => (p.id === 'p0' ? { ...p, ...g0, holding: 0 } : { ...p, ...g1, holding: 1 })),
@@ -207,47 +207,52 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   expect(errors).toEqual([]);
 });
 
-test('울타리문: 1P가 나무 상자를 울타리 앞으로 밀어 밟고 넘어가 빗장을 열고, 2P가 삽으로 눈더미를 치우면 문이 열린다', async ({ page }) => {
+test('울타리문: 둘이 E로 나무 상자를 함께 밀고, 1P가 넘어가 2P가 화분 밑 열쇠를 던져 주면 자물쇠를 열어 문이 열린다', async ({ page }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto('/?chapter=2&local&test&quality=low');
   await page.waitForFunction(() => !!window.__lastgift?.sewing);
   let s = await st(page);
-  // 1P: 상자 뒤로 가서 E를 눌러 위(북쪽)로 한 번씩 민다(걸어서 부딪히면 밀리지 않는다)
-  await walk(page, 'p0', { x: CH2.climbBox.x, z: CH2.climbBox.z + 0.85 }, 0.12);
+  const atFence = CH2.fence.z + 0.12 + CH2.climbBox.half;
+  // 걸어서 부딪히면 밀리지 않는다
+  await walk(page, 'p0', { x: CH2.climbBox.x - 0.37, z: CH2.climbBox.z + 0.85 }, 0.12);
   await hold(page, { p0: keysFor('p0', 0, -1) }, 300);
   expect((await st(page)).route!.box.z).toBe(CH2.climbBox.z);
+  // 둘이 상자 뒤에 나란히 서서 E·Enter를 누르면 함께 민다
   for (let i = 0; i < 6; i++) {
     s = await st(page);
-    if (Math.abs(s.route!.box.z - (CH2.fence.z + 0.12 + CH2.climbBox.half)) < 0.02) break;
-    await walk(page, 'p0', { x: s.route!.box.x, z: s.route!.box.z + 0.85 }, 0.12);
+    if (Math.abs(s.route!.box.z - atFence) < 0.02) break;
+    const b = s.route!.box;
+    await walk(page, 'p0', { x: b.x - 0.37, z: b.z + 0.85 }, 0.12);
+    await walk(page, 'p1', { x: b.x + 0.37, z: b.z + 0.85 }, 0.12);
     await page.keyboard.press('KeyE', { delay: 90 });
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(250);
+    expect((await st(page)).route!.box.z).toBe(b.z); // 혼자서는 그대로
+    await page.keyboard.press('Enter', { delay: 90 });
+    await page.waitForTimeout(1100);
   }
   expect(count(await evs(page), 'boxPushed')).toBeGreaterThanOrEqual(3);
-  // 상자를 밟고 담을 넘는다
+  // 1P: 상자를 밟고 담을 넘는다
+  s = await st(page);
+  await walk(page, 'p0', { x: s.route!.box.x, z: s.route!.box.z + 0.85 }, 0.12);
   await page.keyboard.press('KeyE', { delay: 90 });
   await expect.poll(async () => (await st(page)).players.find((p) => p.id === 'p0')!.z, { timeout: 10_000 }).toBeLessThan(CH2.fence.z);
-  await page.waitForTimeout(1500);
-  // 안쪽 빗장
-  await walk(page, 'p0', { x: CH2.bolt.x - 0.2, z: CH2.bolt.z - 0.35 });
-  await page.keyboard.press('KeyE', { delay: 90 });
-  await expect.poll(async () => (await st(page)).route!.bolt).toBe(true);
-  expect((await st(page)).route!.gateOpen).toBe(false);
-  // 2P: 삽을 들고 눈더미를 세 번 퍼낸다
-  await walk(page, 'p1', { x: CH2.shovel.x, z: CH2.shovel.z + 0.5 });
+  await page.waitForTimeout(1900);
+  await walk(page, 'p0', { x: -1.6, z: CH2.fence.z - 1.4 });
+  // 2P: 화분 밑 열쇠를 찾아 울타리 앞에서 1P 쪽으로 던진다
+  await walk(page, 'p1', { x: CH2.keyPot.x - 0.7, z: CH2.keyPot.z + 0.2 });
   await page.keyboard.press('Enter', { delay: 90 });
-  await expect.poll(async () => (await st(page)).route!.shovel).toBe('p1');
-  await walk(page, 'p1', { x: CH2.snow.x + 0.8, z: CH2.snow.z + 0.7 });
-  for (let n = 0; n < CH2.snow.layers; n++) {
-    await page.keyboard.press('Enter', { delay: 90 });
-    await page.waitForTimeout(700);
-  }
+  await expect.poll(async () => (await st(page)).route!.key).toEqual({ at: 'held', id: 'p1' });
+  await walk(page, 'p1', { x: -1.6, z: CH2.fence.z + 1.3 });
+  await hold(page, { p1: keysFor('p1', 0, -1) }, 60);
+  await page.keyboard.press('Enter', { delay: 90 });
+  await expect.poll(async () => (await st(page)).route!.key).toEqual({ at: 'held', id: 'p0' });
+  // 1P: 자물쇠 앞에서 E
+  await walk(page, 'p0', { x: CH2.lock.x + 0.1, z: CH2.lock.standZ - 0.2 }, 0.15);
+  await page.keyboard.press('KeyE', { delay: 90 });
   await expect.poll(async () => (await st(page)).route!.gateOpen).toBe(true);
-  s = await st(page);
-  expect(s.route!.snow).toBe(0);
-  expect(s.route!.shovel).toBeNull();
+  await page.waitForTimeout(1200);
   expect(count(await evs(page), 'gateOpened')).toBe(1);
   await shot(page, 'ch2_1_gate_open');
   expect(errors).toEqual([]);

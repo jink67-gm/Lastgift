@@ -1,10 +1,10 @@
 // 2장 화면: 상태(SewingState)를 받아 그리기만 한다. 로컬 2인·방장·참가자가 모두 같은 화면을 쓴다.
 // 참가자는 방장이 보낸 스냅샷을 그리므로 smooth=true로 위치를 부드럽게 따라간다.
 import * as THREE from 'three';
-import { benchAlignment, climbPose, gripPos, needsSwap, planAction, pushPose, type SewingAction, type SewingState } from '../core/sewing';
+import { benchAlignment, braceSpotPos, keyAim, climbPose, gripPos, keyFlight, needsSwap, planAction, pushPose, type SewingAction, type SewingState } from '../core/sewing';
 import { CH2 } from '../data/chapter2';
 import { ELF_LOOKS } from '../data/elves';
-import { createChapter2, createStaminaBar, createSwapSign } from '../scene/chapter2';
+import { createChapter2, createKeyMesh, createSparkle, createStaminaBar, createSwapSign } from '../scene/chapter2';
 import { createElfAvatar } from '../scene/elfAvatar';
 import type { Models } from '../scene/models';
 import { createGift, createTargetRing } from '../scene/gifts';
@@ -27,38 +27,6 @@ function inCorridor(x: number, z: number): boolean {
   return (z > C.hz0 - 0.3 && z < C.hz1 + 0.6 && x > -1.6 && x < C.vx1 + 0.4) || (x > C.vx0 - 0.6 && x < C.vx1 + 0.4 && z > C.hz0 && z < C.entryZ + 1.2);
 }
 
-/** 삽 기울기(삽질 진행 0~1): 들고 있기 → 눈에 꽂기 → 들어 올리기 → 옆으로 던지기 → 다시 들기 */
-const SHOVEL_PITCH: [number, number, number][] = [[0, -0.75, 0], [0.32, -0.3, 0], [0.58, -1.1, 0.2], [0.78, -1.55, 0.75], [1, -0.75, 0]];
-function shovelPose(u: number): { pitch: number; twist: number } {
-  let i = 0;
-  while (i < SHOVEL_PITCH.length - 2 && u > SHOVEL_PITCH[i + 1]![0]) i++;
-  const [u0, p0, t0] = SHOVEL_PITCH[i]!, [u1, p1, t1] = SHOVEL_PITCH[i + 1]!;
-  const f0 = Math.min(1, Math.max(0, (u - u0) / (u1 - u0)));
-  const f = f0 * f0 * (3 - 2 * f0);
-  return { pitch: p0 + (p1 - p0) * f, twist: t0 + (t1 - t0) * f };
-}
-const DIG_SEC = 0.5;
-
-/** 삽: 나무 자루 + 손잡이 + 쇠 날(원점은 자루 가운데) */
-function createShovel(): THREE.Group {
-  const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: '#c99a62', roughness: 0.8 });
-  const red = new THREE.MeshStandardMaterial({ color: '#d23a3a', roughness: 0.6 });
-  const steel = new THREE.MeshStandardMaterial({ color: '#cfd8e2', metalness: 0.4, roughness: 0.4 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.25, 8), wood);
-  g.add(shaft);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.07), red);
-  grip.position.y = 0.64;
-  g.add(grip);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.04), steel);
-  blade.position.y = -0.8;
-  g.add(blade);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), red);
-  collar.position.y = -0.56;
-  g.add(collar);
-  g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
-  return g;
-}
 
 export interface DrawOptions {
   frame: number;
@@ -164,36 +132,19 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
     return cur;
   };
 
-  // 삽(울타리에 기대 있다가 집으면 두 손에)
-  const shovel = createShovel();
-  scene.add(shovel);
-  /** 요정별 마지막 삽질 시각(팔을 한 번 내리찍는다) */
-  const digAt = new Map<string, number>();
-  const digStarted = new Map<string, number>();
-  const tossed = new Map<string, number>();
+  // 열쇠(손·날아감·땅). 자물쇠에 꽂힌 열쇠는 장면(view)이 그린다
+  const key = createKeyMesh();
+  key.scale.setScalar(1.6); // 화면에서 잘 보이게 조금 크게
+  key.visible = false;
+  scene.add(key);
+  const keyGlint = createSparkle();
+  keyGlint.visible = false;
+  scene.add(keyGlint);
   const acting = new Map<string, string | null>();
-  const hl = new THREE.Vector3(), hr = new THREE.Vector3(), up = new THREE.Vector3(), tip = new THREE.Vector3();
-  // 던진 눈덩이(작은 공 몇 개가 포물선으로 떨어져 사라진다)
-  const flakes = Array.from({ length: 14 }, () => {
-    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 1 }));
-    m.visible = false;
-    scene.add(m);
-    return { m, v: new THREE.Vector3(), life: 0 };
-  });
-  let nextFlake = 0;
-  const throwSnow = (from: THREE.Vector3, dir: number) => {
-    for (let i = 0; i < 7; i++) {
-      const f = flakes[nextFlake++ % flakes.length]!;
-      f.m.position.copy(from);
-      const a = dir + (Math.random() - 0.5) * 0.6;
-      const sp = 1.6 + Math.random() * 1.2;
-      f.v.set(Math.sin(a) * sp, 2 + Math.random() * 1.2, Math.cos(a) * sp);
-      f.life = 0.7;
-      f.m.visible = true;
-      f.m.scale.setScalar(0.7 + Math.random() * 0.8);
-    }
-  };
-  let lastDig = { snow: -1, by: '' };
+  const hl = new THREE.Vector3(), hr = new THREE.Vector3();
+  /** 열쇠 상태가 바뀐 순간(던지기·받기 동작을 한 번) */
+  let lastKey = '';
+  let lockFocus = 0;
 
   const v = new THREE.Vector3();
   return {
@@ -207,18 +158,17 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
     },
     draw(s, o) {
       const k = o.smooth ? 1 - Math.exp(-o.frame * 15) : 1;
-      for (const f of flakes) {
-        if (!f.m.visible) continue;
-        f.life -= o.frame;
-        f.v.y -= 9 * o.frame;
-        f.m.position.addScaledVector(f.v, o.frame);
-        if (f.life <= 0 || f.m.position.y < 0) f.m.visible = false;
+      const rk = s.route?.key;
+      const keyTag = rk ? (rk.at === 'held' ? `held:${rk.id}` : rk.at === 'flying' ? `flying:${rk.by}` : rk.at) : '';
+      if (keyTag !== lastKey) {
+        const ei = (id: string) => elves[Number(id.slice(1))];
+        if (rk?.at === 'flying') {
+          const el = ei(rk.by);
+          if (!el?.act?.('Throw', { once: true, fade: 0.1 })) el?.act?.('Interact', { once: true });
+        } else if (rk?.at === 'held' && lastKey.startsWith('flying')) ei(rk.id)?.act?.('Interact', { once: true, speed: 1.6 });
+        else if (rk?.at === 'held') ei(rk.id)?.act?.('Interact', { once: true });
+        lastKey = keyTag;
       }
-      if (s.route && s.route.snow !== lastDig.snow) {
-        if (lastDig.snow > s.route.snow && s.route.shovel !== null) digAt.set(s.route.shovel, o.elapsed);
-        else if (lastDig.snow > s.route.snow) digAt.set(lastDig.by, o.elapsed);
-        lastDig = { snow: s.route.snow, by: s.route.shovel ?? lastDig.by };
-      } else if (s.route?.shovel) lastDig.by = s.route.shovel;
       const c = s.crate;
       const cs = follow('crate', c.x, c.z, c.yaw, k);
       const height = c.lifted ? 0.35 : c.place === 'stand' ? 0.47 : c.place === 'bench' ? 0.855 : 0;
@@ -227,7 +177,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       crate.rotation.y = cs.yaw - Math.PI / 2;
 
       let mine: SewingAction = { kind: 'none' };
-      let shovelHeld = false;
+      let keyHand: string | null = rk?.at === 'held' ? rk.id : rk?.at === 'lock' && s.route?.unlock && s.route.unlock.t < 0.28 ? s.route.unlock.id : null;
       elves.forEach((e, i) => {
         const p = s.players.find((q) => q.id === `p${i}`);
         const ring = rings[i]!;
@@ -241,44 +191,33 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         const ps = follow(p.id, p.x, p.z, p.facing, k);
         e.root.visible = true;
         // 담 넘기·상자 밀기: 규칙과 같은 경로(climbPose·pushPose)로 몸을 옮기고, 자세도 같은 진행(at)에 맞춘다
-        const cl = s.route?.climb?.id === p.id ? s.route.climb : null;
-        const pu = s.route?.push?.id === p.id ? s.route.push : null;
-        const climb = cl ? cl.t : -1;
+        const r0 = s.route;
+        const cl = r0?.climb?.id === p.id ? r0.climb : null;
+        const pu = r0?.push?.who.some((w) => w.id === p.id) ? r0.push : null;
+        const br = r0?.brace.find((b) => b.id === p.id) ?? null;
+        const un = r0?.unlock?.id === p.id ? r0.unlock : null;
         const cp = cl ? climbPose(cl) : null;
-        const pp = pu ? pushPose(pu).elf : null;
+        const pp = pu ? pushPose(pu).elves.find((w) => w.id === p.id)! : br && r0 ? braceSpotPos(r0.box, br) : null;
         e.root.position.set(cp?.x ?? pp?.x ?? ps.x, cp?.y ?? 0, cp?.z ?? pp?.z ?? ps.z);
         e.root.rotation.y = ps.yaw;
-        const shoveling = s.route?.shovel === p.id;
-        const digU = (o.elapsed - (digAt.get(p.id) ?? -9)) / DIG_SEC;
-        const digging = digU >= 0 && digU < 1;
-        const wantAct = cl ? (cl.out ? 'ClimbOut' : 'Climb') : pu ? 'Push' : shoveling || digging ? (digging ? 'Dig' : 'ShovelReady') : null;
-        if (cl || pu) e.act?.(wantAct, { once: true, at: cl ? cl.t : pu!.t });
-        else if (acting.get(p.id) !== wantAct || (wantAct === 'Dig' && digStarted.get(p.id) !== digAt.get(p.id))) {
-          if (wantAct === 'Dig') digStarted.set(p.id, digAt.get(p.id)!);
-          e.act?.(wantAct, { once: wantAct === 'Dig' });
-        }
+        // 담 넘기·함께 밀기·손 대고 기다리기·자물쇠 열기: 규칙 진행(at)에 자세를 맞춘다
+        const wantAct = cl ? (cl.out ? 'ClimbOut' : 'Climb') : pu || br ? 'Push' : un ? 'Unlock' : null;
+        if (wantAct) e.act?.(wantAct, { once: !br, at: cl ? cl.t : pu ? pu.t : un ? un.t : 0.2 });
+        else if (acting.get(p.id)) e.act?.(null);
         acting.set(p.id, wantAct);
-        e.animate(o.elapsed, p.moving && climb < 0 && !pu && !digging, {
+        e.animate(o.elapsed, p.moving && !cl && !pu && !br && !un, {
           carry: p.holding !== null ? (s.crate.lifted ? 'heavy' : 'grip') : 'none',
           act: 0,
           tired: needsSwap(s, p),
         });
-        if (shoveling || digging) {
-          shovelHeld = true;
+        if (keyHand === p.id) {
           e.root.updateMatrixWorld(true);
           if (e.hands?.(hl, hr)) {
-            // 두 손 사이에 자루 윗부분을 쥔다: 자루 끝은 어깨 뒤 위로, 날은 앞 아래로. 삽질 박자에 맞춰 꽂고·들고·옆으로 던진다
-            const sp = shovelPose(digging ? digU : 0);
-            shovel.quaternion.setFromEuler(new THREE.Euler(sp.pitch, ps.yaw + sp.twist, 0, 'YXZ'));
-            up.set(0, 1, 0).applyQuaternion(shovel.quaternion);
-            shovel.position.copy(hl).add(hr).multiplyScalar(0.5).addScaledVector(up, -0.32);
-            // 던지는 순간 날 끝에서 눈덩이가 옆으로 흩어진다
-            if (digging && digU >= 0.7 && tossed.get(p.id) !== digAt.get(p.id)) {
-              tossed.set(p.id, digAt.get(p.id)!);
-              tip.copy(shovel.position).addScaledVector(up, -0.85);
-              throwSnow(tip, ps.yaw + 0.9);
-            }
-          }
+            key.position.copy(hr);
+            key.rotation.set(0.4, ps.yaw, -0.5);
+          } else key.position.set(ps.x, 0.8, ps.z);
+          key.visible = true;
+          keyHand = null;
         }
         bars[i]!.group.position.set(ps.x, 2.05, ps.z);
         bars[i]!.group.quaternion.copy(camera.quaternion);
@@ -297,10 +236,13 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         if (a.kind === 'grab' || a.kind === 'handover') {
           const g = gripPos(cs, a.handle);
           ring.position.set(g.x, 0.03 + i * 0.005, g.z);
-        } else if (a.kind === 'bolt') ring.position.set(CH2.bolt.x, 0.03, CH2.bolt.z);
-        else if (a.kind === 'shovel') ring.position.set(s.route?.shovel ? ps.x : CH2.shovel.x, 0.03, s.route?.shovel ? ps.z : CH2.shovel.z);
-        else if (a.kind === 'dig') ring.position.set(CH2.snow.x, 0.03, CH2.snow.z);
-        else if (a.kind === 'push' && s.route) ring.position.set(s.route.box.x, 0.03, s.route.box.z);
+        } else if (a.kind === 'search') ring.position.set(CH2.keyPot.x, 0.03, CH2.keyPot.z);
+        else if (a.kind === 'pickKey' && s.route?.key.at === 'ground') ring.position.set(s.route.key.x, 0.03, s.route.key.z);
+        else if (a.kind === 'unlock') ring.position.set(CH2.lock.x, 0.03, CH2.lock.z - 0.1);
+        else if (a.kind === 'throwKey' && s.route) {
+          const t = keyAimPreview(s, p.id);
+          ring.position.set(t.x, 0.03, t.z);
+        } else if (a.kind === 'push' && s.route) ring.position.set(s.route.box.x, 0.03, s.route.box.z);
         else if (a.kind === 'climb' && s.route) ring.position.set(s.route.box.x, 0.03, s.route.box.z);
         else if (a.kind === 'door') ring.position.set(CH2.door.x, 0.03, CH2.door.z);
         ring.scale.setScalar(0.8 + Math.sin(o.elapsed * 6) * 0.05);
@@ -313,15 +255,26 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const r = s.route;
       const alignment = benchAlignment(s);
       const benchReady = alignment === 'ready' && c.lifted;
-      shovel.visible = true;
-      if (!shovelHeld) {
-        // 울타리에 기대 세워 둔 삽
-        shovel.position.set(CH2.shovel.x, 0.98, CH2.fence.z + 0.32);
-        shovel.rotation.set(-0.25, 0, 0.1);
-      }
+      // 열쇠: 손에 없으면 날아가거나(빙글빙글 돌며 포물선) 땅에 떨어져 반짝인다
+      keyGlint.visible = false;
+      if (rk?.at === 'flying') {
+        const f = keyFlight(rk);
+        key.position.set(f.x, f.y, f.z);
+        key.rotation.set(o.elapsed * 14, Math.atan2(rk.tx - rk.fx, rk.tz - rk.fz), 0.3);
+        key.visible = true;
+      } else if (rk?.at === 'ground') {
+        key.position.set(rk.x, 0.025, rk.z);
+        key.rotation.set(-Math.PI / 2, 0, 0.6);
+        key.visible = true;
+        keyGlint.visible = true;
+        keyGlint.position.set(rk.x, 0.18, rk.z);
+        keyGlint.material.rotation = o.elapsed * 1.5;
+        keyGlint.scale.setScalar(0.3 + 0.1 * Math.sin(o.elapsed * 5));
+      } else if (!(rk?.at === 'held' || (rk?.at === 'lock' && r?.unlock && r.unlock.t < 0.28))) key.visible = false;
       view.update(o.frame, {
         reveal, delivered: s.delivered, timeSec: o.elapsed, seeThrough, benchReady,
-        gateOpen: r?.gateOpen ?? true, bolt: r?.bolt ?? true, snow: r?.snow ?? 0, box: r?.box ?? null,
+        gateOpen: r?.gateOpen ?? true, box: r?.box ?? null, keyFound: !r || r.key.at !== 'hidden', unlock: r?.unlock ? r.unlock.t : -1,
+        gateFade: !!r && (!!r.unlock || (r.key.at === 'held' && !r.gateOpen && s.players.some((p) => p.id === (r.key as { id: string }).id && p.z < CH2.fence.z && Math.hypot(p.x - CH2.lock.x, p.z - CH2.lock.standZ) < 1.6))),
         shedFade: [...s.players.filter((p) => p.connected), c].some((q) => inCorridor(q.x, q.z)),
       });
 
@@ -330,13 +283,15 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       const cx = live.reduce((acc, p) => acc + p.x, 0) / Math.max(1, live.length);
       const cz = live.reduce((acc, p) => acc + p.z, 0) / Math.max(1, live.length);
       const b = CH2.camera[s.space];
-      const tx = Math.max(b.minX, Math.min(b.maxX, cx));
+      // 자물쇠를 여는 동안: 자물쇠 쪽으로 다가가 조금 당겨 본다
+      lockFocus += ((r?.unlock ? 1 : 0) - lockFocus) * (1 - Math.exp(-o.frame * 3));
+      const tx = THREE.MathUtils.lerp(Math.max(b.minX, Math.min(b.maxX, cx)), CH2.lock.x, 0.75 * lockFocus);
       const interiorFocus = s.space === 'workshop' ? THREE.MathUtils.smoothstep(-cz, 3.6, 8.2) : 0;
-      const tz = Math.max(b.minZ, Math.min(b.maxZ, cz - interiorFocus * 0.62));
+      const tz = THREE.MathUtils.lerp(Math.max(b.minZ, Math.min(b.maxZ, cz - interiorFocus * 0.62)), CH2.lock.z - 0.2, 0.75 * lockFocus);
       const kc = 1 - Math.exp(-o.frame * 4);
       camTarget.x += (tx - camTarget.x) * kc;
       camTarget.z += (tz - camTarget.z) * kc;
-      const zoom = THREE.MathUtils.lerp(camera.zoom, (1 + interiorFocus * 0.13 - 0.24 * THREE.MathUtils.smoothstep(cz, 12, 22)) * TEST_ZOOM, kc);
+      const zoom = THREE.MathUtils.lerp(camera.zoom, (1 + interiorFocus * 0.13 - 0.24 * THREE.MathUtils.smoothstep(cz, 12, 22)) * (1 + 0.45 * lockFocus) * TEST_ZOOM, kc);
       if (Math.abs(camera.zoom - zoom) > 0.0001) {
         camera.zoom = zoom;
         camera.updateProjectionMatrix();
@@ -347,4 +302,10 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       return mine;
     },
   };
+}
+
+/** 열쇠를 지금 던지면 떨어질 곳(미리보기 고리) */
+function keyAimPreview(s: SewingState, id: string): { x: number; z: number } {
+  const p = s.players.find((q) => q.id === id)!;
+  return keyAim(s, p);
 }

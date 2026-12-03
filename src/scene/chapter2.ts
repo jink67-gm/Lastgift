@@ -25,8 +25,10 @@ export interface Chapter2View {
     dt: number,
     s: {
       reveal: 'hidden' | 'glimpse' | 'open'; delivered: boolean; timeSec: number; seeThrough: boolean; benchReady: boolean;
-      /** 울타리문: 열림·안쪽 빗장·눈더미 남은 층·나무 상자 자리 */
-      gateOpen: boolean; bolt: boolean; snow: number; box: { x: number; z: number } | null;
+      /** 울타리문: 열림·나무 상자 자리, 화분 밑 열쇠를 찾았나, 자물쇠 열기 진행(-1 아직, 0~1 여는 중, 1 끝) */
+      gateOpen: boolean; box: { x: number; z: number } | null; keyFound: boolean; unlock: number;
+      /** 문 안쪽에서 자물쇠를 여는 동안 문짝을 반투명하게(뒤의 요정 손이 보이게) */
+      gateFade: boolean;
       /** ㄱ자 통로 앞 헛간을 반투명하게(통로 안 팀원이 보이게) */
       shedFade: boolean;
     },
@@ -133,7 +135,8 @@ export function createChapter2(models: Models): Chapter2View {
   root.add(plazaTree);
 
   // ── 울타리 + 울타리문 ──
-  const picket = mat('#8c6950'), rail = mat('#67463b');
+  // 자물쇠를 여는 동안 울타리·문기둥·문짝을 반투명하게 한다(뒤에서 여는 손이 보이게)
+  const picket = mat('#8c6950', { transparent: true }), rail = mat('#67463b', { transparent: true }), gatePost = mat('#67463b', { transparent: true });
   const G = CH2.fence;
   for (const side of [-1, 1]) {
     const x0 = side * G.halfGap, x1 = side * 6.3;
@@ -144,16 +147,17 @@ export function createChapter2(models: Models): Chapter2View {
       box(0.15, 0.06, 0.1, snow, x, 1.27, FENCE_Z + 0.02);
     }
     // 문기둥
-    box(0.18, 1.5, 0.18, timber, side * (G.halfGap + 0.09), 0.75, FENCE_Z);
+    box(0.18, 1.5, 0.18, gatePost, side * (G.halfGap + 0.09), 0.75, FENCE_Z);
     box(0.24, 0.08, 0.24, snow, side * (G.halfGap + 0.09), 1.53, FENCE_Z);
   }
   // 울타리문(오른쪽 기둥에 경첩, 안쪽으로 열린다) + 안쪽 빗장
   const gate = new THREE.Group();
   gate.position.set(G.halfGap, 0, FENCE_Z);
-  const gateWood = mat('#a5774d');
+  const gateWood = mat('#a5774d', { transparent: true });
+  const gateRail = mat('#67463b', { transparent: true });
   for (let x = -0.12; x > -G.halfGap * 2; x -= 0.19) box(0.15, 1.15, 0.06, gateWood, x, 0.62, 0, gate);
-  for (const y of [0.32, 0.92]) box(G.halfGap * 2 - 0.06, 0.11, 0.08, rail, -G.halfGap, y, -0.06, gate);
-  box(0.09, 0.95, 0.07, rail, -G.halfGap, 0.62, -0.06, gate).rotation.z = 0.95;
+  for (const y of [0.32, 0.92]) box(G.halfGap * 2 - 0.06, 0.11, 0.08, gateRail, -G.halfGap, y, -0.06, gate);
+  box(0.09, 0.95, 0.07, gateRail, -G.halfGap, 0.62, -0.06, gate).rotation.z = 0.95;
   const boltMetal = mat('#d8a34e', { metalness: 0.4, roughness: 0.4 });
   const boltBar = mesh(new THREE.BoxGeometry(0.34, 0.05, 0.05), boltMetal, -G.halfGap * 2 + 0.05, 0.78, -0.12);
   gate.add(boltBar);
@@ -161,24 +165,46 @@ export function createChapter2(models: Models): Chapter2View {
   root.add(gate);
   box(0.1, 0.14, 0.06, iron, -G.halfGap - 0.12, 0.78, FENCE_Z - 0.12); // 기둥 쪽 걸쇠 고리
 
-  // 문 앞 눈더미(삽질할 때마다 줄어든다)
-  // 울퉁불퉁한 눈 무더기(반구를 눌러 펴고 꼭대기를 조금 흐트러뜨린다)
-  const pileGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-  const pp = pileGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pp.count; i++) {
-    const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i);
-    const n = 1 + 0.12 * Math.sin(x * 5 + z * 3) * Math.cos(z * 4 - x * 2);
-    pp.setXYZ(i, x * n, y * (0.9 + 0.2 * Math.sin(x * 3 + 1)), z * n);
-  }
-  pileGeo.computeVertexNormals();
-  const snowPile = new THREE.Group();
-  const pileMesh = mesh(pileGeo, mat('#f4f8ff', { roughness: 0.95 }), 0, 0, 0);
-  pileMesh.scale.set(CH2.snow.r * 1.35, 0.7, CH2.snow.r * 1.05);
-  pileMesh.castShadow = pileMesh.receiveShadow = true;
-  snowPile.add(pileMesh);
-  snowPile.position.set(CH2.snow.x, 0, CH2.snow.z);
-  root.add(snowPile);
-  let snowK = 1;
+  // 안쪽 자물쇠: 기둥 쪽 걸쇠 고리에 걸려 있다. 열쇠를 꽂아 돌리면 고리가 튀어 오르고 자물쇠가 떨어진다
+  const L = CH2.lock;
+  const padlock = new THREE.Group();
+  const lockBrass = mat('#d6a03a', { metalness: 0.55, roughness: 0.35 });
+  const steel = mat('#c4ccd6', { metalness: 0.7, roughness: 0.3 });
+  const lockBody = mesh(new THREE.BoxGeometry(0.15, 0.13, 0.06), lockBrass, 0, 0, 0);
+  padlock.add(lockBody);
+  const keyhole = mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.01, 10), iron, 0, -0.01, -0.032);
+  keyhole.rotation.x = Math.PI / 2;
+  padlock.add(keyhole);
+  const shackle = mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 14, Math.PI), steel, 0, 0.065, 0);
+  padlock.add(shackle);
+  const keyInLock = createKeyMesh();
+  keyInLock.rotation.set(Math.PI / 2, 0, 0); // 끝이 자물쇠 안(+z), 고리가 요정 쪽(-z)
+  keyInLock.position.set(0, -0.01, -0.07);
+  keyInLock.scale.setScalar(1.4);
+  keyInLock.visible = false;
+  padlock.add(keyInLock);
+  padlock.position.set(L.x, L.y, L.z);
+  root.add(padlock);
+
+  // 바깥 마당 열쇠 화분(밑에 열쇠가 숨어 있다) + 반짝임
+  const KP = CH2.keyPot;
+  const keyPotG = new THREE.Group();
+  keyPotG.add(mesh(new THREE.CylinderGeometry(KP.r, KP.r * 0.72, KP.r * 1.5, 14), mat('#c9744a'), 0, KP.r * 0.75, 0));
+  keyPotG.add(mesh(new THREE.CylinderGeometry(KP.r * 1.06, KP.r * 1.06, 0.06, 14), mat('#a4532f'), 0, KP.r * 1.5, 0));
+  keyPotG.add(mesh(new THREE.IcosahedronGeometry(KP.r * 0.95, 0), mat('#3f6a4c', { flatShading: true }), 0, KP.r * 1.95, 0));
+  keyPotG.add(mesh(new THREE.SphereGeometry(KP.r * 0.7, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), snow, 0, KP.r * 2.25, 0));
+  keyPotG.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+  keyPotG.position.set(KP.x, 0, KP.z);
+  root.add(keyPotG);
+  // 화분 밑으로 살짝 삐져나온 열쇠 끝(가까이 가면 보인다)
+  const keyPeek = createKeyMesh();
+  keyPeek.position.set(KP.x - KP.r * 0.55, 0.02, KP.z + KP.r * 0.75);
+  keyPeek.rotation.set(-Math.PI / 2, 0, 0.9);
+  root.add(keyPeek);
+  const sparkle = createSparkle();
+  sparkle.position.set(KP.x - KP.r * 0.6, 0.35, KP.z + KP.r * 0.8);
+  root.add(sparkle);
+  let potTilt = 0;
 
   // 밀 수 있는 나무 상자(판자 무늬 + 모서리 띠)
   const crateBox = new THREE.Group();
@@ -583,12 +609,33 @@ export function createChapter2(models: Models): Chapter2View {
       // 덧문은 늘 열려 있다
       doorT += (1 - doorT) * (1 - Math.exp(-dt * 8));
       movingLeaf.rotation.y = doorT * 1.52;
-      // 울타리문: 빗장이 옆으로 빠지고, 눈더미가 다 치워지면 안쪽으로 열린다
-      boltBar.position.x += ((s.bolt ? -G.halfGap * 2 + 0.3 : -G.halfGap * 2 + 0.05) - boltBar.position.x) * (1 - Math.exp(-dt * 10));
-      gate.rotation.y += ((s.gateOpen ? -1.55 : 0) - gate.rotation.y) * (1 - Math.exp(-dt * 5));
-      snowK += (s.snow / CH2.snow.layers - snowK) * (1 - Math.exp(-dt * 9));
-      snowPile.visible = snowK > 0.02;
-      snowPile.scale.set(0.45 + 0.55 * snowK, Math.max(0.01, snowK), 0.45 + 0.55 * snowK);
+      // 울타리문: 열쇠를 꽂아 돌리면 → 고리가 튀어 오르고 자물쇠가 떨어진 뒤 → 빗장이 빠지고 → 안쪽으로 열린다
+      const u = s.gateOpen && s.unlock < 0 ? 1 : s.unlock;
+      const seg = (a: number, b: number) => Math.min(1, Math.max(0, (u - a) / (b - a)));
+      const sm = (x: number) => x * x * (3 - 2 * x);
+      keyInLock.visible = u >= 0.28;
+      keyInLock.position.z = -0.07 - 0.08 * (1 - sm(seg(0.28, 0.36)));
+      keyInLock.rotation.y = (Math.PI / 2) * sm(seg(0.38, 0.52));
+      shackle.position.y = 0.065 + 0.05 * sm(seg(0.54, 0.6));
+      const fall = seg(0.6, 0.74);
+      padlock.position.set(L.x - 0.12 * fall, L.y + (0.06 - L.y) * fall * fall + 0.08 * Math.sin(Math.PI * fall) * (1 - fall), L.z - 0.18 * fall);
+      padlock.rotation.set(-1.3 * fall, 0, 0.9 * fall);
+      const slide = sm(seg(0.6, 0.68));
+      boltBar.position.x = -G.halfGap * 2 + 0.05 + 0.25 * slide;
+      // 자물쇠가 떨어진 뒤에 문이 열린다(규칙상 열림 = unlockOpen)
+      gate.rotation.y += ((s.gateOpen && u >= 0.66 ? -1.55 : 0) - gate.rotation.y) * (1 - Math.exp(-dt * 5));
+      for (const m of [gateWood, gateRail, picket, rail, gatePost]) {
+        m.opacity += ((s.gateFade ? 0.25 : 1) - m.opacity) * (1 - Math.exp(-dt * 8));
+        m.depthWrite = m.opacity > 0.95;
+      }
+      // 열쇠를 찾으면 화분이 기울어진 채로 남고, 반짝임이 사라진다
+      potTilt += ((s.keyFound ? 1 : 0) - potTilt) * (1 - Math.exp(-dt * 8));
+      keyPotG.rotation.z = 0.28 * potTilt;
+      keyPotG.position.x = KP.x + 0.08 * potTilt;
+      keyPeek.visible = !s.keyFound;
+      sparkle.visible = !s.keyFound;
+      sparkle.material.rotation = s.timeSec * 1.5;
+      sparkle.scale.setScalar(0.45 + 0.12 * Math.sin(s.timeSec * 5));
       if (s.box) crateBox.position.set(s.box.x, 0, s.box.z);
       const shedTo = s.shedFade ? 0.22 : 1;
       for (const m of shedMats) {
@@ -743,5 +790,48 @@ export function createSwapSign(): THREE.Sprite {
     sp.scale.set(k, k, 1);
     sp.material.rotation = Math.sin(t * 3) * 0.04;
   };
+  return sp;
+}
+
+/** 열쇠(원점은 고리와 자루 사이, 자루는 +y로 뻗는다, 길이 약 0.2 m) */
+export function createKeyMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const gold = new THREE.MeshStandardMaterial({ color: '#f0c24a', metalness: 0.6, roughness: 0.3, emissive: '#5a3c08', emissiveIntensity: 0.35 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.012, 6, 14), gold);
+  ring.position.y = -0.035;
+  g.add(ring);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.14, 6), gold);
+  shaft.position.y = 0.07;
+  g.add(shaft);
+  for (const [y, w] of [[0.115, 0.04], [0.135, 0.028]] as const) {
+    const bit = new THREE.Mesh(new THREE.BoxGeometry(w, 0.014, 0.01), gold);
+    bit.position.set(w / 2, y, 0);
+    g.add(bit);
+  }
+  return g;
+}
+
+/** 반짝이는 별(더하기 혼합 그림) */
+export function createSparkle(): THREE.Sprite {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const grd = x.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grd.addColorStop(0, 'rgba(255,250,215,1)');
+  grd.addColorStop(0.25, 'rgba(255,220,120,0.55)');
+  grd.addColorStop(1, 'rgba(255,200,80,0)');
+  x.fillStyle = grd;
+  x.fillRect(0, 0, 64, 64);
+  x.fillStyle = 'rgba(255,252,230,0.95)';
+  x.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, r = i % 2 ? 6 : 30;
+    x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+  }
+  x.fill();
+  const tex = new THREE.CanvasTexture(c);
+  const m = new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const sp = new THREE.Sprite(m);
+  sp.scale.setScalar(0.35);
   return sp;
 }

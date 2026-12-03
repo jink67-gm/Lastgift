@@ -140,52 +140,71 @@ describe('재봉틀 들기', () => {
   });
 });
 
-/** 2장: 나무 상자를 울타리 앞으로 밀고 → 넘어가 빗장 → 삽으로 눈더미 → 문이 열린다 */
+/** 둘이 상자 뒤에서 E를 눌러 함께 한 번 민다 */
+function pushTogether(sim: Sim, a: string, b: string) {
+  const r = () => sim.s.route!;
+  const box = r().box;
+  sim.walk(a, { x: box.x - 0.37, z: box.z + 0.85 });
+  sim.walk(b, { x: box.x + 0.37, z: box.z + 0.85 });
+  expect(planAction(sim.s, a).kind).toBe('push');
+  sim.press(a);
+  expect(r().brace.map((x) => x.id)).toEqual([a]);
+  for (let i = 0; i < 10; i++) sim.tick();
+  expect(r().box).toEqual(box); // 혼자서는 안 밀린다(손을 대고 친구를 기다린다)
+  expect(planAction(sim.s, b).kind).toBe('push');
+  sim.press(b);
+  expect(r().push).not.toBeNull();
+  for (let i = 0; i < (PUSH_SEC + 0.05) / DT; i++) sim.tick();
+  expect(r().push).toBeNull();
+}
+
+/** 2장: 둘이 나무 상자를 울타리 앞으로 밀고 → a가 넘어가고 → b가 화분 밑 열쇠를 찾아 던지면 → a가 받아 자물쇠에 꽂는다 */
 function openGate(sim: Sim) {
   const r = () => sim.s.route!;
-  // a: 상자 뒤(남쪽)로 돌아가 E를 눌러 위(북쪽)로 한 번씩 밀어 울타리에 붙인다
-  sim.walk('a', { x: CH2.climbBox.x, z: CH2.climbBox.z + 0.85 });
   for (let n = 0; n < 5 && !boxAtFence(r()); n++) {
-    expect(planAction(sim.s, 'a').kind).toBe('push');
     const z0 = r().box.z;
-    sim.press('a');
-    for (let i = 0; i < (PUSH_SEC + 0.05) / DT; i++) sim.tick();
+    pushTogether(sim, 'a', 'b');
     expect(r().box.z).toBeLessThan(z0 - 0.3);
-    expect(sim.p('a').z).toBeGreaterThan(r().box.z); // 상자를 따라 붙어 있다
   }
   expect(boxAtFence(r())).toBe(true);
   expect(r().box.z).toBe(BOX_AT_FENCE_Z);
   expect(sim.count('boxPushed')).toBeGreaterThanOrEqual(3);
   // 상자를 밟고 담을 넘는다
+  sim.walk('a', { x: r().box.x, z: r().box.z + 0.85 });
   expect(planAction(sim.s, 'a').kind).toBe('climb');
   sim.press('a');
   for (let i = 0; i < (CH2.climbSec + 0.1) / DT; i++) sim.tick();
   expect(sim.p('a').z).toBeLessThan(CH2.fence.z);
-  // 안쪽 빗장
-  sim.walk('a', { x: CH2.bolt.x - 0.2, z: CH2.bolt.z - 0.35 });
-  expect(planAction(sim.s, 'a').kind).toBe('bolt');
-  sim.press('a');
-  expect(r().bolt).toBe(true);
-  expect(r().gateOpen).toBe(false); // 눈더미가 아직
-  // b: 삽을 들고 눈더미를 세 번 퍼낸다
-  sim.walk('b', { x: CH2.shovel.x, z: CH2.shovel.z + 0.5 });
-  expect(planAction(sim.s, 'b').kind).toBe('shovel');
+  sim.walk('a', { x: -1.6, z: CH2.fence.z - 1.4 });
+  // b: 화분 밑에서 열쇠를 찾는다
+  sim.walk('b', { x: CH2.keyPot.x - 0.7, z: CH2.keyPot.z + 0.2 });
+  expect(planAction(sim.s, 'b').kind).toBe('search');
   sim.press('b');
-  expect(r().shovel).toBe('b');
-  sim.walk('b', { x: CH2.snow.x + 0.8, z: CH2.snow.z + 0.7 });
-  for (let n = 0; n < CH2.snow.layers; n++) {
-    expect(planAction(sim.s, 'b').kind).toBe('dig');
-    sim.press('b');
-    for (let i = 0; i < (CH2.digSec + 0.05) / DT; i++) sim.tick();
-  }
-  expect(r().snow).toBe(0);
-  expect(r().shovel).toBe(null);
+  expect(r().key).toEqual({ at: 'held', id: 'b' });
+  expect(planAction(sim.s, 'b').kind).toBe('throwKey');
+  // 울타리 앞에서 a 쪽을 보고 던지면 a가 받는다
+  sim.walk('b', { x: -1.6, z: CH2.fence.z + 1.3 });
+  sim.walk('b', { x: -1.6, z: CH2.fence.z + 1.2 }); // 위(문 쪽)를 보게
+  sim.press('b');
+  expect(r().key.at).toBe('flying');
+  for (let i = 0; i < (CH2.keyThrow.sec + 0.05) / DT; i++) sim.tick();
+  expect(r().key).toEqual({ at: 'held', id: 'a' });
+  expect(sim.count('keyCaught')).toBe(1);
+  // a: 자물쇠 앞에서 열쇠를 꽂아 돌리면 문이 열린다
+  sim.walk('a', { x: CH2.lock.x + 0.1, z: CH2.lock.standZ - 0.2 });
+  expect(planAction(sim.s, 'a').kind).toBe('unlock');
+  sim.press('a');
+  expect(r().gateOpen).toBe(false);
+  for (let i = 0; i < (CH2.unlockSec * CH2.unlockOpen + 0.05) / DT; i++) sim.tick();
   expect(r().gateOpen).toBe(true);
+  for (let i = 0; i < CH2.unlockSec / DT; i++) sim.tick();
+  expect(r().unlock).toBeNull();
+  expect(r().key.at).toBe('lock');
   expect(sim.count('gateOpened')).toBe(1);
 }
 
-describe('2장 울타리문: 나무 상자 밟고 넘기 · 안쪽 빗장 · 삽으로 눈더미', () => {
-  it('빗장만 열어서는 안 열리고, 눈더미까지 치우면 문이 열린다', () => {
+describe('2장 울타리문: 둘이 미는 나무 상자 · 담 넘기 · 화분 밑 열쇠 던지기 · 자물쇠', () => {
+  it('둘이 밀고 넘어가 열쇠를 받아 꽂으면 문이 열린다', () => {
     const sim = new Sim(['a', 'b'], true);
     expect(sim.s.route!.gateOpen).toBe(false);
     openGate(sim);
@@ -200,24 +219,41 @@ describe('2장 울타리문: 나무 상자 밟고 넘기 · 안쪽 빗장 · 삽
     expect(planAction(sim.s, 'b').kind).not.toBe('climb');
   });
 
-  it('걸어서 상자에 부딪히면 상자는 그대로다(E로만 민다)', () => {
+  it('걸어서 부딪히면 상자는 그대로고, 손을 댄 채 걸으면 손을 뗀다', () => {
     const sim = new Sim(['a', 'b'], true);
     sim.walk('a', { x: CH2.climbBox.x, z: CH2.climbBox.z + 1.0 });
     const before = { ...sim.s.route!.box };
     const up = groundToScreen({ x: 0, z: -1 }, YAW);
     for (let i = 0; i < 2 / DT; i++) sim.tick({ a: { move: up } });
     expect(sim.s.route!.box).toEqual(before);
+    sim.press('a');
+    expect(sim.s.route!.brace.length).toBe(1);
+    sim.tick({ a: { move: groundToScreen({ x: 0, z: 1 }, YAW) } });
+    expect(sim.s.route!.brace.length).toBe(0);
     expect(sim.count('boxPushed')).toBe(0);
   });
 
-  it('옆에서 E를 누르면 옆으로 밀리고, 벽에 막혀 못 가면 밀기가 뜨지 않는다', () => {
+  it('옆에서 둘이 밀면 옆으로, 한 면에는 둘까지만 손을 댄다', () => {
+    const sim = new Sim(['a', 'b', 'c'], true);
+    const B = CH2.climbBox;
+    sim.walk('a', { x: B.x + 0.85, z: B.z - 0.3 });
+    sim.press('a');
+    sim.walk('b', { x: B.x + 0.85, z: B.z + 0.3 });
+    sim.walk('c', { x: B.x + 1.0, z: B.z + 1.2 });
+    sim.walk('c', { x: B.x + 0.9, z: B.z + 0.5 }, 3);
+    sim.press('b');
+    for (let i = 0; i < (PUSH_SEC + 0.05) / DT; i++) sim.tick();
+    expect(sim.s.route!.box.x).toBeLessThan(B.x - 0.3);
+    expect(sim.s.route!.box.z).toBeCloseTo(B.z, 6);
+  });
+
+  it('혼자 남으면(친구 연결 끊김) 혼자서도 민다', () => {
     const sim = new Sim(['a', 'b'], true);
-    sim.walk('a', { x: CH2.climbBox.x + 0.85, z: CH2.climbBox.z });
-    expect(planAction(sim.s, 'a').kind).toBe('push');
+    sim.s = { ...sim.s, players: sim.s.players.map((p) => (p.id === 'b' ? { ...p, connected: false } : p)) };
+    sim.walk('a', { x: CH2.climbBox.x, z: CH2.climbBox.z + 0.85 });
     sim.press('a');
     for (let i = 0; i < (PUSH_SEC + 0.05) / DT; i++) sim.tick();
-    expect(sim.s.route!.box.x).toBeLessThan(CH2.climbBox.x - 0.3);
-    expect(sim.s.route!.box.z).toBeCloseTo(CH2.climbBox.z, 6);
+    expect(sim.s.route!.box.z).toBeLessThan(CH2.climbBox.z - 0.3);
   });
 
   it('담 넘기 경로는 상자 위(0.9 m)를 지나 울타리 위로 넘어가 안쪽에 내려선다(되돌아 나오기도)', () => {
@@ -229,7 +265,6 @@ describe('2장 울타리문: 나무 상자 밟고 넘기 · 안쪽 빗장 · 삽
     expect(at(0.64).z).toBeCloseTo(CH2.fence.z, 6);
     expect(at(1).z).toBeCloseTo(c.tz, 6);
     expect(at(1).y).toBe(0);
-    // 울타리 줄을 지날 때는 언제나 울타리 위 높이
     for (let t = 0; t <= 1; t += 0.01) {
       const p = at(t);
       if (Math.abs(p.z - CH2.fence.z) < CH2.fence.t / 2 + 0.05) expect(p.y).toBeGreaterThan(0.85);
@@ -240,15 +275,26 @@ describe('2장 울타리문: 나무 상자 밟고 넘기 · 안쪽 빗장 · 삽
     expect(climbPose({ ...back, t: 1 }).z).toBeCloseTo(back.tz, 6);
   });
 
-  it('삽을 든 요정은 재봉틀을 잡지 않고, 눈더미에서 멀면 삽을 다시 세워 둔다', () => {
+  it('열쇠를 든 요정은 담을 못 타고 재봉틀도 못 잡으며, 아무도 없는 쪽으로 던지면 땅에 떨어져 다시 줍는다', () => {
     const sim = new Sim(['a', 'b'], true);
-    sim.walk('b', { x: CH2.shovel.x, z: CH2.shovel.z + 0.5 });
+    sim.walk('b', { x: CH2.keyPot.x - 0.7, z: CH2.keyPot.z + 0.2 });
     sim.press('b');
-    expect(sim.s.route!.shovel).toBe('b');
-    sim.walk('b', { x: CH2.shovel.x + 1.2, z: CH2.shovel.z + 2 });
-    expect(planAction(sim.s, 'b').kind).toBe('shovel');
+    sim.walk('b', gripPos(sim.s.crate, 1));
+    expect(planAction(sim.s, 'b').kind).toBe('throwKey');
+    // a는 멀리 뒤쪽에: 오른쪽(+x)으로 던지면 빈 땅에 떨어진다
+    sim.walk('a', { x: -4.5, z: 25 });
+    sim.walk('b', { x: 1.5, z: 21.5 });
+    sim.walk('b', { x: 1.6, z: 21.5 });
     sim.press('b');
-    expect(sim.s.route!.shovel).toBe(null);
+    for (let i = 0; i < (CH2.keyThrow.sec + 0.05) / DT; i++) sim.tick();
+    const k = sim.s.route!.key;
+    expect(k.at).toBe('ground');
+    if (k.at !== 'ground') return;
+    expect(k.x).toBeGreaterThan(3);
+    sim.walk('a', { x: k.x + 0.45, z: k.z + 0.2 }, 15);
+    expect(planAction(sim.s, 'a').kind).toBe('pickKey');
+    sim.press('a');
+    expect(sim.s.route!.key).toEqual({ at: 'held', id: 'a' });
   });
 });
 
