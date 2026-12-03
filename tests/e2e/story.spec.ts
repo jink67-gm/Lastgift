@@ -48,7 +48,7 @@ test('이야기 모드: 3장을 마치고 입양 장면이 지나면 4장이 열
   type H3 = { debugKongi(s: number, t: number, m: string): void; debugPlace(id: string, s: number, t: number, f: number): void; ending(): number; seekEnding(t: number): void };
   await page.evaluate(() => (window as unknown as { __lastgift: H3 }).__lastgift.debugKongi(30, 3, 'rest'));
   await page.keyboard.press('KeyE');
-  await page.evaluate(() => (window as unknown as { __lastgift: H3 }).__lastgift.debugPlace('p0', 35.85, 2.6, Math.PI * 1.25));
+  await page.evaluate(() => (window as unknown as { __lastgift: H3 }).__lastgift.debugPlace('p0', 47.4, 2.0, Math.PI * 1.25));
   await page.waitForTimeout(300);
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => (window as unknown as { __lastgift: H3 }).__lastgift.ending() > 0.3, null, { timeout: 10_000 });
