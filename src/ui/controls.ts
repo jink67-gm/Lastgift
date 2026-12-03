@@ -43,6 +43,20 @@ body.touch-on #crouch-hint { display: none !important; }
   font: 700 20px/36px system-ui, sans-serif; text-align: center; box-shadow: 0 3px 0 #9aa6bb; }
 #key-hint .pic { width: 44px; height: 44px; }
 #key-hint.hidden { display: none; }
+/* 한 키보드 2인: 1P 안내(E) 옆에 2P 안내(Enter·/). 모자 색 점으로 누구 것인지 */
+#key-hint .who, #key-hint2 .who { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; display: none; }
+#key-hint.duo .who { display: block; }
+#key-hint.duo { transform: translateX(calc(-100% - 8px)); }
+#key-hint2 { position: absolute; top: 12px; left: calc(50% + 8px);
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 14px; background: rgba(27, 36, 51, 0.72); }
+#key-hint2 .who { display: block; }
+#key-hint2 .key { min-width: 36px; height: 36px; border-radius: 8px; background: #fff; color: #1b2433; padding: 0 8px; box-sizing: border-box;
+  font: 700 18px/36px system-ui, sans-serif; text-align: center; box-shadow: 0 3px 0 #9aa6bb; }
+#key-hint2 .pic { width: 44px; height: 44px; }
+#key-hint2 svg { width: 100%; height: 100%; display: block; }
+#key-hint2.hidden { display: none; }
+@media (max-width: 820px) { #key-hint2 { top: 64px; } }
+body.touch-on #key-hint2 { display: none; }
 /* 좁은 화면(여러 기기 4인이면 위쪽 팀 칩이 길다): 행동 안내를 팀 칩 아래로 */
 @media (max-width: 820px) { #key-hint { top: 64px; } }
 body.touch-on #stick-base { display: block; }
@@ -55,10 +69,15 @@ export interface Controls {
   /** 매 프레임: 스틱 위치와 행동 그림을 갱신한다 */
   update(icon: ActionIcon, key?: string): void;
   readonly touchMode: boolean;
+  /**
+   * 한 키보드 2인(혼자 두 요정·둘이 한 키보드): 2P(방향키) 행동 안내. icon이 'none'이면 2P 안내만 숨긴다.
+   * colors: [1P 모자 색, 2P 모자 색]. 이 함수를 한 번이라도 부르면 1P 안내에도 색 점이 붙는다
+   */
+  update2(icon: ActionIcon, key: string, colors: readonly [string, string]): void;
   /** 앉기 단추를 쓰는 장(1장)에서 켠다. 켜면 터치 화면에 앉기 단추가 생긴다 */
   enableCrouch(on: boolean): void;
   /** 키보드 앉기 안내(C + 앉기 그림): show = 보이기, on = 지금 앉아 있음 */
-  crouchHint(show: boolean, on: boolean): void;
+  crouchHint(show: boolean, on: boolean, key?: string): void;
 }
 
 export function createControls(doc: Document): Controls {
@@ -74,7 +93,8 @@ export function createControls(doc: Document): Controls {
     <div id="action-btn" role="button" aria-label="행동"></div>
     <div id="crouch-btn" role="button" aria-label="앉기"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="20" r="9" fill="#fff" stroke="#1b2433" stroke-width="2.5"/><path d="M20 52l6-14 12 2 6 12M26 38l4-9h8l4 9" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 56h48" stroke="#ffd84a" stroke-width="4" stroke-linecap="round"/></svg></div>
     <div id="crouch-hint"><div class="key">C</div><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="20" r="9" fill="#fff" stroke="#1b2433" stroke-width="2.5"/><path d="M20 52l6-14 12 2 6 12M26 38l4-9h8l4 9" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 56h48" stroke="#ffd84a" stroke-width="4" stroke-linecap="round"/></svg></div>
-    <div id="key-hint" class="hidden"><div class="key">E</div><div class="pic"></div></div>`;
+    <div id="key-hint" class="hidden"><div class="who"></div><div class="key">E</div><div class="pic"></div></div>
+    <div id="key-hint2" class="hidden"><div class="who"></div><div class="key">Enter</div><div class="pic"></div></div>`;
   doc.body.appendChild(root);
 
   const zone = root.querySelector<HTMLDivElement>('#stick-zone')!;
@@ -86,6 +106,10 @@ export function createControls(doc: Document): Controls {
   const hint = root.querySelector<HTMLDivElement>('#key-hint')!;
   const hintKey = hint.querySelector<HTMLElement>('.key')!;
   const hintPic = hint.querySelector<HTMLDivElement>('.pic')!;
+  const hint2 = root.querySelector<HTMLDivElement>('#key-hint2')!;
+  const hint2Key = hint2.querySelector<HTMLElement>('.key')!;
+  const hint2Pic = hint2.querySelector<HTMLDivElement>('.pic')!;
+  let lastIcon2: ActionIcon | null = null;
 
   const touch = new TouchState();
   const win = doc.defaultView!;
@@ -143,9 +167,21 @@ export function createControls(doc: Document): Controls {
     get touchMode() {
       return touchMode;
     },
-    crouchHint(show, on) {
+    crouchHint(show, on, key) {
+      if (key) (crouchHint.querySelector('.key') as HTMLElement).textContent = key;
       crouchHint.classList.toggle('show', show);
       crouchHint.classList.toggle('on', on);
+    },
+    update2(icon, key, colors) {
+      hint.classList.add('duo');
+      (hint.querySelector('.who') as HTMLElement).style.background = colors[0];
+      (hint2.querySelector('.who') as HTMLElement).style.background = colors[1];
+      if (hint2Key.textContent !== key) hint2Key.textContent = key;
+      if (icon !== lastIcon2) {
+        hint2Pic.innerHTML = iconSvg(icon);
+        lastIcon2 = icon;
+      }
+      hint2.classList.toggle('hidden', icon === 'none');
     },
     enableCrouch(on) {
       crouchBtn.classList.toggle('enabled', on);

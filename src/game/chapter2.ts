@@ -4,7 +4,8 @@
 //   ?chapter=2&host       방 만들기(이 기기가 방장)
 //   ?chapter=2&join=CODE  초대 링크로 참가
 //   &emu                  Firebase 에뮬레이터 사용(개발·자동 시험)
-import { createSewing, step, type SewingEvent, type SewingInput, type SewingState } from '../core/sewing';
+import { ELF_LOOKS } from '../data/elves';
+import { createSewing, step, type SewingAction, type SewingEvent, type SewingInput, type SewingState } from '../core/sewing';
 import { isAdmin } from '../ui/admin';
 import { chapter } from '../data/chapters';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
@@ -191,8 +192,10 @@ function startLocal(models: Models, opts?: StoryOptions): void {
       clipDone = true;
       sto.next();
     }
-    const mine = screen.draw(sewing, { frame, elapsed, previewFor: net ? [net.me] : LOCAL_PLAYERS, canPlay: run.canPlay, smooth: guest });
+    const second = { action: { kind: 'none' } as SewingAction }; // 한 키보드 2인: 2P(방향키) 행동
+    const mine = screen.draw(sewing, { frame, elapsed, previewFor: net ? [net.me] : LOCAL_PLAYERS, canPlay: run.canPlay, smooth: guest, second });
     controls.update(sewingIcon(mine.kind));
+    if (!net) controls.update2(sewingIcon(second.action.kind), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
   });
 
   function onEvent(e: SewingEvent): void {

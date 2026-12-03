@@ -383,6 +383,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     }
     const kf = 1 - Math.exp(-frame * 22);
     let mine: Ch3Action = { kind: 'none' };
+    let theirs: Ch3Action = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
     catchRing.visible = false;
     ballOutline.set(null);
     state.players.forEach((p, i) => {
@@ -399,6 +400,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       } else if (elapsed - bittenAt > 0.7 || state.kongi.biting !== p.id) e.act?.(null);
       const a = run.canPlay ? planAction(state, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
+      if (!net && p.id === 'p1') theirs = a;
       const pr = pickRings[i]!;
       pr.visible = a.kind === 'pick';
       if (a.kind === 'pick' && !ballOutline.group.visible) ballOutline.set(ELF_LOOKS[i]!.hat);
@@ -466,6 +468,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     space.spot.visible = !state.complete;
 
     controls.update(iconOf(mine));
+    if (!net) controls.update2(iconOf(theirs), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
     space.update(elapsed);
 
     // 카메라: 처음엔 공방~대문 한 화면 → 요정 둘과 공을 함께

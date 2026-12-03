@@ -1,4 +1,4 @@
-// 시작 화면: 링크를 열면 제목과 「시작」. 저장이 있으면 「이어 하기」·「처음부터」(한 번 더 확인), 「여러 기기로」는 방 만들기·참가.
+// 시작 화면: 링크를 열면 제목과 「시작」. 저장이 있으면 「이어 하기」·「처음부터」(한 번 더 확인), 「친구와 함께」는 방 만들기·참가.
 // 자동 시험 주소(&test)는 시작 화면을 건너뛰므로 &title로 띄운다.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -47,7 +47,7 @@ test('시작 화면: 저장이 있으면 별 셋 + 「이어 하기」로 그 �
   expect(await page.evaluate(() => (window as unknown as { __lastgift: { run(): { chapterId: number; completedChapters: number[] } } }).__lastgift.run())).toMatchObject({ chapterId: 0, completedChapters: [] });
 });
 
-test('시작 화면: 「여러 기기로」 → 방 만들기는 ?host&new로, 코드 참가는 ?join=코드로 간다(시험 값 유지)', async ({ page }) => {
+test('시작 화면: 「친구와 함께」 → 방 만들기는 ?host&new로, 코드 참가는 ?join=코드로 간다(시험 값 유지)', async ({ page }) => {
   await page.goto(URL);
   await page.click('#title [data-act=team]');
   await expect(page.locator('#title [data-act=host]')).toBeVisible();

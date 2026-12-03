@@ -139,7 +139,7 @@ test('점검기 자체 확인: 작은 단추·작은 글씨·영어·겹침을 �
 
 const OVERLAYS: { name: string; url: string; ready: string; then?: (p: Page) => Promise<void> }[] = [
   { name: '시작 화면', url: '/?play&test&title&noshadow&quality=low', ready: '#title .panel button' },
-  { name: '시작 화면(여러 기기로)', url: '/?play&test&title&noshadow&quality=low', ready: '#title .panel button', then: (p) => p.click('#title [data-act=team]') },
+  { name: '시작 화면(친구와 함께)', url: '/?play&test&title&noshadow&quality=low', ready: '#title .panel button', then: (p) => p.click('#title [data-act=team]') },
   { name: '프롤로그(건너뛰기)', url: '/?chapter=0&test&noshadow&prologue', ready: '#pro-skip' },
   { name: '1장 그림책', url: '/?chapter=1&test&noshadow&story', ready: '#storybook' },
   { name: '4장 봉투', url: '/?chapter=4&test&noshadow&intro', ready: '#envelope' },

@@ -660,6 +660,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     const cs = follow('crate', c.x, c.z, c.yaw, kf, !c.lifted);
 
     let mine: SortAction = { kind: 'none' };
+    let theirs: SortAction = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
     // 두 손잡이를 든 요정의 손 높이(재봉틀을 손에 맞춰 띄운다)
     let handY = 0;
     let handN = 0;
@@ -794,6 +795,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       }
       const a = run.canPlay ? planAction(sort, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
+      if (!net && p.id === 'p1') theirs = a;
       const ring = rings[i]!;
       let at: { x: number; z: number } | null = null;
       if (a.kind === 'pick') at = sort.items.find((q) => q.id === a.itemId)!;
@@ -841,6 +843,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     doto.root.position.y = hop('doto', 0.3);
     doto.root.rotation.z = wobble('doto', 0.15, 0.6);
     controls.update(iconOf(mine));
+    if (!net) controls.update2(iconOf(theirs), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
     // 모으는 곳 안내: 누가 짐을 들었거나, 재봉틀만 남았을 때 테두리 빛이 숨쉰다. 다 모으면 환해진다
     const giftsOnly = sort.items.filter((i) => !i.part);
     const onlyCrate = !sort.crateSorted && giftsOnly.every((i) => i.sorted);

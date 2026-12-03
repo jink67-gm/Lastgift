@@ -420,6 +420,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   function drawPlay(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: FinaleAction = { kind: 'none' };
+    let theirs: FinaleAction = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
     placeSanta(SANTA_SPOT, SANTA_SPOT.facing);
     santa.look?.(0);
     santa.animate(elapsed, false);
@@ -446,6 +447,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       }
       const a = run.canPlay ? planAction(state, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
+      if (!net && p.id === 'p1') theirs = a;
       const ring = rings[i]!;
       const tgt = a.kind === 'peek' ? STOCKING : a.kind === 'openBag' ? BAG : a.kind === 'deliver' ? SANTA_SPOT : a.kind === 'take' && state.globe ? state.globe : null;
       ring.visible = !!tgt;
@@ -470,6 +472,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     bag.setOpen(0);
     void checked;
     controls.update(iconOf(mine));
+    if (!net) controls.update2(iconOf(theirs), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
     // 카메라: 두 요정과 양말·가방·산타
     const pts: Pt[] = state.players.filter((p) => p.connected).map((p) => ({ x: p.x, z: p.z }));
     let want = frameFor(pts, state.chapter === 5 ? { x: STOCKING.x - 0.6, z: STOCKING.z } : SANTA_SPOT, aspect, CAMERA_YAW, CAMERA_PITCH);

@@ -26,13 +26,13 @@ export const KEYMAP_ALL: KeyMap = {
 /** 한 키보드를 둘이 나눠 쓸 때(로컬 2인 시험): 1P = WASD + E */
 export const KEYMAP_P1: KeyMap = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], action: ['KeyE'], crouch: ['KeyC', 'ShiftLeft'] };
 
-/** 한 키보드를 둘이 나눠 쓸 때: 2P = 방향키 + Enter(또는 /) */
+/** 한 키보드를 둘이 나눠 쓸 때: 2P = 방향키 + Enter(행동) · 오른쪽 Shift(앉기) · /(1장 던지기, 1P의 F) */
 export const KEYMAP_P2: KeyMap = {
   up: ['ArrowUp'],
   down: ['ArrowDown'],
   left: ['ArrowLeft'],
   right: ['ArrowRight'],
-  action: ['Enter', 'NumpadEnter', 'Slash'],
+  action: ['Enter', 'NumpadEnter'],
   crouch: ['ShiftRight', 'Period'],
 };
 

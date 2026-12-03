@@ -630,6 +630,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
   function draw(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: Ch4Action = { kind: 'none' };
+    let theirs: Ch4Action = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
     socketRing.visible = false;
     for (const o of outlines.values()) o.set(null);
     state.players.forEach((p, i) => {
@@ -647,6 +648,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
       e.root.updateMatrixWorld(true);
       const a = run.canPlay && ending < 0 ? planAction(state, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
+      if (!net && p.id === 'p1') theirs = a;
       const pr = pickRings[i]!;
       const tgt = a.kind === 'pick' ? state.items.find((q) => q.id === a.itemId) : null;
       pr.visible = !!tgt;
@@ -721,6 +723,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
       fill.style.background = left < 0.3 ? '#e0342f' : '#ffd84a';
     }
     controls.update(iconOf(mine));
+    if (!net) controls.update2(iconOf(theirs), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
     space.update(elapsed);
     void wrongAt;
     if (ending >= 0) {

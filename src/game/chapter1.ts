@@ -208,6 +208,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   const k2 = new KeyState(KEYMAP_P2);
   const throwKey = new KeyState({ up: [], down: [], left: [], right: [], action: ['KeyF'] });
   attachKeyboard(window, throwKey);
+  const throwKey2 = new KeyState({ up: [], down: [], left: [], right: [], action: ['Slash', 'NumpadAdd'] }); // 한 키보드 2인: 2P 던지기
+  attachKeyboard(window, throwKey2);
   attachKeyboard(window, k1);
   attachKeyboard(window, k2);
   const controls = createControls(document);
@@ -453,7 +455,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     const dx = aimPoint.x - p.x, dz = aimPoint.z - p.z;
     if (Math.hypot(dx, dz) > 0.08) return Math.atan2(dx, dz);
   }
-  function aimInput(input: ReturnType<typeof mergeIntents>, id: string, keyHeld: boolean, touch = IDLE_INTENT): typeof input {
+  function aimInput(input: ReturnType<typeof mergeIntents>, id: string, keyHeld: boolean, touch = IDLE_INTENT, own?: { down: boolean; held: boolean }): typeof input {
     const p = state.players.find((player) => player.id === id);
     if (!p?.snowball) return mergeIntents(input, touch);
     const selected = pointerPlayer === id;
@@ -466,8 +468,8 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       ...combined,
       action: {
         ...combined.action,
-        down: combined.action.down || (selected && pointerDown) || (keySelected && throwKeyDown),
-        held: combined.action.held || (selected && pointerHeld) || (keySelected && keyHeld),
+        down: combined.action.down || (selected && pointerDown) || (keySelected && throwKeyDown) || !!own?.down,
+        held: combined.action.held || (selected && pointerHeld) || (keySelected && keyHeld) || !!own?.held,
       },
       aimYaw: yaw,
       cancelThrow: (selected && cancelPointer) || (keySelected && cancelThrowKey) || !run.canPlay,
@@ -502,6 +504,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     run.frame(now);
     const live = run.canPlay;
     const key = throwKey.sample().action;
+    const key2 = throwKey2.sample().action; // 2P 던지기(/): 2P가 눈뭉치를 들었을 때만 쓰인다
     if (key.down) {
       throwKeyPlayer = live ? aimedPlayer()?.id : undefined;
       throwKeyDown = !!throwKeyPlayer;
@@ -523,7 +526,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     let inputs: Record<string, SewingInput> = net
       ? net.inputs(i1, live)
       : live
-        ? { p0: toSewingInput(i1), p1: toSewingInput(aimInput(k2.sample(), 'p1', key.held)) }
+        ? { p0: toSewingInput(i1), p1: toSewingInput(aimInput(k2.sample(), 'p1', key.held, IDLE_INTENT, key2)) }
         : { p0: idle, p1: idle };
     if (!live && net) inputs = Object.fromEntries(PLAYERS.map((id) => [id, idle]));
     while (acc >= SIM_DT) {
@@ -592,6 +595,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   function draw(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: Ch1Action = { kind: 'none' };
+    let theirs: Ch1Action = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
@@ -622,6 +626,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       if (elapsed - caughtAt > 0.7 || i !== caughtWho) e.act?.(null);
       const a = run.canPlay ? planAction(state, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
+      if (!net && p.id === 'p1') theirs = a;
       const ring = rings[i]!;
       const tgt = a.kind === 'pick' ? state.items.find((q) => q.id === a.itemId)! : null;
       ring.visible = tgt !== null;
@@ -654,9 +659,13 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     // 선물을 든 요정이 앞마당에 들어서면 현관 발판(놓을 곳)을 살짝 빛낸다
     space.markDelivery(state.found && state.placed.length < CH1_START.items.length && state.players.some((p) => p.id === ME && state.items.some((i) => i.carriedBy === p.id)));
     controls.update(actionIcon, actionIcon === 'throw' ? 'F' : 'E');
+    if (!net) {
+      const icon2 = iconOf(theirs);
+      controls.update2(icon2, icon2 === 'throw' ? '/' : 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
+    }
     // 앉기 안내: 유나네를 찾은 뒤(앞마당에서 숨을 때) 키보드 화면에 [C] + 앉기 그림
     const meP = state.players.find((p) => p.id === ME);
-    controls.crouchHint(state.found && ending < 0, !!meP?.crouching);
+    controls.crouchHint(state.found && ending < 0, !!meP?.crouching, net ? 'C' : 'C · ⇧'); // 2P는 오른쪽 Shift
     space.update(elapsed);
     // 유나네 대문: 열리면 0.7초에 걸쳐 안쪽으로 활짝. 가짜 집 대문은 덜컹
     gateK = state.gateOpen ? Math.min(1, gateK + frame / 0.7) : 0;

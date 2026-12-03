@@ -37,6 +37,8 @@ export interface DrawOptions {
   canPlay: boolean;
   /** 스냅샷을 그릴 때 위치를 부드럽게 따라간다 */
   smooth?: boolean;
+  /** 한 키보드 2인: previewFor[1](2P)의 지금 행동을 여기에 적어 준다 */
+  second?: { action: SewingAction };
 }
 
 export interface Chapter2Screen {
@@ -241,6 +243,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
         const show = o.canPlay && o.previewFor.includes(p.id);
         const a: SewingAction = show ? planAction(s, p.id) : { kind: 'none' };
         if (p.id === o.previewFor[0]) mine = a;
+        if (o.second && p.id === o.previewFor[1]) o.second.action = a;
         ring.visible = a.kind !== 'none' && a.kind !== 'release';
         if (a.kind === 'grab' || a.kind === 'handover') {
           const g = gripPos(cs, a.handle);

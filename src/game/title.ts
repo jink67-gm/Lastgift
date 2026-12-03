@@ -2,7 +2,7 @@
 // 뒤: 눈 내리는 밤 광장, 불 켜진 마을 트리 둘레를 사진기가 천천히 돈다. 트리 앞에 요정 넷.
 // 앞: 제목 + 기능 버튼(짧은 한국어). 진행은 글 대신 별 일곱 개(0~6장).
 //   저장 없음 → 「시작」          저장 있음 → 「이어 하기」 + 「처음부터」(한 번 더 확인)
-//   「여러 기기로」 → 「방 만들기」(?host&new: 수업마다 새 방) · 코드 + 「참가」(?join=CODE) · 「뒤로」
+//   「친구와 함께」 → 「방 만들기」(?host&new: 수업마다 새 방) · 코드 + 「참가」(?join=CODE) · 「뒤로」
 // 버튼을 누르는 순간 소리도 켜진다(브라우저는 첫 누름 뒤에만 소리를 낸다).
 import * as THREE from 'three';
 import { attachSfx, playSfx } from '../audio/sfx';
@@ -70,7 +70,7 @@ const CSS = `
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.8l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9l7.1-.6z"/></svg>';
 
 export interface TitleOptions {
-  /** 「여러 기기로」 주소에 그대로 붙일 개발·시험용 값(&emu&test …) */
+  /** 「친구와 함께」 주소에 그대로 붙일 개발·시험용 값(&emu&test …) */
   keep?: string;
 }
 
@@ -111,9 +111,9 @@ export function showTitle(models: Models, opts: TitleOptions = {}): Promise<void
       panel.innerHTML = menu.canContinue
         ? `${starsHtml()}<button type="button" class="go" data-act="continue">이어 하기</button>
            <button type="button" data-act="restart">처음부터</button>
-           <button type="button" data-act="team">여러 기기로</button>`
+           <button type="button" data-act="team">친구와 함께</button>`
         : `<button type="button" class="go" data-act="start">시작</button>
-           <button type="button" data-act="team">여러 기기로</button>`;
+           <button type="button" data-act="team">친구와 함께</button>`;
       const on = (act: string, f: () => void) => {
         const b = panel.querySelector<HTMLButtonElement>(`[data-act=${act}]`);
         if (b) b.onclick = f;
