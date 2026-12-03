@@ -2,7 +2,7 @@
 // 먼 거리는 시험을 짧게 하려고 상태에서 요정 위치를 옮겨 놓고 시작한다(이동 규칙은 sewing.test에서 따로 검증).
 import { describe, expect, it } from 'vitest';
 import { groundToScreen } from '../../src/core/screenSpace';
-import { gripPos, type SewingInput } from '../../src/core/sewing';
+import { benchAlignment, gripPos, type SewingInput } from '../../src/core/sewing';
 import { createSorting, planAction, step, type SortEvent, type SortState } from '../../src/core/sorting';
 import { COLLECT, inCollect } from '../../src/data/chapter0';
 
@@ -145,5 +145,18 @@ describe('0장 모으기: 트리 앞 한 구역', () => {
     sim.press('a');
     sim.place('a', 0, 3.85, Math.PI);
     expect(planAction(sim.s, 'a').kind).toBe('blocked');
+  });
+
+  it('재봉틀도 그려진 모으는 곳 안이면 어디든 된다(가운데에서 1.9 m 떨어진 끝도), 밖이면 안 된다', () => {
+    const sw = createSorting(['a', 'b']).sewing;
+    const at = (along: number, side = 0) => ({
+      ...sw,
+      crate: { ...sw.crate, x: COLLECT.x + Math.sin(COLLECT.yaw) * along + Math.cos(COLLECT.yaw) * side, z: COLLECT.z + Math.cos(COLLECT.yaw) * along - Math.sin(COLLECT.yaw) * side },
+    });
+    expect(benchAlignment(at(0))).toBe('ready');
+    expect(benchAlignment(at(1.9))).toBe('ready'); // 전에는 1.4 m 원 밖이라 아무 일도 없었다
+    expect(benchAlignment(at(-1.9, 0.8))).toBe('ready');
+    expect(benchAlignment(at(2.6))).toBe('approach');
+    expect(benchAlignment(at(0, 1.4))).toBe('approach');
   });
 });

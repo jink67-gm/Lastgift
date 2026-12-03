@@ -216,6 +216,10 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     scene.add(r);
     return r;
   });
+  // 가벼운 선물 넷을 다 모으고 재봉틀만 남으면: 재봉틀 둘레에 금빛 고리가 숨쉰다(「이것도 가져가야 해」)
+  const crateRing = createTargetRing();
+  crateRing.scale.setScalar(2.1);
+  scene.add(crateRing);
   const bars = PLAYERS.map(() => {
     const b = createStaminaBar();
     scene.add(b.group);
@@ -557,6 +561,15 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     animateSantaInspect(santa, elapsed);
     doto.animate(elapsed, false);
     controls.update(iconOf(mine));
+    // 모으는 곳 안내: 누가 짐을 들었거나, 재봉틀만 남았을 때 테두리 빛이 숨쉰다. 다 모으면 환해진다
+    const onlyCrate = !sort.crateSorted && sort.items.every((i) => i.sorted);
+    markers.hint(!sort.complete && (onlyCrate || sort.items.some((i) => i.carriedBy !== null) || sort.sewing.handles.some((h) => h !== null)));
+    if (sort.complete) markers.celebrate();
+    crateRing.visible = onlyCrate && !sw.crate.lifted && run.canPlay;
+    if (crateRing.visible) {
+      crateRing.position.set(cs.x, 0.03, cs.z);
+      (crateRing.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.4 * Math.abs(Math.sin(elapsed * 3));
+    }
     markers.update(frame);
     trail.update(ending ? ending.clock - ENDING.trail : -1, elapsed);
 

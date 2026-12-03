@@ -464,7 +464,7 @@ function angleDiffMod(a: number, b: number, period: number): number {
 export function benchAlignment(s: SewingState): 'blocked' | 'approach' | 'turn' | 'ready' {
   const { bench, spaces } = layoutOf(s);
   if (spaces && s.space !== 'workshop') return 'blocked';
-  if (dist(s.crate, bench) > bench.zone) return 'approach';
+  if (bench.inside ? !bench.inside(s.crate) : dist(s.crate, bench) > bench.zone) return 'approach';
   if (angleDiffMod(s.crate.yaw, bench.yaw, Math.PI) > bench.yawTolerance) return 'turn';
   return 'ready';
 }
