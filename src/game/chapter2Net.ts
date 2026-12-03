@@ -336,6 +336,10 @@ export async function startHost(emu: boolean, models: Models): Promise<void> {
       openSlots: () => [...open].sort(),
       netLog: () => netLog.map((e) => ({ ...e })),
       sewing: () => (sewing ? (JSON.parse(JSON.stringify(sewing)) as SewingState) : null),
+      /** 시험: 방장 상태를 통째로 바꾼다(다음 스냅샷으로 참가자에게 간다) */
+      setSewing: (next: SewingState) => {
+        sewing = JSON.parse(JSON.stringify(next)) as SewingState;
+      },
       sewingEvents: () => events.map((e) => ({ ...e })),
       run: () => ({ ...run.state, remaining: remainingAt(run.state, performance.now()) }),
       runEffects: () => run.log.map((e) => e.type),

@@ -202,7 +202,7 @@ test('두 기기: 초대 링크로 연결 → 덧문 앞에서 함께 들고 →
       route: { ...(cur as unknown as { route: Record<string, unknown> }).route, gateOpen: true, climb: null, push: null, brace: [], key: { at: 'lock' }, unlock: null },
       crate: { ...cur.crate, ...pose, lifted: true, place: 'ground' },
       handles: ['p0', 'p1'],
-      players: cur.players.map((p) => (p.id === 'p0' ? { ...p, ...g0, holding: 0 } : { ...p, ...g1, holding: 1 })),
+      players: cur.players.map((p) => (p.id === 'p0' ? { ...p, ...g0, holding: 0, stamina: 1e5 } : { ...p, ...g1, holding: 1, stamina: 1e5 })),
     };
     await H.page.evaluate((n) => (window as unknown as { __lastgift: { setSewing(s: unknown): void } }).__lastgift.setSewing(n), next);
     await H.page.waitForTimeout(300);
@@ -263,7 +263,11 @@ test('두 기기: 초대 링크로 연결 → 덧문 앞에서 함께 들고 →
   expect(s.transition).toBe(1);
   await expect(H.page.locator('#hud .team .m.off')).toHaveCount(0);
 
-  // 6) 다시 잡고 작업대까지
+  // 6) 다시 잡고 작업대까지(체력은 위와 같은 까닭으로 넉넉히)
+  {
+    const cur = await team.st();
+    await H.page.evaluate((n) => (window as unknown as { __lastgift: { setSewing(s: unknown): void } }).__lastgift.setSewing(n), { ...cur, players: cur.players.map((p) => ({ ...p, stamina: 1e5 })) });
+  }
   await team.walk('p1', grip(s.crate, 1));
   await team.press('p1');
   expect((await team.st()).crate.lifted).toBe(true);
@@ -300,6 +304,8 @@ test('세 기기: 쉬던 요정이 넘겨받아도 재봉틀은 하나, 재전�
   const G2 = await openGuest(browser, H.code);
   expect([G1.slot, G2.slot].sort()).toEqual(['p1', 'p2']);
   const pages: Record<Slot, Page> = { p0: H.page, p1: G1.slot === 'p1' ? G1.page : G2.page, p2: G1.slot === 'p2' ? G1.page : G2.page };
+  // 자리 배정 뒤 연결이 열려야 방장 명단에 든다: 셋 다 들어온 뒤 시작
+  await H.page.waitForFunction(() => (window as unknown as { __lastgift: { openSlots(): string[] } }).__lastgift.openSlots().length === 3, null, { timeout: 15_000 });
   await H.page.locator('#lobby [data-act=start]').click();
   await H.page.waitForTimeout(500);
   const team = new Team(H.page, pages);
