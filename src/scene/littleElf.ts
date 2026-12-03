@@ -75,10 +75,10 @@ function addClothUv(g: THREE.BufferGeometry): void {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-type Proc = 'Wave' | 'Interact' | 'HitRecieve' | 'Death' | 'GetUp' | 'Sling' | 'Climb' | 'ClimbOut' | 'Push' | 'Unlock' | 'Dig' | 'ShovelReady' | 'HandDig' | 'ShakePole' | 'MakeSnowball';
-const PROCS: readonly string[] = ['Wave', 'Interact', 'HitRecieve', 'Death', 'GetUp', 'Sling', 'Climb', 'ClimbOut', 'Push', 'Unlock', 'Dig', 'ShovelReady', 'HandDig', 'ShakePole', 'MakeSnowball'];
+type Proc = 'Wave' | 'Interact' | 'HitRecieve' | 'Death' | 'GetUp' | 'Sling' | 'Climb' | 'ClimbOut' | 'Push' | 'Unlock' | 'Dig' | 'ShovelReady' | 'HandDig' | 'ShakePole' | 'MakeSnowball' | 'Cast';
+const PROCS: readonly string[] = ['Wave', 'Interact', 'HitRecieve', 'Death', 'GetUp', 'Sling', 'Climb', 'ClimbOut', 'Push', 'Unlock', 'Dig', 'ShovelReady', 'HandDig', 'ShakePole', 'MakeSnowball', 'Cast'];
 /** 열쇠 자세로 만드는 동작(화면이 몸 위치·높이를 같은 박자로 옮긴다) */
-const KEYED = new Set(['Climb', 'ClimbOut', 'Push', 'Unlock', 'Dig', 'ShovelReady', 'HandDig', 'ShakePole', 'MakeSnowball']);
+const KEYED = new Set(['Climb', 'ClimbOut', 'Push', 'Unlock', 'Dig', 'ShovelReady', 'HandDig', 'ShakePole', 'MakeSnowball', 'Cast']);
 
 /**
  * 열쇠 자세(라디안, 인물 기준 축): 허벅지 tl·tr(-: 앞으로 듦), 정강이 sl·sr(+: 무릎 굽힘), 허리 sp(+: 앞으로 숙임)·spY(비틀기),
@@ -170,57 +170,36 @@ const DIG_KEYS: Key[] = [
   key(1, { tl: -0.35, tr: -0.35, sl: 0.5, sr: 0.5, sp: 0.2, al: -0.9, ar: -0.9, fa: -0.6, hy: -0.06 }),
 ];
 /**
- * 0장 눈더미 손으로 파기(0.8초): 무릎 꿇고 앞으로 숙여 → 왼손·오른손 번갈아 눈을 긁어 뒤로 퍼내고 →
- * 마지막에 두 손으로 한 움큼 떠서 옆으로 휙 던진다
+ * 0장 요정 마법(세세한 손동작 대신): 손을 가슴 앞에 모았다가 → 대상 쪽으로 휙 뻗어 마법을 보내고 →
+ * 손끝을 살짝 돌리며 잠시 유지 → 거둔다. 실제 일(눈이 날리고 뭉치고 차양이 흔들림)은 화면 효과가 한다.
+ * aim: 뻗는 팔 각도(-: 앞·위), both: 두 팔 모두, lean: 몸 기울기
  */
-const HAND_DIG_SEC = 0.8;
-const KNEEL = { tl: -1.15, tr: -1.15, sl: 1.95, sr: 1.95, hy: -0.38, sp: 0.6, lean: 0.12 };
-const HAND_DIG_KEYS: Key[] = [
-  key(0, {}),
-  key(0.14, { ...KNEEL, al: -1.0, ar: -1.0, fa: -0.35 }),
-  key(0.3, { ...KNEEL, al: -0.15, ar: -1.25, fa: -0.05, spY: 0.12 }),
-  key(0.46, { ...KNEEL, al: -1.25, ar: -0.15, fa: -0.05, spY: -0.12 }),
-  key(0.62, { ...KNEEL, al: -0.15, ar: -1.25, fa: -0.05, spY: 0.12 }),
-  key(0.74, { ...KNEEL, al: -0.5, ar: -0.5, fa: -0.6, az: -0.1 }),
-  key(0.86, { ...KNEEL, sp: 0.35, spY: 0.45, al: -1.9, ar: -1.6, fa: -0.3, hy: -0.3 }),
-  key(1, {}),
-];
-/**
- * 0장 노점 차양 흔들기(0.85초): 두 팔을 높이 뻗어 차양 기둥을 잡고 → 몸을 좌우로 비틀며 앞뒤로 흔든다 → 놓는다
- */
+function castKeys(aim: number, both: boolean, lean: number, end?: Partial<Omit<Key, 'u'>>): Key[] {
+  const arms = (r: number, l: number) => (both ? { ar: r, al: r } : { ar: r, al: l });
+  return [
+    key(0, {}),
+    key(0.14, { ...arms(-0.9, -0.7), fa: -1.3, az: -0.25, spY: -0.18, sp: -0.05, lean: -0.04, hy: 0.02 }),
+    key(0.3, { ...arms(aim, -0.45), fa: -0.05, az: both ? 0.15 : 0.1, spY: 0.12, sp: 0.08, lean, tl: -0.15, sl: 0.2 }),
+    key(0.48, { ...arms(aim - 0.12, -0.5), fa: -0.25, az: both ? 0.2 : 0.12, spY: 0.08, sp: 0.06, lean, tl: -0.15, sl: 0.2 }),
+    key(0.66, { ...arms(aim + 0.08, -0.45), fa: -0.08, az: both ? 0.12 : 0.1, spY: 0.12, sp: 0.08, lean, tl: -0.15, sl: 0.2 }),
+    key(0.84, end ? { ...end } : { ...arms(aim * 0.5, -0.3), fa: -0.3, lean: lean * 0.4 }),
+    key(1, {}),
+  ];
+}
+const HAND_DIG_SEC = 0.85;
+/** 눈더미에 마법: 오른팔을 앞·아래로 뻗는다 */
+const HAND_DIG_KEYS = castKeys(-0.75, false, 0.1);
 const SHAKE_POLE_SEC = 0.85;
-const GRIP_UP = { tl: -0.15, tr: 0.12, sl: 0.3, sr: 0.2, al: -2.55, ar: -2.45, fa: -0.35, az: -0.08 };
-const SHAKE_POLE_KEYS: Key[] = [
-  key(0, {}),
-  key(0.14, GRIP_UP),
-  key(0.25, { ...GRIP_UP, spY: 0.28, lean: -0.08, hy: -0.04, ar: -2.2 }),
-  key(0.37, { ...GRIP_UP, spY: -0.28, lean: 0.07, al: -2.2 }),
-  key(0.49, { ...GRIP_UP, spY: 0.28, lean: -0.08, hy: -0.04, ar: -2.2 }),
-  key(0.61, { ...GRIP_UP, spY: -0.28, lean: 0.07, al: -2.2 }),
-  key(0.73, { ...GRIP_UP, spY: 0.12, lean: -0.03 }),
-  key(0.86, { tl: -0.1, tr: -0.1, sl: 0.15, sr: 0.15, al: -1.0, ar: -1.0, fa: -0.4 }),
-  key(1, {}),
-];
-/**
- * 0장 눈뭉치 만들기(1초): 쪼그려 앉아 두 손으로 눈을 퍼 올리고 → 일어서며 두 손을 가슴 앞에 모아 →
- * 손바닥으로 토닥토닥 굴려 뭉친다 → 오른손에 쥔다
- */
+/** 차양에 마법: 두 팔을 위로 뻗는다 */
+const SHAKE_POLE_KEYS = castKeys(-2.35, true, -0.06);
 const MAKE_SNOWBALL_SEC = 1.0;
-const SQUAT = { tl: -1.2, tr: -1.2, sl: 2.0, sr: 2.0, hy: -0.4, sp: 0.5, lean: 0.08 };
-const PAT = { tl: -0.15, tr: -0.15, sl: 0.25, sr: 0.25, hy: -0.04, sp: 0.12, fa: -1.25, az: -0.18 };
-const MAKE_SNOWBALL_KEYS: Key[] = [
-  key(0, {}),
-  key(0.18, { ...SQUAT, al: -0.75, ar: -0.75, fa: -0.2 }),
-  key(0.34, { ...SQUAT, al: -0.25, ar: -0.25, fa: -0.05, az: -0.12 }),
-  key(0.48, { ...SQUAT, al: -0.9, ar: -0.9, fa: -0.9, az: -0.15, sp: 0.4 }),
-  key(0.6, { ...PAT, al: -1.25, ar: -0.95 }),
-  key(0.7, { ...PAT, al: -0.95, ar: -1.25 }),
-  key(0.8, { ...PAT, al: -1.25, ar: -0.95 }),
-  key(0.9, { ...PAT, al: -0.4, ar: -1.0, fa: -1.1, az: 0 }),
-  key(1, {}),
-];
+/** 눈뭉치 마법: 눈더미 쪽으로 뻗었다가, 끝에 오른손을 가슴 앞으로 거둬 날아온 눈뭉치를 받는다 */
+const MAKE_SNOWBALL_KEYS = castKeys(-0.95, false, 0.08, { ar: -1.05, al: -0.4, fa: -0.9, az: -0.1 });
+const CAST_SEC = 0.8;
+/** 앞으로 마법(종 울리기·썰매 고치기) */
+const CAST_KEYS = castKeys(-1.45, false, 0.05);
 /** 열쇠 자세 동작의 길이(초): act(…, { at })로 진행을 규칙에 맞출 때 쓴다 */
-const KEYED_SEC: Record<string, number> = { Climb: CLIMB_SEC, ClimbOut: CLIMB_SEC, Push: PUSH_SEC, Unlock: UNLOCK_SEC, Dig: DIG_SEC, HandDig: HAND_DIG_SEC, ShakePole: SHAKE_POLE_SEC, MakeSnowball: MAKE_SNOWBALL_SEC };
+const KEYED_SEC: Record<string, number> = { Climb: CLIMB_SEC, ClimbOut: CLIMB_SEC, Push: PUSH_SEC, Unlock: UNLOCK_SEC, Dig: DIG_SEC, HandDig: HAND_DIG_SEC, ShakePole: SHAKE_POLE_SEC, MakeSnowball: MAKE_SNOWBALL_SEC, Cast: CAST_SEC };
 /** 삽을 들고 서 있을 때(무릎 살짝 굽혀 두 손으로 앞에) */
 const SHOVEL_READY = DIG_KEYS[0]!;
 /** 열쇠 자세 사이를 부드럽게 */
@@ -651,7 +630,7 @@ export function createLittleElf(models: Models, look: ElfLook): ElfView | null {
         } else if (KEYED.has(kind)) {
           const dur = KEYED_SEC[kind] ?? DIG_SEC;
           const u = Math.min(1, procT / dur);
-          const keys = kind === 'Climb' ? CLIMB_KEYS : kind === 'ClimbOut' ? CLIMB_OUT_KEYS : kind === 'Push' ? PUSH_KEYS : kind === 'Unlock' ? UNLOCK_KEYS : kind === 'HandDig' ? HAND_DIG_KEYS : kind === 'ShakePole' ? SHAKE_POLE_KEYS : kind === 'MakeSnowball' ? MAKE_SNOWBALL_KEYS : DIG_KEYS;
+          const keys = kind === 'Climb' ? CLIMB_KEYS : kind === 'ClimbOut' ? CLIMB_OUT_KEYS : kind === 'Push' ? PUSH_KEYS : kind === 'Unlock' ? UNLOCK_KEYS : kind === 'HandDig' ? HAND_DIG_KEYS : kind === 'ShakePole' ? SHAKE_POLE_KEYS : kind === 'MakeSnowball' ? MAKE_SNOWBALL_KEYS : kind === 'Cast' ? CAST_KEYS : DIG_KEYS;
           const k = kind === 'ShovelReady' ? SHOVEL_READY : sampleKeys(keys, u);
           model.rotation.x = k.lean * w;
           model.position.y = baseY + k.hy * hipH * w;

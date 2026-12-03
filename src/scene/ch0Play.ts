@@ -166,15 +166,59 @@ export function createPlayFx(scene: THREE.Scene) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
-  type Bit = { o: THREE.Object3D; v: THREE.Vector3; life: number; age: number; grav: number; fade?: THREE.Material & { opacity: number } };
+  /** path가 있으면 물리 대신 그 길(0~1)을 따라간다(마법 줄기·눈 모으기) */
+  type Bit = { o: THREE.Object3D; v: THREE.Vector3; life: number; age: number; grav: number; fade?: THREE.Material & { opacity: number }; path?: (u: number) => THREE.Vector3; size?: number; twinkle?: boolean };
   const bits: Bit[] = [];
-  type Fly = { o: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; sec: number; t: number; land: () => void };
+  type Fly = { o: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; sec: number; t: number; land: () => void; trail?: string; own?: boolean };
   const flies: Fly[] = [];
   const add = (b: Bit) => {
     scene.add(b.o);
     bits.push(b);
   };
+  const glint = (color: string, size: number) => {
+    const m = new THREE.SpriteMaterial({ map: sparkTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const o = new THREE.Sprite(m);
+    o.scale.setScalar(size);
+    o.renderOrder = 21;
+    return { o, m };
+  };
+  const tmp = new THREE.Vector3();
   return {
+    /**
+     * 마법 줄기: 손끝(from)에서 대상(to)으로 반짝이 하나가 살짝 휘며 날아간다. 손에서 매 프레임 몇 개씩 쏘면 빛줄기가 된다
+     */
+    dart(from: THREE.Vector3, to: THREE.Vector3, color = '#bfe8ff', sec = 0.32) {
+      const { o, m } = glint(color, 0.1 + Math.random() * 0.08);
+      const a = from.clone(), b = to.clone();
+      const side = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x).normalize().multiplyScalar((Math.random() - 0.5) * 0.7);
+      const lift = 0.25 + Math.random() * 0.35;
+      o.position.copy(a);
+      add({ o, v: new THREE.Vector3(), life: sec, age: 0, grav: 0, fade: m, size: o.scale.x, twinkle: true, path: (u) => tmp.lerpVectors(a, b, u).addScaledVector(side, Math.sin(Math.PI * u)).setY(a.y + (b.y - a.y) * u + Math.sin(Math.PI * u) * lift) });
+    },
+    /**
+     * 눈 모으기 마법: 눈더미(c, 반지름 r) 겉에서 눈가루 n개가 떠올라 빙글빙글 돌며 at() 한 점으로 모인다(sec초 안에 저마다 도착)
+     */
+    gather(c: { x: number; z: number; r: number }, at: () => THREE.Vector3, sec = 0.6, n = 16) {
+      for (let i = 0; i < n; i++) {
+        const o = new THREE.Mesh(flakeGeo, snowMat);
+        const a0 = Math.random() * Math.PI * 2;
+        const r0 = c.r * (0.5 + Math.random() * 0.5);
+        const y0 = 0.1 + Math.random() * 0.4;
+        const spin = (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random());
+        const life = sec * (0.6 + Math.random() * 0.4);
+        o.position.set(c.x + Math.cos(a0) * r0, y0, c.z + Math.sin(a0) * r0);
+        add({
+          o, v: new THREE.Vector3(), life, age: 0, grav: 0, size: 1,
+          path: (u) => {
+            const g = at();
+            const e = u * u * (3 - 2 * u);
+            const ang = a0 + spin * Math.PI * e;
+            const rad = r0 * (1 - e);
+            return tmp.set(c.x + Math.cos(ang) * rad, y0 + Math.sin(Math.PI * u) * 0.5, c.z + Math.sin(ang) * rad).lerp(g, e);
+          },
+        });
+      }
+    },
     /** 눈가루가 퍼진다(파기·맞힘·떨어짐) */
     puff(x: number, y: number, z: number, n = 10, power = 1.6) {
       for (let i = 0; i < n; i++) {
@@ -186,9 +230,9 @@ export function createPlayFx(scene: THREE.Scene) {
       }
     },
     /** 금빛 반짝이가 피어오른다(고침·드러남·종) */
-    sparkle(x: number, y: number, z: number, n = 12, size = 0.5) {
+    sparkle(x: number, y: number, z: number, n = 12, size = 0.5, color = '#ffffff') {
       for (let i = 0; i < n; i++) {
-        const m = new THREE.SpriteMaterial({ map: sparkTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+        const m = new THREE.SpriteMaterial({ map: sparkTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
         const o = new THREE.Sprite(m);
         o.scale.setScalar(size * (0.6 + Math.random() * 0.6));
         o.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.6);
@@ -198,11 +242,16 @@ export function createPlayFx(scene: THREE.Scene) {
       }
     },
     /** 눈뭉치가 from에서 to로 포물선을 그리며 날아가고, 닿으면 land() */
-    throwBall(from: THREE.Vector3, to: THREE.Vector3, sec: number, land: () => void) {
+    throwBall(from: THREE.Vector3, to: THREE.Vector3, sec: number, land: () => void, trail?: string) {
       const o = createSnowball();
       o.position.copy(from);
       scene.add(o);
-      flies.push({ o, from: from.clone(), to: to.clone(), sec: Math.max(0.15, sec), t: 0, land });
+      flies.push({ o, from: from.clone(), to: to.clone(), sec: Math.max(0.15, sec), t: 0, land, trail, own: true });
+    },
+    /** 물건 하나를 from에서 to로 마법처럼 띄워 보낸다(반짝이 꼬리). 닿으면 land() */
+    floatTo(o: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, sec: number, land: () => void, trail = '#ffe6a0') {
+      o.position.copy(from);
+      flies.push({ o, from: from.clone(), to: to.clone(), sec: Math.max(0.15, sec), t: 0, land, trail });
     },
     update(dt: number) {
       for (let i = flies.length - 1; i >= 0; i--) {
@@ -211,8 +260,13 @@ export function createPlayFx(scene: THREE.Scene) {
         const k = Math.min(1, f.t);
         f.o.position.lerpVectors(f.from, f.to, k);
         f.o.position.y += Math.sin(Math.PI * k) * (0.5 + f.from.distanceTo(f.to) * 0.12);
+        if (f.trail && Math.random() < dt * 18) {
+          const { o, m } = glint(f.trail, 0.16 + Math.random() * 0.1);
+          o.position.copy(f.o.position).add(tmp.set((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12));
+          add({ o, v: new THREE.Vector3(0, 0.2, 0), life: 0.35, age: 0, grav: 0, fade: m });
+        }
         if (f.t >= 1) {
-          scene.remove(f.o);
+          if (f.own) scene.remove(f.o);
           flies.splice(i, 1);
           f.land();
         }
@@ -220,14 +274,20 @@ export function createPlayFx(scene: THREE.Scene) {
       for (let i = bits.length - 1; i >= 0; i--) {
         const b = bits[i]!;
         b.age += dt;
-        b.v.y -= b.grav * dt;
-        b.o.position.addScaledVector(b.v, dt);
-        if (b.o.position.y < 0.02 && b.grav > 0) {
+        if (b.path) b.o.position.copy(b.path(Math.min(1, b.age / b.life)));
+        else {
+          b.v.y -= b.grav * dt;
+          b.o.position.addScaledVector(b.v, dt);
+        }
+        if (b.twinkle && b.size) b.o.scale.setScalar(b.size * (0.75 + 0.35 * Math.sin(b.age * 40 + b.size * 50)));
+        if (b.path && !b.fade) {
+          // 모이는 눈가루: 다 모일 때까지 크기 유지, 끝에서 쏙 사라진다
+        } else if (b.o.position.y < 0.02 && b.grav > 0) {
           b.o.position.y = 0.02;
           b.v.set(0, 0, 0);
         }
-        if (b.fade) b.fade.opacity = Math.max(0, 1 - b.age / b.life);
-        else b.o.scale.setScalar(Math.max(0.01, 1 - b.age / b.life));
+        if (b.fade) b.fade.opacity = 0.7 * (b.path ? Math.min(1, 3 * (1 - b.age / b.life)) : Math.max(0, 1 - b.age / b.life)); // 은은하게(과하지 않게)
+        else if (!b.path) b.o.scale.setScalar(Math.max(0.01, 1 - b.age / b.life));
         if (b.age >= b.life) {
           scene.remove(b.o);
           b.fade?.dispose();
