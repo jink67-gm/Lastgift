@@ -67,10 +67,18 @@ export function buildCabin(models: Models, opt: CabinOptions): THREE.Group | nul
   put('cabinGable', -0.5, 1, front, R.pz, true);
   put('cabinGable', 0.5, 1, back, R.nz, true);
   put('cabinGable', -0.5, 1, back, R.nz);
-  for (const z of zs) {
-    put('cabinRoof', 0.5, 1, z, 0);
-    put('cabinRoof', -0.5, 1, z, Math.PI);
-  }
+  // 지붕 조각은 길이 1.4(앞뒤로 0.2씩 처마)라 칸(1)마다 놓으면 이웃 조각과 같은 면이 겹쳐 멀리서 눈이 깜빡인다(z-fighting) →
+  // 가운데 칸은 칸 길이(1)로 줄이고, 앞·뒤 끝 칸만 바깥쪽 처마(0.2)를 남긴다
+  const ROOF_L = 1.4;
+  zs.forEach((z, j) => {
+    const back = d > 1 && j === 0, front = d > 1 && j === d - 1;
+    const len = d === 1 ? ROOF_L : back || front ? 1.2 : 1;
+    const zc = z + (front ? 0.1 : back ? -0.1 : 0);
+    for (const [x, ry] of [[0.5, 0], [-0.5, Math.PI]] as const) {
+      put('cabinRoof', x, 1, zc, ry);
+      g.children[g.children.length - 1]!.scale.z = len / ROOF_L;
+    }
+  });
   // 사람이 사는 집: 창과 문 안쪽에 따뜻한 불빛, 문 앞 눈 위에 빛 웅덩이(연출 가이드 §6)
   const edge = front + 0.5;
   // 사람 문: 열린 부분(폭 0.5 × 높이 0.8단위)에 바깥으로 조금 열린 문짝 + 사람 손 높이의 손잡이(요정 키 × 2) + 낮은 문턱

@@ -17,21 +17,21 @@ function rng(seed: number): () => number {
 
 /** 가지 층 하나: 위는 뾰족, 아래 가장자리는 가지 끝이 번갈아 처지고 튀어나온다 */
 function tierGeometry(r: number, h: number, tips: number, rand: () => number): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(r, h, tips * 2, 3, false);
+  const geo = new THREE.ConeGeometry(r, h, tips * 4, 5, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     const a = Math.atan2(v.z, v.x);
-    const k = Math.round(((a + Math.PI) / (Math.PI * 2)) * tips * 2);
-    const tip = k % 2 === 0; // 가지 끝 / 사이 골
+    // 가지 끝(1)과 사이 골(0)을 부드럽게: 각도에 따라 물결
+    const wave = Math.pow(0.5 + 0.5 * Math.cos((a + Math.PI) * tips), 1.6); // 가지 끝은 뾰족하게, 골은 넓게
     const edge = (h / 2 - v.y) / h; // 0 = 꼭대기, 1 = 아래 가장자리
-    if (edge > 0.3) {
-      const w = (edge - 0.3) / 0.7;
-      const out = tip ? 1 + 0.1 * w + rand() * 0.05 * w : 1 - 0.12 * w;
+    if (edge > 0.2) {
+      const w = (edge - 0.2) / 0.8;
+      const out = 1 + (0.22 * wave - 0.1 * (1 - wave)) * w + (rand() - 0.5) * 0.05 * w;
       v.x *= out;
       v.z *= out;
-      if (edge > 0.99) v.y -= tip ? h * (0.1 + rand() * 0.06) : -h * 0.06; // 가지 끝이 처진다
+      if (edge > 0.99) v.y -= h * (0.2 * wave - 0.05 + rand() * 0.04); // 가지 끝이 처진다
     }
     pos.setXYZ(i, v.x, v.y, v.z);
   }
@@ -39,24 +39,49 @@ function tierGeometry(r: number, h: number, tips: number, rand: () => number): T
   return geo;
 }
 
-/** 층 윗면에 얹힌 눈: 꼭대기부터 가장자리 조금 위까지, 가장자리는 물결 */
-function snowGeometry(r: number, h: number, tips: number): THREE.BufferGeometry {
-  const hs = h * 0.62;
-  const rs = r * 0.68;
-  const geo = new THREE.ConeGeometry(rs, hs, tips * 2, 1, true);
+/**
+ * 층 윗면에 얹힌 눈: 층 가장자리 쪽 띠(위 층에 가려지지 않는 부분)에 얹힌다. 층 표면의 물결(가지 끝·골)을 그대로 따라가고,
+ * 아래 가장자리는 가지 끝에서 조금 더 흘러내린다
+ */
+function snowGeometry(r: number, h: number, tips: number, rand: () => number): THREE.BufferGeometry {
+  const e0 = 0.6, e1 = 0.84; // 꼭대기에서 잰 띠의 위·아래(층 높이 비율)
+  const geo = new THREE.CylinderGeometry(r * e0, r * e1, h * (e1 - e0), tips * 4, 3, true);
+  geo.translate(0, h / 2 - h * (e0 + e1) / 2, 0);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    if (y < 0) {
-      const a = Math.atan2(z, x);
-      const k = Math.round(((a + Math.PI) / (Math.PI * 2)) * tips * 2);
-      pos.setY(i, y - (k % 2 === 0 ? hs * 0.14 : 0));
-    }
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const a = Math.atan2(z, x);
+    const wave = Math.pow(0.5 + 0.5 * Math.cos((a + Math.PI) * tips), 1.6);
+    const edge = (h / 2 - y) / h;
+    const w = Math.max(0, (edge - 0.2) / 0.8);
+    const out = (1 + (0.22 * wave - 0.1 * (1 - wave)) * w) * 1.045;
+    x *= out;
+    z *= out;
+    if (edge > e1 - 0.01) y -= h * (0.07 * wave + rand() * 0.03); // 가지 끝에서 흘러내린다
+    else if (edge < e0 + 0.01) y -= h * 0.16 * (1 - wave) * (1 - wave); // 골에서는 눈이 거의 없고 가지 끝 위에만 소복이
+    pos.setXYZ(i, x, y, z);
   }
-  geo.translate(0, h / 2 - hs / 2 + 0.03, 0);
-  geo.scale(1.05, 1, 1.05);
   geo.computeVertexNormals();
   return geo;
+}
+
+/** 둥근 빛 번짐 무늬(전구 빛무리·별 후광). 한 번만 만든다 */
+let glowTex: THREE.Texture | null = null;
+function glowTexture(): THREE.Texture {
+  if (glowTex) return glowTex;
+  if (typeof document === 'undefined') return (glowTex = new THREE.Texture()); // 시험(노드) 환경
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const x = cv.getContext('2d')!;
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(cv);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
 }
 
 /** 꼭대기 별(다섯 뿔, 두께 있게) */
@@ -85,17 +110,17 @@ export function createVillageTree(opts: { lights?: boolean } = {}): THREE.Group 
   g.add(trunk);
 
   // 가지 층: 아래에서 위로 작아지며 겹친다
-  const greens = ['#24583a', '#286041', '#2d6a47', '#2a6443', '#2f6f4a', '#33774f', '#367d53'];
-  const snowMat = new THREE.MeshStandardMaterial({ color: '#f4f8fd', roughness: 1 });
+  const greens = ['#24583a', '#276040', '#2b6745', '#2a6443', '#2e6e49', '#31734d', '#357a51', '#387f55', '#3b8458'];
+  const snowMat = new THREE.MeshStandardMaterial({ color: '#f4f8fd', roughness: 1, side: THREE.DoubleSide, emissive: '#141a26' }); // 밤에도 눈이 회색으로 죽지 않게
   const tiers: { y: number; r: number; h: number }[] = [];
-  const n = 7;
+  const n = 9;
   let y = 1.05;
   for (let i = 0; i < n; i++) {
     const u = i / (n - 1);
     const r = VILLAGE_TREE.baseR * (1 - u * 0.78);
-    const h = 2.3 - u * 0.95;
+    const h = 2.0 - u * 0.85;
     tiers.push({ y: y + h / 2, r, h });
-    y += h * 0.52;
+    y += h * 0.47;
   }
   const top = tiers[n - 1]!;
   const crown = top.y + top.h / 2; // 별 아래
@@ -108,21 +133,34 @@ export function createVillageTree(opts: { lights?: boolean } = {}): THREE.Group 
     const tg = tierGeometry(t.r, t.h, tips, rand).toNonIndexed();
     tg.rotateY(i * 0.7);
     tg.translate(0, t.y, 0);
+    // 색: 층 안쪽·윗부분은 진한 초록, 가지 끝으로 갈수록 밝게(층마다 조금씩 다른 초록 + 잔 얼룩)
     col.set(greens[i]!);
     const n = tg.attributes.position!.count;
     const c = new Float32Array(n * 3);
-    for (let k = 0; k < n; k++) c.set([col.r, col.g, col.b], k * 3);
+    const tp = tg.attributes.position!;
+    const dark = new THREE.Color('#123824');
+    const lit = new THREE.Color();
+    for (let k = 0; k < n; k++) {
+      const yy = tp.getY(k) - t.y;
+      const edge = Math.min(1, Math.max(0, (t.h / 2 - yy) / t.h));
+      const rr = Math.hypot(tp.getX(k), tp.getZ(k)) / t.r;
+      const mix = Math.min(1, 0.25 + edge * 0.5 + rr * 0.35) + (rand() - 0.5) * 0.12;
+      lit.copy(dark).lerp(col, Math.min(1, mix)).offsetHSL(0, 0, edge > 0.9 ? 0.03 : 0);
+      c.set([lit.r, lit.g, lit.b], k * 3);
+    }
     tg.setAttribute('color', new THREE.BufferAttribute(c, 3));
     tg.deleteAttribute('uv');
     tierGeos.push(tg);
-    const sg = snowGeometry(t.r, t.h, tips).toNonIndexed();
+    const sg = snowGeometry(t.r, t.h, tips, rand).toNonIndexed();
     sg.rotateY(i * 0.7);
     sg.translate(0, t.y, 0);
     sg.deleteAttribute('uv');
     snowGeos.push(sg);
   });
-  g.add(new THREE.Mesh(mergeGeometries(tierGeos)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true })));
+  const tierMesh = new THREE.Mesh(mergeGeometries(tierGeos)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
+  g.add(tierMesh);
   g.add(new THREE.Mesh(mergeGeometries(snowGeos)!, snowMat));
+
 
   // 겉면 반지름(높이 y에서): 층 가장자리를 잇는 원뿔 근사
   const bottomY = tiers[0]!.y - tiers[0]!.h / 2;
@@ -143,7 +181,7 @@ export function createVillageTree(opts: { lights?: boolean } = {}): THREE.Group 
   g.add(garland);
 
   const bulbCount = 110;
-  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), bulbCount); // 빛나는 전구: 조명과 무관하게 제 색(묶음마다 색). 면 8개(소프트웨어 그리기에서 트리가 가장 무거웠다)
+  const bulbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.075, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' }), bulbCount); // 빛나는 전구: 조명과 무관하게 제 색(묶음마다 색). 면 8개(소프트웨어 그리기에서 트리가 가장 무거웠다)
   const bulbColors = ['#ffd36b', '#ff6b5e', '#7fc8ff', '#a6f08a', '#ffd36b'];
   const m = new THREE.Matrix4();
   const c = new THREE.Color();
@@ -155,9 +193,30 @@ export function createVillageTree(opts: { lights?: boolean } = {}): THREE.Group 
   }
   bulbs.name = 'treeBulbs';
   g.add(bulbs);
+  // 전구 빛무리: 전구마다 같은 색의 작은 빛 번짐(점 하나로 그린다, 은은하게)
+  {
+    const pos = new Float32Array(bulbCount * 3);
+    const cols = new Float32Array(bulbCount * 3);
+    const mm = new THREE.Matrix4();
+    const pp = new THREE.Vector3();
+    for (let i = 0; i < bulbCount; i++) {
+      bulbs.getMatrixAt(i, mm);
+      pp.setFromMatrixPosition(mm);
+      pos.set([pp.x * 1.01, pp.y, pp.z * 1.01], i * 3);
+      c.set(bulbColors[i % bulbColors.length]!);
+      cols.set([c.r, c.g, c.b], i * 3);
+    }
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    gg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const halo = new THREE.Points(gg, new THREE.PointsMaterial({ size: 0.55, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+    halo.name = 'treeBulbGlow';
+    g.add(halo);
+    if (opts.lights === false) halo.visible = false;
+  }
 
   // 장식 공: 층 가장자리 가지 끝에 매달린다
-  const balls = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.25, metalness: 0.45 }), 46);
+  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.2, metalness: 0.5 }), 46);
   const ballColors = ['#c8333b', '#e0b64e', '#3f6fd1', '#d9dde5', '#c8333b', '#7b3fc4'];
   let bi = 0;
   tiers.forEach((t, ti) => {
@@ -175,12 +234,31 @@ export function createVillageTree(opts: { lights?: boolean } = {}): THREE.Group 
   });
   balls.count = bi;
   g.add(balls);
+  // 장식 공 꼭지(금빛 작은 고리)
+  {
+    const caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.32, 0.3, 8), new THREE.MeshStandardMaterial({ color: '#d9b85a', roughness: 0.3, metalness: 0.8 }), bi);
+    const mm = new THREE.Matrix4();
+    const pp = new THREE.Vector3(), qq = new THREE.Quaternion(), ss = new THREE.Vector3();
+    for (let k = 0; k < bi; k++) {
+      balls.getMatrixAt(k, mm);
+      mm.decompose(pp, qq, ss);
+      pp.y += ss.y * 0.98;
+      mm.compose(pp, qq, ss);
+      caps.setMatrixAt(k, mm);
+    }
+    g.add(caps);
+  }
 
   // 꼭대기 별(빛나는 금색)
   const star = new THREE.Mesh(starGeometry(0.55), new THREE.MeshStandardMaterial({ color: '#ffd84a', emissive: '#ffbf2e', emissiveIntensity: 0.9, roughness: 0.35, metalness: 0.4 }));
   star.position.y = crown + 0.45;
   star.name = 'treeStar';
   g.add(star);
+  const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffd36b', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  starGlow.scale.setScalar(2.4);
+  starGlow.position.y = star.position.y;
+  starGlow.name = 'treeStarGlow';
+  g.add(starGlow);
 
   g.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
