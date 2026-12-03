@@ -2,16 +2,20 @@
 // 배치는 src/data/chapter3.ts만 따른다(판정과 같은 값). 사람(민재·식구)은 사용자 에셋을 받아 넣는다(05b).
 import * as THREE from 'three';
 import {
+  ALLEY,
   BALL_SPOT,
   FENCES,
   LOW_FENCES,
+  MINJAE_DOOR_T,
   MINJAE_HOUSE,
+  MINJAE_PORCH,
   OBSTACLES,
   PATH_HALF,
   WORKSHOP,
   YARD_BACK,
   W,
 } from '../data/chapter3';
+import { HOUSE_HALF } from '../data/chapter1';
 import { YAW } from '../data/lane';
 import { WORKSHOP as PLAZA_WORKSHOP } from '../data/plaza';
 import { FENCE_SCALE, TOWN } from '../data/townScale';
@@ -19,6 +23,7 @@ import { buildCabin, kenneyProp } from './kenney';
 import type { Models } from './models';
 import { townLamp } from './plaza';
 import { alleyHouse, berm, contactShadow, edgeFence, footprints, packedPath, roundedBox, type Detail } from './plazaDressing';
+import { buildMinjaeHouse, snowDrift } from './minjaeHouse';
 import { createWorkshopSign } from './workshop';
 import { warmPool } from './winterLight';
 
@@ -104,6 +109,15 @@ function drift(r: number): THREE.Mesh {
   return m;
 }
 
+/** 길 좌표 s0~s1, 벽선 t를 따라 벽 쪽(side: 벽에서 길 안쪽 방향 +1/-1)으로 몰린 눈 */
+function laneDrift(s0: number, s1: number, t: number, side: 1 | -1, h: number, reach: number, seed: number): THREE.Mesh {
+  const m = snowDrift(s1 - s0, h, reach, seed);
+  // snowDrift: x = 길이, z = 벽에서 멀어지는 쪽. 길 좌표: 길이 = +s, 안쪽 = side·t
+  m.position.copy(at((s0 + s1) / 2, t));
+  m.rotation.y = side > 0 ? YAW.forward - Math.PI / 2 : YAW.forward + Math.PI / 2;
+  return m;
+}
+
 /** 대문 안쪽 공 자리: 눈 위에 그린 동그라미 + 작은 축구공 그림 */
 function ballSpot(): THREE.Group {
   const g = new THREE.Group();
@@ -145,7 +159,7 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   root.add(
     packedPath(base, detail, {
       width: 1.8,
-      points: [W(WORKSHOP.door, -PATH_HALF + 0.6), W(2, 0), W(6.5, 3.6), W(9, 3.4), W(13.5, -1), W(15.5, -4.2), W(18, -3), W(22, 3.2), W(25.5, 3.4), W(30, 1.6), W(32, gy), W(BALL_SPOT.s, BALL_SPOT.t)],
+      points: [W(WORKSHOP.door, -PATH_HALF + 0.6), W(2, 0), W(6.5, 3.6), W(9, 3.4), W(13.5, -1), W(15.5, -4.2), W(18, -3), W(22, 3.2), W(25.5, 3.4), W(29.5, 1.6), W(ALLEY.s0 + 1, gy), W(ALLEY.s1 - 0.5, gy), W(BALL_SPOT.s, BALL_SPOT.t)],
     }),
   );
   root.add(footprints([W(WORKSHOP.door, -PATH_HALF + 0.8), W(-1.6, -2.6), W(-1.8, -0.8)]));
@@ -180,8 +194,45 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   const tall = FENCE_SCALE * 1.35;
   const lw = { x: -Math.SQRT1_2, z: Math.SQRT1_2 };
   const rw = { x: Math.SQRT1_2, z: -Math.SQRT1_2 };
-  root.add(edgeFence(models, W(wsEnd, -PATH_HALF), W(YARD_BACK, -PATH_HALF), tall, lw));
-  root.add(edgeFence(models, W(WORKSHOP.s, PATH_HALF), W(YARD_BACK, PATH_HALF), tall, rw));
+  root.add(edgeFence(models, W(wsEnd, -PATH_HALF), W(ALLEY.s0, -PATH_HALF), tall, lw));
+  root.add(edgeFence(models, W(WORKSHOP.s, PATH_HALF), W(ALLEY.s0, PATH_HALF), tall, rw));
+  // 앞마당 양옆(골목 끝 ~ 집 앞)
+  root.add(edgeFence(models, W(ALLEY.s1, -PATH_HALF), W(YARD_BACK, -PATH_HALF), tall, lw));
+  root.add(edgeFence(models, W(ALLEY.s1, PATH_HALF), W(YARD_BACK, PATH_HALF), tall, rw));
+
+  // ── 코스 끝 → 이웃집 두 채 사이 좁은 골목 → 민재네 대문 ──
+  {
+    const aL = ALLEY.t - ALLEY.half, aR = ALLEY.t + ALLEY.half;
+    const back = { x: Math.SQRT1_2, z: Math.SQRT1_2 };
+    // 코스 끝 가로 울타리(이웃집 뒤뜰 울타리): 골목 어귀만 비운다
+    root.add(edgeFence(models, W(ALLEY.s0, -PATH_HALF), W(ALLEY.s0, aL), undefined, back));
+    root.add(edgeFence(models, W(ALLEY.s0, aR), W(ALLEY.s0, PATH_HALF), undefined, back));
+    // 골목 양옆 높은 판자 울타리
+    root.add(edgeFence(models, W(ALLEY.s0, aL), W(ALLEY.s1, aL), tall, rw));
+    root.add(edgeFence(models, W(ALLEY.s0, aR), W(ALLEY.s1, aR), tall, lw));
+    // 이웃집 두 채(옆벽이 골목을 따라 선다)
+    const mid = (ALLEY.s0 + ALLEY.s1) / 2;
+    for (const [t, sc] of [[aL - 0.9 - HOUSE_HALF.w, MINJAE_HOUSE.scale], [aR + 0.9 + HOUSE_HALF.w, MINJAE_HOUSE.scale]] as const) {
+      const c = at(mid + 0.3, t);
+      root.add(alleyHouse(models, { x: c.x, z: c.z, rotY: YAW.back, scale: sc }));
+    }
+    // 골목 어귀 양옆 가로등, 골목 안 벽등 빛
+    for (const [ls, lt] of [[ALLEY.s0 - 0.8, aL - 0.9], [ALLEY.s1 - 1.0, aR + 0.9]] as const) {
+      const l = townLamp();
+      l.position.copy(at(ls, lt));
+      l.userData.fadeable = true;
+      root.add(l);
+    }
+    for (const ps of [ALLEY.s0 + 4.5, ALLEY.s1 - 3.5]) {
+      const g = warmPool(1.8);
+      (g.material as THREE.MeshBasicMaterial).opacity = 0.55;
+      g.position.copy(at(ps, ALLEY.t, 0.006));
+      root.add(g);
+    }
+    // 울타리 밑에 바람에 몰린 눈
+    root.add(laneDrift(ALLEY.s0 + 0.3, ALLEY.s1 - 0.3, aL, 1, 0.55, 0.7, 3));
+    root.add(laneDrift(ALLEY.s0 + 0.3, ALLEY.s1 - 0.3, aR, -1, 0.45, 0.6, 7));
+  }
 
   // 골목을 엇갈려 가로지르는 낮은 울타리(요정은 끝을 돌아가고, 콩이는 밑으로 빠진다) + 민재네 마당 울타리(대문 자리는 비운다)
   const fwd = { x: -Math.SQRT1_2, z: -Math.SQRT1_2 };
@@ -190,6 +241,7 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   root.add(edgeFence(models, W(FENCES.yard.s, FENCES.yard.gate[1]), W(FENCES.yard.s, PATH_HALF), undefined, fwd));
 
   // 민재네 대문(열려 있다): 기둥 둘 + 활짝 젖힌 문 두 짝
+  const leafW = (FENCES.yard.gate[1] - FENCES.yard.gate[0]) / 2 - 0.15;
   for (const [i, t] of FENCES.yard.gate.entries()) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, TOWN.fence + 0.9, 0.4), wood);
     post.position.copy(at(FENCES.yard.s, t, (TOWN.fence + 0.9) / 2));
@@ -197,46 +249,29 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
     const cap = new THREE.Mesh(roundedBox(0.55, 0.16, 0.55), snowMat);
     cap.position.copy(at(FENCES.yard.s, t, TOWN.fence + 0.98));
     root.add(cap);
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.5, TOWN.fence * 0.85, 0.08), plank);
-    const dir = i === 0 ? 1 : -1;
-    // 마당 안쪽으로 젖혀 울타리와 나란히
-    leaf.position.copy(at(FENCES.yard.s + 0.8, t + dir * 0.05, TOWN.fence * 0.45));
-    leaf.rotation.y = YAW.forward + Math.PI / 2;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, TOWN.fence * 0.85, 0.08), plank);
+    const dir = i === 0 ? -1 : 1;
+    // 마당 안쪽으로 젖혀 마당 울타리와 나란히
+    leaf.position.copy(at(FENCES.yard.s + 0.15, t + dir * (leafW / 2 + 0.1), TOWN.fence * 0.45));
+    leaf.rotation.y = YAW.forward;
     root.add(leaf);
   }
 
-  // 민재네 집 + 현관 발판 + 문 앞 불빛
-  const hc = at(MINJAE_HOUSE.s, MINJAE_HOUSE.t);
-  root.add(alleyHouse(models, { x: hc.x, z: hc.z, rotY: YAW.back, scale: MINJAE_HOUSE.scale }));
-  const doorT = MINJAE_HOUSE.t + 0.8 * MINJAE_HOUSE.scale;
-  const porch = at(YARD_BACK - 0.6, doorT);
-  const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.3), std('#2f6a4a', { roughness: 1 }));
+  // 민재네 집(코드로 지은 집: 베란다·빨간 문·돌출 창·전구줄) + 현관 매트 + 문 앞 불빛
+  const house = buildMinjaeHouse();
+  house.group.position.copy(at(MINJAE_HOUSE.s, MINJAE_HOUSE.t));
+  house.group.rotation.y = YAW.back;
+  // 집은 마당 맨 뒤(요정이 뒤로 갈 수 없다): 흐리게 할 일이 없고, 흐리면 현관 안 복도 벽이 비친다
+  root.add(house.group);
+  const doorT = MINJAE_DOOR_T;
+  const porch = at(YARD_BACK - 0.6, doorT, MINJAE_PORCH.h);
+  const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.0), std('#2f6a4a', { roughness: 1 }));
   mat.rotation.set(-Math.PI / 2, 0, -YAW.back);
-  mat.position.copy(at(YARD_BACK - 0.7, doorT, 0.012));
+  mat.position.copy(at(YARD_BACK - 0.65, doorT, MINJAE_PORCH.h + 0.012));
   mat.userData.flat = true;
   root.add(mat);
-  // 여닫는 현관문(모델 문 위에 덧댄다): 열리면 뒤에 따뜻한 불빛 문간이 드러난다(05b 입양 장면)
-  const DOOR = { w: 2.2, h: TOWN.doorOpening };
-  const doorway = new THREE.Mesh(new THREE.PlaneGeometry(DOOR.w, DOOR.h), new THREE.MeshBasicMaterial({ color: '#ffcf7a' }));
-  doorway.position.copy(at(YARD_BACK - 0.04, doorT, DOOR.h / 2));
-  doorway.rotation.y = YAW.back;
-  root.add(doorway);
-  const doorHinge = new THREE.Group();
-  // 경첩: 문을 마주 본 사람의 왼쪽 끝(길 좌표 t가 작은 쪽)
-  doorHinge.position.copy(at(YARD_BACK - 0.08, doorT - DOOR.w / 2));
-  doorHinge.rotation.y = YAW.back;
-  const leafMesh = new THREE.Mesh(new THREE.BoxGeometry(DOOR.w, DOOR.h, 0.1), std('#3f6f9a', { roughness: 0.7 }));
-  leafMesh.position.set(DOOR.w / 2, DOOR.h / 2, 0);
-  doorHinge.add(leafMesh);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), std('#e0b021', { metalness: 0.5, roughness: 0.4 }));
-  knob.position.set(DOOR.w - 0.3, TOWN.doorKnob, 0.1);
-  doorHinge.add(knob);
-  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.13, 8, 20), std('#2f7a3f'));
-  wreath.position.set(DOOR.w / 2, DOOR.h * 0.72, 0.12);
-  doorHinge.add(wreath);
-  root.add(doorHinge);
   const pool = warmPool(3.0);
-  pool.position.copy(at(YARD_BACK - 1.6, doorT, 0.006));
+  pool.position.copy(at(YARD_BACK - MINJAE_PORCH.depth - 1.2, doorT, 0.006));
   root.add(pool);
   // 마당에 굴러다니는 낡은 축구공 골대(민재가 공을 좋아한다): 작은 그물 없는 골대
   const goal = new THREE.Group();
@@ -250,7 +285,7 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   top.rotation.z = Math.PI / 2;
   top.position.y = 1.5;
   goal.add(top);
-  goal.position.copy(at(40.5, -3.4));
+  goal.position.copy(at(BALL_SPOT.s + 1.5, -4.6));
   goal.rotation.y = YAW.right;
   goal.userData.fadeable = true;
   root.add(goal);
@@ -269,14 +304,14 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   }
 
   // 울타리 너머 바깥: 나무(샛길을 덮지 않게 멀리, 조금 작게)
-  for (const [s, t, n] of [[-4, 11, 'treeSnowB'], [14, -11.5, 'treeSnowA'], [24, 11.5, 'treeSnowB'], [40, -11, 'treeSnowA'], [46, 11, 'treeSnowB']] as const) {
+  for (const [s, t, n] of [[-4, 11, 'treeSnowB'], [14, -11.5, 'treeSnowA'], [24, 11.5, 'treeSnowB'], [50, -11, 'treeSnowA'], [56, 11, 'treeSnowB']] as const) {
     const tr = kenneyProp(models, n, 4.2);
     if (!tr) continue;
     tr.position.copy(at(s, t));
     tr.userData.fadeable = true;
     root.add(tr);
   }
-  for (const [s, t] of [[8, PATH_HALF + 1.0], [27, -PATH_HALF - 1.0], [35, PATH_HALF + 1.0]] as const) {
+  for (const [s, t] of [[8, PATH_HALF + 1.0], [27, -PATH_HALF - 1.0], [49, PATH_HALF + 1.0]] as const) {
     const l = townLamp();
     l.position.copy(at(s, t));
     l.userData.fadeable = true;
@@ -290,8 +325,10 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
     spot,
     doorLane: { s: YARD_BACK, t: doorT },
     setDoor(open) {
-      doorHinge.rotation.y = YAW.back - Math.max(0, Math.min(1, open)) * 1.75;
+      house.setDoor(open);
     },
-    update() {},
+    update(t) {
+      house.update(t);
+    },
   };
 }

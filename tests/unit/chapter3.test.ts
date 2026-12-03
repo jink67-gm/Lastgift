@@ -132,7 +132,7 @@ describe('3장 대문', () => {
 });
 
 /** 간단한 두 요정 작전: 길을 따라 가며, 받을 친구는 앞서 가고, 콩이가 가까우면 넘긴다 */
-const ROUTE: [number, number][] = [[2, 0], [6.5, 3.6], [9, 3.6], [13.5, -1], [15.5, -4.4], [18, -3], [22, 3.2], [25.5, 3.4], [30, 1.6], [32, 2.6], [BALL_SPOT.s, BALL_SPOT.t]];
+const ROUTE: [number, number][] = [[2, 0], [6.5, 3.6], [9, 3.6], [13.5, -1], [15.5, -4.4], [18, -3], [22, 3.2], [25.5, 3.4], [30, 1.4], [32, 1.0], [43, 1.0], [BALL_SPOT.s, BALL_SPOT.t]];
 function along(p: { x: number; z: number }, ahead: number): { x: number; z: number } {
   // 가장 가까운 경유점 다음으로, ahead개 앞
   const l = toLane(p);

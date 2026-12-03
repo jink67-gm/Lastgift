@@ -84,7 +84,7 @@ test('3장 완료: 공을 든 채 민재네 대문 안쪽 자리에 들어가면
   await dog(page, 60, 0, 'sleep');
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(200);
-  await place(page, 'p0', 34.6, 2.6);
+  await place(page, 'p0', 45.8, 2.0);
   await hold(page, ['KeyW'], 700);
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 1, null, { timeout: 10_000 });
   expect(await H(page, (h) => h.run())).toMatchObject({ phase: 'cutscene', chapterId: 4, memories: [1, 2, 3], cutscene: 'chapter3End' });
@@ -100,7 +100,7 @@ test('3장 끝 장면: 민재가 나와 콩이를 맞고, 장갑에 볼을 비�
   await dog(page, 60, 0, 'sleep');
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(200);
-  await place(page, 'p0', 34.6, 2.6);
+  await place(page, 'p0', 45.8, 2.0);
   await hold(page, ['KeyW'], 700);
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 0.5, null, { timeout: 10_000 });
   const beats: string[] = [];

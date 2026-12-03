@@ -13,7 +13,7 @@ import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/
 import type { SewingInput } from '../core/sewing';
 import type { ChapterId, MemoryId } from '../data/chapters';
 import { chapter } from '../data/chapters';
-import { BALL_SPOT, CH3_BOUNDS, W, toLane } from '../data/chapter3';
+import { ALLEY, BALL_SPOT, CH3_BOUNDS, MINJAE_PORCH, W, porchLift, toLane } from '../data/chapter3';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { IDLE_INTENT } from '../input/intent';
@@ -56,7 +56,7 @@ const HAND_Y = 0.95 * ELF_SCALE;
 /** 사진기 쪽(길 뒤쪽)을 보는 각 */
 const YAW_BACK = Math.PI / 4;
 /** 민재네 현관 계단 윗면 높이(문간에 놓는 담요·물그릇·공) */
-const PORCH_Y = 0.5;
+const PORCH_Y = MINJAE_PORCH.h;
 
 export function chapter3Checkpoint(roomId: string) {
   return (runId: string, seed: number) => ({
@@ -544,7 +544,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       const pa = W(a.s, a.t), pb = W(b.s, b.t);
       return Math.atan2(pb.x - pa.x, pb.z - pa.z);
     };
-    const put = (o: THREE.Object3D, p: { s: number; t: number }, yaw: number, y = 0) => {
+    const put = (o: THREE.Object3D, p: { s: number; t: number }, yaw: number, y = porchLift(p.s, p.t)) => {
       const w = W(p.s, p.t);
       o.position.set(w.x, y, w.z);
       o.rotation.set(0, yaw, 0); // 앞으로 숙이기(rotateX)가 프레임마다 쌓이지 않게 새로 놓는다
@@ -566,7 +566,8 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     const momAt = L(B0.s - 1.2, B0.t + 1.45);
     const dadEnd = L(D.s - 1.2, D.t + 3.0);
     const momEnd = L(D.s - 0.9, D.t + 1.3);
-    const E = [L(32.3, 2.0), L(32.1, 3.6), L(31.2, 1.1), L(31.0, 4.5)]; // 요정이 물러선 자리(열린 대문 바로 밖: 떠나려는 참)
+    const gs = ALLEY.s1, gt = ALLEY.t;
+    const E = [L(gs - 0.7, gt + 0.2), L(gs - 0.9, gt + 1.7), L(gs - 1.8, gt - 0.9), L(gs - 2.0, gt + 2.0)]; // 요정이 물러선 자리(대문 바로 밖 골목: 떠나려는 참)
     const gi = S0.glove;
     const glove = E[gi]!;
     const kongiAtElf = L(glove.s + 1.02, glove.t + (gi % 2 === 0 ? 0.15 : -0.15));
@@ -738,7 +739,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     {
       const w = W(bPos.s, bPos.t);
       placeOnGround(ball, w.x, w.z);
-      if (t >= A.ballIn[0]) ball.position.y += PORCH_Y * ez(Math.max(0, (at(t, A.ballIn) - 0.6) / 0.4)); // 계단 위로
+      ball.position.y += porchLift(bPos.s, bPos.t); // 계단·베란다 위로
       ball.rotation.set(rolled * 3 + (t >= A.ballIn[0] ? at(t, A.ballIn) * 12 : 0), 0, 0);
       ball.visible = t < A.ballIn[1] + 0.6;
     }
@@ -823,6 +824,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     kongi.nose(0);
     kongi.head?.(hd, side);
     kongi.update(frame);
+    space.update(elapsed);
 
     // ── 사진기 ──
     const cam = shotAt(t, { D, B0, glove, nearDoor, gi });
@@ -845,7 +847,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   /** 장면마다 사진기 자리(앞 장면에서 0.9초 동안 부드럽게 넘어간다) */
   const SHOTS: { at: number; get: (c: ShotCtx) => Shot }[] = [
     // 대문 바로 안쪽에서 현관 쪽: 공 둘레를 도는 콩이, 문이 열리고 민재가 나온다
-    { at: 0, get: (c) => ({ p: V3(33.8, c.B0.t - 4.6, 3.0), q: V3(c.B0.s + 3.0, c.B0.t - 0.6, 1.4), fov: 46 }) },
+    { at: 0, get: (c) => ({ p: V3(ALLEY.s1 + 0.8, c.B0.t - 4.6, 3.0), q: V3(c.B0.s + 3.0, c.B0.t - 0.6, 1.4), fov: 46 }) },
     // 옆에서 낮게: 엎드려 인사·올려다보기·공 주고받기
     { at: ADOPTION.bow[0] - 0.4, get: (c) => ({ p: V3(c.B0.s - 0.3, c.B0.t - 5.6, 1.5), q: V3(c.B0.s, c.B0.t, 1.1), fov: 38 }) },
     // 마당에서 현관 쪽 넓게: 손짓·식구·담요·물그릇
@@ -855,7 +857,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     // 장갑에 볼 비비기: 요정 눈높이에서 가까이
     { at: ADOPTION.toElf[0] + 0.2, get: (c) => ({ p: V3(c.glove.s - 0.6, c.glove.t + (c.gi % 2 === 0 ? 2.9 : -2.9), 1.1), q: V3(c.glove.s + 0.55, c.glove.t, 0.6), fov: 42 }) },
     // 요정들 뒤에서: 콩이를 안고 손을 흔드는 민재
-    { at: ADOPTION.toMinjae[0], get: (c) => ({ p: V3(29.9, 2.8, 1.7), q: V3(c.nearDoor.s - 0.4, c.nearDoor.t + 0.3, 1.8), fov: 40 }) },
+    { at: ADOPTION.toMinjae[0], get: (c) => ({ p: V3(ALLEY.s1 - 5.8, ALLEY.t + 0.4, 2.4), q: V3(c.nearDoor.s - 0.4, c.nearDoor.t + 0.3, 1.6), fov: 38 }) },
   ];
   function shotAt(t: number, c: ShotCtx): Shot {
     let i = 0;
@@ -871,7 +873,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   /** 앞세워 보여 줄 곳: 오른쪽 줄·마당에 들어서면 대문 안쪽 공 자리 */
   function goalOf(): Pt | null {
     const far = Math.max(...state.players.map((p) => toLane(p).s), toLane(state.ball).s);
-    return far > 24 ? W(BALL_SPOT.s, BALL_SPOT.t) : null;
+    return far > ALLEY.s0 - 7 ? W(BALL_SPOT.s, BALL_SPOT.t) : null;
   }
 
   if (import.meta.env.DEV || params.has('test') || isAdmin()) {
