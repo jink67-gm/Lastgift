@@ -24,6 +24,19 @@ export function startTurntable(models: Models): void {
       { ...STAND, crouch: 1, armR: 'reach' }, { ...STAND, armR: 'beckon' }, { ...STAND, armR: 'reach' }, { ...STAND, crouch: 0.75, armL: 'hug', armR: 'wave' },
     ];
     const side = new URLSearchParams(location.search).has('side');
+    // 뒤에 아빠·엄마 동작(아빠: 서기·걷기·쪼그리기·쓰다듬기, 엄마: 서기·걷기·쪼그리기·들기·건네기·담요 펴기·손 흔들기)
+    const parents: [('dad' | 'mom'), PersonPose][] = [
+      ['dad', STAND], ['dad', { ...STAND, walk: 1 }], ['dad', { ...STAND, crouch: 1 }], ['dad', { ...STAND, crouch: 1, armR: 'pet' }],
+      ['mom', STAND], ['mom', { ...STAND, walk: 1 }], ['mom', { ...STAND, crouch: 1 }], ['mom', { ...STAND, armL: 'hold', armR: 'hold' }],
+      ['mom', { ...STAND, armR: 'reach' }], ['mom', { ...STAND, crouch: 1, armL: 'reach' }], ['mom', { ...STAND, armL: 'wave' }],
+    ];
+    const back = parents.map(([role, p], i) => {
+      const v = createPerson(models, role);
+      v.root.position.set((i - 5) * 1.55, 0, -5);
+      v.root.rotation.y = side ? Math.PI / 2 : 0;
+      scene.add(v.root);
+      return { v, p };
+    });
     const ps = poses.map((p, i) => {
       const v = createPerson(models, 'minjae');
       v.root.position.x = (i - 4) * 1.7;
@@ -32,10 +45,10 @@ export function startTurntable(models: Models): void {
       return { v, p };
     });
     const cam = new THREE.PerspectiveCamera(30, 1.5, 0.1, 100);
-    cam.position.set(0, 1.8, 26);
-    cam.lookAt(0, 1.6, 0);
+    cam.position.set(0, 3.2, 26);
+    cam.lookAt(0, 1.6, -2.5);
     const T = Number(new URLSearchParams(location.search).get('t') ?? 1.2);
-    for (let i = 0; i <= Math.round(T * 30); i++) for (const { v, p } of ps) v.pose({ ...p, walk: p.walk ? i / 30 : 0 }, i / 30);
+    for (let i = 0; i <= Math.round(T * 30); i++) for (const { v, p } of [...ps, ...back]) v.pose({ ...p, walk: p.walk ? i / 30 : 0 }, i / 30);
     renderer.render(scene, cam);
     (window as unknown as Record<string, unknown>).__cinemaReady = true;
     return;

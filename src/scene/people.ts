@@ -54,49 +54,79 @@ const mat = (color: string) => new THREE.MeshStandardMaterial({ color, roughness
 
 /** 민재 에셋(custom/minjae.glb)의 동작 */
 export type MinjaeClip = 'Idle' | 'Walk' | 'Wave' | 'LookDown' | 'CrouchBall' | 'RollBall' | 'Beckon' | 'Reach' | 'Hug';
-/** 한 번만 하고 마지막 자세를 지키는 동작 */
-const MINJAE_ONCE: readonly MinjaeClip[] = ['CrouchBall', 'RollBall', 'Reach', 'Hug'];
+
+const anyArm = (p: PersonPose, a: ArmPose) => p.armL === a || p.armR === a;
 
 /** 자세(임시 모형 말) → 민재 에셋 동작 */
 export function minjaeClip(p: PersonPose): MinjaeClip {
   if (p.walk > 0) return 'Walk';
-  if (p.armL === 'hug' || p.armR === 'hug') return 'Hug';
-  if (p.crouch > 0.3) return p.armR === 'reach' || p.armL === 'reach' ? 'RollBall' : 'CrouchBall';
-  if (p.armR === 'beckon' || p.armL === 'beckon') return 'Beckon';
-  if (p.armR === 'wave' || p.armL === 'wave') return 'Wave';
-  if (p.armR === 'reach' || p.armL === 'reach') return 'Reach';
+  if (anyArm(p, 'hug')) return 'Hug';
+  if (p.crouch > 0.3) return anyArm(p, 'reach') ? 'RollBall' : 'CrouchBall';
+  if (anyArm(p, 'beckon')) return 'Beckon';
+  if (anyArm(p, 'wave')) return 'Wave';
+  if (anyArm(p, 'reach')) return 'Reach';
   if (p.look > 0.3) return 'LookDown';
   return 'Idle';
 }
 
-/** 민재: 사용자가 준 에셋(발바닥 가운데 원점, +Z 정면, 키 3.3). 자세를 동작으로 바꿔 튼다 */
-function createMinjaeModel(models: Models): PersonView | null {
-  const model = models.clone('minjae');
+/** 자세 → 아빠 에셋 동작(Idle·Walk·Crouch·KneelPet) */
+export function dadClip(p: PersonPose): string {
+  if (p.walk > 0) return 'Walk';
+  if (p.crouch > 0.3) return anyArm(p, 'pet') ? 'KneelPet' : 'Crouch';
+  return 'Idle';
+}
+
+/** 자세 → 엄마 에셋 동작(Idle·Walk·Crouch·CarryBowl·OfferBowl·LayBlanket·Wave) */
+export function momClip(p: PersonPose): string {
+  if (p.walk > 0) return 'Walk';
+  if (p.crouch > 0.3) return anyArm(p, 'reach') ? 'LayBlanket' : 'Crouch';
+  if (anyArm(p, 'wave')) return 'Wave';
+  if (anyArm(p, 'reach')) return 'OfferBowl';
+  if (anyArm(p, 'hold')) return 'CarryBowl';
+  return 'Idle';
+}
+
+/** 사람 에셋(사용자 제공): 이름·자세→동작·한 번만 하는 동작 */
+const PERSON_ASSETS: Partial<
+  Record<PersonRole, { model: 'minjae' | 'minjaeDad' | 'minjaeMom'; clip: (p: PersonPose) => string; once: readonly string[]; loop?: Record<string, readonly [number, number]> }>
+> = {
+  minjae: { model: 'minjae', clip: minjaeClip, once: ['CrouchBall', 'RollBall', 'Reach', 'Hug'] },
+  // 쓰다듬기는 서서 시작해 서서 끝나는 동작이라, 무릎 꿇은 가운데 구간(초)만 되풀이한다
+  dad: { model: 'minjaeDad', clip: dadClip, once: ['Crouch'], loop: { KneelPet: [0.9, 2.6] } },
+  mom: { model: 'minjaeMom', clip: momClip, once: ['Crouch', 'OfferBowl', 'LayBlanket'] },
+};
+
+/** 사람 에셋: 발바닥 가운데 원점, +Z 정면, 키는 PERSON_HEIGHT와 같다. 자세를 동작으로 바꿔 튼다 */
+function createAssetPerson(models: Models, role: PersonRole): PersonView | null {
+  const spec = PERSON_ASSETS[role];
+  if (!spec) return null;
+  const model = models.clone(spec.model);
   if (!model) return null;
   const root = new THREE.Group();
-  root.name = 'minjae';
+  root.name = role;
   root.add(model);
   model.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
   const mixer = new THREE.AnimationMixer(model);
-  const actions = new Map(models.animations('minjae').map((c) => [c.name, mixer.clipAction(c)]));
+  const actions = new Map(models.animations(spec.model).map((c) => [c.name, mixer.clipAction(c)]));
   const head = model.getObjectByName('Head') ?? null;
-  // three.js는 뼈 이름의 '.'을 지운다(Hand.R → HandR)
-  const hands = { L: model.getObjectByName('HandL') ?? model, R: model.getObjectByName('HandR') ?? model };
+  // three.js는 뼈 이름의 '.'을 지운다(Hand.R → HandR). 쥐는 자리(Grip)가 있으면 그곳
+  const bone = (n: string) => model.getObjectByName(`Grip${n}`) ?? model.getObjectByName(`Hand${n}`) ?? model;
+  const hands = { L: bone('L'), R: bone('R') };
   let current: THREE.AnimationAction | undefined;
   let currentName = '';
   let lastT: number | null = null;
   let turnNow = 0;
-  const play = (clip: MinjaeClip, speed = 1) => {
-    const a = actions.get(clip);
-    if (!a) return;
-    a.timeScale = speed;
-    if (clip === currentName) return;
-    const once = MINJAE_ONCE.includes(clip);
+  const play = (clip: string) => {
+    const a = actions.get(clip) ?? actions.get('Idle');
+    if (!a || a === current) return;
+    const once = spec.once.includes(clip);
     a.reset();
     a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
     a.clampWhenFinished = once;
+    const win = spec.loop?.[clip];
+    if (win && current) a.time = win[0]; // 이미 앉아 있으면 앉은 자리부터
     a.play();
     if (current) a.crossFadeFrom(current, 0.3, false);
     current = a;
@@ -107,12 +137,15 @@ function createMinjaeModel(models: Models): PersonView | null {
   const up = new THREE.Vector3(0, 1, 0);
   return {
     root,
-    height: PERSON_HEIGHT.minjae,
+    height: PERSON_HEIGHT[role],
     pose(p, t) {
       const dt = lastT === null ? 0 : Math.max(0, Math.min(0.1, t - lastT));
       lastT = t;
-      play(minjaeClip(p));
+      const want = spec.clip(p);
+      if (want !== currentName) play(want);
       mixer.update(dt);
+      const win = spec.loop?.[currentName];
+      if (win && current && current.time > win[1]) current.time = win[0] + (current.time - win[1]);
       // 고개 돌리기: 동작 위에 얹는다
       turnNow += ((p.turn ?? 0) - turnNow) * Math.min(1, dt * 6);
       if (head && Math.abs(turnNow) > 1e-3) head.quaternion.premultiply(_q.setFromAxisAngle(up, turnNow));
@@ -125,10 +158,8 @@ function createMinjaeModel(models: Models): PersonView | null {
 }
 
 export function createPerson(models: Models, role: PersonRole): PersonView {
-  if (role === 'minjae') {
-    const m = createMinjaeModel(models);
-    if (m) return m;
-  }
+  const asset = createAssetPerson(models, role);
+  if (asset) return asset;
   const H = PERSON_HEIGHT[role];
   const L = LOOKS[role];
   const k = H / 4; // 비율 단위

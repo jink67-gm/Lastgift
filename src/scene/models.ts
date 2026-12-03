@@ -21,6 +21,9 @@ export const MODEL_FILES = {
   jiwoo: 'custom/jiwoo.glb',
   // 민재(3장): 사용자가 준 에셋(Idle·Walk·Wave·LookDown·CrouchBall·RollBall·Beckon·Reach·Hug)
   minjae: 'custom/minjae.glb',
+  // 민재 아빠·엄마(3장): 사용자가 준 에셋(아빠 Idle·Walk·Crouch·KneelPet, 엄마 Idle·Walk·Crouch·CarryBowl·OfferBowl·LayBlanket·Wave)
+  minjaeDad: 'custom/minjae-father.glb',
+  minjaeMom: 'custom/minjae-mother.glb',
   cabinWall: 'kenney-holiday/cabin-wall.glb',
   cabinCorner: 'kenney-holiday/cabin-corner.glb',
   cabinDoorway: 'kenney-holiday/cabin-doorway.glb',

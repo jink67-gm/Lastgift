@@ -878,8 +878,8 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     // 옆에서 낮게: 엎드려 인사·올려다보기·공 주고받기
     { at: ADOPTION.bow[0] - 0.4, get: (c) => ({ p: V3(c.B0.s - 0.3, c.B0.t - 5.6, 1.5), q: V3(c.B0.s, c.B0.t, 1.1), fov: 38 }) },
     // 마당에서 현관 쪽 넓게: 손짓·식구·담요·물그릇
-    //   (대문 안쪽에서 집 쪽으로: 맨 앞에 콩이, 양옆에 식구, 뒤에 현관)
-    { at: ADOPTION.beckon[0], get: (c) => ({ p: V3(c.B0.s - 4.2, c.B0.t - 0.2, 3.4), q: V3(c.B0.s + 2.8, c.B0.t - 0.4, 1.0), fov: 50 }) },
+    //   (대문 안쪽 조금 높은 곳에서 집 쪽으로: 앞에 콩이와 식구, 뒤에 현관)
+    { at: ADOPTION.beckon[0], get: (c) => ({ p: V3(c.B0.s - 4.0, c.B0.t + 1.6, 4.0), q: V3(c.B0.s + 2.6, c.B0.t - 0.4, 0.9), fov: 58 }) },
     // 공이 문 안으로
     { at: ADOPTION.ballIn[0], get: (c) => ({ p: V3(c.D.s - 7.6, c.D.t - 0.6, 4.0), q: V3(c.D.s - 1.0, c.D.t + 0.4, 0.9), fov: 46 }) },
     // 장갑에 볼 비비기: 요정 눈높이에서 가까이
