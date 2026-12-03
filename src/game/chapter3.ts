@@ -757,7 +757,15 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       const w = W(bPos.s, bPos.t);
       placeOnGround(ball, w.x, w.z);
       ball.position.y += porchLift(bPos.s, bPos.t); // 계단·베란다 위로
-      ball.rotation.set(rolled * 3 + (t >= A.ballIn[0] ? at(t, A.ballIn) * 12 : 0), 0, 0);
+      // 구르기: 공 원점은 바닥이라 가운데를 축으로 돌려야 눈에 파묻히지 않는다. 굴러가는 방향에 맞춘 축
+      const spin = rolled * 3 + (t >= A.ballIn[0] ? at(t, A.ballIn) * 12 : 0);
+      const to = W(B0.s, B0.t), from = W(Bstart.s, Bstart.t);
+      const dir = new THREE.Vector3(to.x - from.x, 0, to.z - from.z);
+      if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+      const axis = new THREE.Vector3(0, 1, 0).cross(dir.normalize());
+      ball.quaternion.setFromAxisAngle(axis, spin);
+      const c = new THREE.Vector3(0, 0.2 * ballScale, 0); // 공 가운데(바닥에서 반지름)
+      ball.position.add(c).sub(c.clone().applyQuaternion(ball.quaternion));
       ball.visible = t < A.ballIn[1] + 0.6;
     }
 
