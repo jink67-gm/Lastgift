@@ -4,6 +4,7 @@
 //   발전기·연결판을 트리 앞 자리에 놓고 → 전선 셋을 같은 표시 단자에 → 발전기 손잡이를 길게 눌러 돌리고 →
 //   트리 양쪽 스위치를 시간 안에 하나씩. 완료하면 아래 가지부터 꼭대기 별까지 불이 켜진다(기억 4).
 //   할머니·아이들·사진 장면은 05d(사람은 임시 모형, 인물 에셋을 받으면 교체).
+import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
@@ -111,6 +112,9 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
   const space = createChapter4Scene(models, import.meta.env.BASE_URL, low ? 'low' : 'normal');
   setShadows(space.root, true);
   scene.add(space.root);
+  // 눈 위 발자국
+  const tracks = createSnowTracks();
+  scene.add(tracks.mesh);
   // 배경: 밤하늘·달·먼 언덕·숲·이웃집(놀이 공간과 사진기 쪽은 비운다)
   scene.add(createBackdrop(models, { center: W(20, 0), forest: [16, 95], trees: 460, keepOut: (p) => { const l = toLane(p); return l.s > -38 && l.s < 50 && Math.abs(l.t) < 15; } }));
   addHaze(scene);
@@ -758,6 +762,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
     const pts: THREE.Vector3[] = [];
     for (const p of state.players) if (p.connected) pts.push(new THREE.Vector3(p.x, 0.5 * ELF_SCALE, p.z), new THREE.Vector3(p.x, 1.05 * ELF_SCALE, p.z));
     fader.update(pts, frame);
+    elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
     renderer.render(scene, camera);
   }
 

@@ -1,4 +1,5 @@
 // 0장 광장(시험용): 요정 1명을 키보드 또는 터치로 움직이고 선물을 들고 놓는다(고정 회전 쿼터뷰).
+import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
 import { applyAction, chooseTarget, planAction, type Action, type Item } from '../core/carry';
 import { overlaps, type Collider } from '../core/collision';
@@ -42,6 +43,9 @@ export function startPlaza(models: Models): void {
   scene.add(moon);
   // ?quality=low: 눈결 없이(저사양·자동 시험)
   scene.add(createPlaza(models, new URLSearchParams(location.search).get('quality') === 'low' ? 'low' : 'normal'));
+  // 눈 위 발자국
+  const tracks = createSnowTracks();
+  scene.add(tracks.mesh);
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   const CAM_OFFSET = new THREE.Vector3(
@@ -171,6 +175,7 @@ export function startPlaza(models: Models): void {
     syncViews(elapsed);
     controls.update(run.canPlay ? iconFor(planAction(ME, player, items, colliders, PLAZA_BOUNDS)) : 'none');
     placeCamera(frame);
+    tracks.walk('me', elf.root.position.x, elf.root.position.z, false);
     renderer.render(scene, camera);
   });
 

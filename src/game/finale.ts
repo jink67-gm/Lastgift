@@ -3,6 +3,7 @@
 //               → 네 빛 → 스노글로브(5장 완료) → 6장: 스노글로브를 든 요정이 산타 앞에서 E로 직접 건넨다
 //   ?chapter=6  6장부터(스노글로브는 안전 지점에, 가까이에서 E로 든다)
 //   한 기기에서 둘이(1P WASD+E·터치, 2P 방향키+Enter). 6장 끝(스노글로브 속 네 기억·뼈다귀)은 06b.
+import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
@@ -92,6 +93,9 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   const plaza = createPlaza(models, lowScene ? 'low' : 'normal');
   setShadows(plaza, true);
   scene.add(plaza);
+  // 눈 위 발자국
+  const tracks = createSnowTracks();
+  scene.add(tracks.mesh);
   // 광장 너머: 1·3·4장과 같은 산·숲·하늘(광장과 둘레 집, 사진기 쪽 남동은 비운다).
   // 낮음: 광장은 집으로 둘러싸여 하늘이 조금만 보인다 → 먼 배경을 빼서 가볍게(낮음 0장 FPS가 반으로 떨어졌다)
   if (!lowScene) {
@@ -493,6 +497,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     const fpts: THREE.Vector3[] = [];
     for (const p of state.players) fpts.push(new THREE.Vector3(p.x, 0.5 * ELF_SCALE, p.z), new THREE.Vector3(p.x, 1.05 * ELF_SCALE, p.z));
     fader.update(fpts, frame);
+    elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
     renderer.render(scene, camera);
   }
 

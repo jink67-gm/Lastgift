@@ -349,7 +349,8 @@ function braceSpot(s: SewingState, p: CarryPlayer): Brace | null {
 
 /** 면 위 자리(상자에 두 손을 댄 요정의 발 위치) */
 export function braceSpotPos(box: { x: number; z: number }, b: { dx: number; dz: number; lat: number }): { x: number; z: number } {
-  const gap = (b.dx !== 0 ? CH2.climbBox.hx : CH2.climbBox.hz) + ELF_R + 0.04;
+  // 몸을 앞으로 기울여 팔을 뻗으면 손이 어깨보다 앞에 온다 → 발은 면에서 이만큼 떨어져 서야 손바닥이 면에 닿는다
+  const gap = (b.dx !== 0 ? CH2.climbBox.hx : CH2.climbBox.hz) + ELF_R + 0.25;
   // 면과 나란한 방향(미는 방향에 수직)
   const px = b.dz, pz = b.dx;
   return { x: box.x - b.dx * gap + px * b.lat, z: box.z - b.dz * gap + pz * b.lat };

@@ -3,6 +3,7 @@
 //   빈손 요정이 행동 버튼으로 손을 들면, 공을 든 요정이 행동 버튼으로 그 손에 던진다(울타리 너머로도).
 //   쪽문은 두 손으로 빗장을 들어야 열려 공을 든 요정은 지나가지 못한다. 콩이는 리본을 따라 울타리 밑으로 쫓아온다.
 //   대문 안쪽 자리에 공을 내려놓으면 3장 완료(기억 3). 민재·식구의 입양 장면은 05b(사람은 사용자 에셋).
+import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
@@ -118,6 +119,9 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   const space = createChapter3Scene(models, import.meta.env.BASE_URL, low ? 'low' : 'normal');
   setShadows(space.root, true);
   scene.add(space.root);
+  // 눈 위 발자국
+  const tracks = createSnowTracks();
+  scene.add(tracks.mesh);
   // 배경: 밤하늘·달·먼 언덕·숲·이웃집(놀이 공간과 사진기 쪽은 비운다)
   scene.add(createBackdrop(models, { center: W(20, 0), forest: [16, 95], trees: 460, keepOut: (p) => { const l = toLane(p); return l.s > -40 && l.s < 56 && Math.abs(l.t) < 12; } }));
   addHaze(scene);
@@ -501,6 +505,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     for (const p of state.players) if (p.connected) pts.push(new THREE.Vector3(p.x, 0.5 * ELF_SCALE, p.z), new THREE.Vector3(p.x, 1.05 * ELF_SCALE, p.z));
     pts.push(new THREE.Vector3(kg.x, 0.4, kg.z));
     fader.update(pts, frame);
+    elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
     renderer.render(scene, camera);
   }
 

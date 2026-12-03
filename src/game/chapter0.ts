@@ -1,6 +1,7 @@
 // 0장 · 광장에 떨어진 선물 다섯 개: 그림 이름표를 보고 네 배달지 표식 아래로 나눈다(명세서 §4 0장, §5).
 //   ?chapter=0  한 기기에서 둘이(1P WASD+E·터치, 2P 방향키+Enter). 여러 기기 연결은 STEP 07 통합 때 붙인다.
 // 새 시도면 먼저 프롤로그(단체사진·썰매 불시착, game/prologue.ts)를 튼다. 시험 모드(?test)는 &prologue가 있을 때만 튼다.
+import { createSnowTracks } from '../scene/snowTracks';
 import { createHoldTween, giftScale, holdSpan, placeOnGround, placeOnHands } from '../scene/hold';
 import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
@@ -94,6 +95,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const plaza = createPlaza(models, lowScene ? 'low' : 'normal');
   setShadows(plaza, true);
   scene.add(plaza);
+  // 눈 위 발자국
+  const tracks = createSnowTracks();
+  scene.add(tracks.mesh);
   // 광장 너머: 1·3·4장과 같은 산·숲·하늘(광장과 둘레 집, 사진기 쪽 남동은 비운다).
   // 낮음: 광장은 집으로 둘러싸여 하늘이 조금만 보인다 → 먼 배경을 빼서 가볍게(낮음 0장 FPS가 반으로 떨어졌다)
   if (!lowScene) {
@@ -631,6 +635,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       pts.push(new THREE.Vector3(q.x, 0.3, q.z));
     }
     fader.update(pts, frame);
+    elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
     renderer.render(scene, camera);
   }
 

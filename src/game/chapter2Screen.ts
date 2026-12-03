@@ -1,5 +1,6 @@
 // 2장 화면: 상태(SewingState)를 받아 그리기만 한다. 로컬 2인·방장·참가자가 모두 같은 화면을 쓴다.
 // 참가자는 방장이 보낸 스냅샷을 그리므로 smooth=true로 위치를 부드럽게 따라간다.
+import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
 import { benchAlignment, braceSpotPos, keyAim, climbPose, gripPos, keyFlight, needsSwap, planAction, pushPose, type SewingAction, type SewingState } from '../core/sewing';
 import { CH2 } from '../data/chapter2';
@@ -59,6 +60,14 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
   scene.add(moon);
   const view = createChapter2(models);
   scene.add(view.root);
+  // 눈 위 발자국: 바깥 마당만(덧문 안쪽 통로·작업실과 돌 디딤판 위는 찍지 않는다)
+  const C = CH2.corridor;
+  const onPaver = (x: number, z: number) =>
+    (Math.abs(x) < 1.0 && z < C.hz0 + 0.65) ||
+    (x > -1.0 && x < C.vx1 + 0.1 && Math.abs(z - (C.hz0 + C.hz1) / 2) < 1.0) ||
+    (x > C.vx0 - 0.1 && x < C.vx1 + 0.1 && z > C.hz1 - 0.2 && z < C.entryZ + 0.95);
+  const tracks = createSnowTracks((f) => f.z > CH2.door.z + 0.2 && !onPaver(f.x, f.z));
+  scene.add(tracks.mesh);
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   const camOffset = new THREE.Vector3(
@@ -298,6 +307,7 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       }
       camera.position.copy(camTarget).add(camOffset);
       camera.lookAt(camTarget);
+      elves.forEach((e, i) => (e.root.visible && e.root.position.y < 0.02 ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
       renderer.render(scene, camera);
       return mine;
     },

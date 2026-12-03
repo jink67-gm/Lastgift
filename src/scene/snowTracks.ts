@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { porchGroundY } from '../data/chapter1';
-
-export function createSnowTracks() {
+/**
+ * 눈 위 발자국(모든 장 공용). 걸어간 거리만큼 좌우 번갈아 찍고, 오래된 것부터 덮어 쓴다.
+ * onSnow: 그 자리가 눈 덮인 땅인가(돌 디딤판·실내·계단 위면 찍지 않는다)
+ */
+export function createSnowTracks(onSnow: (p: { x: number; z: number }) => boolean = () => true) {
   const canvas = document.createElement('canvas');
   canvas.width = 48;
   canvas.height = 80;
@@ -47,7 +49,7 @@ export function createSnowTracks() {
       let along = Math.max(0, stride - prev.remainder);
       while (along <= distance) {
         const foot = { x: prev.x + ux * along + uz * prev.side * 0.105, z: prev.z + uz * along - ux * prev.side * 0.105 };
-        if (porchGroundY(foot) === 0) {
+        if (onSnow(foot)) {
           stamp.position.set(foot.x, 0.018, foot.z);
           stamp.rotation.y = Math.atan2(-ux, -uz) + prev.side * 0.07;
           stamp.updateMatrix();
