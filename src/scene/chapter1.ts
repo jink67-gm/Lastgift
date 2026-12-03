@@ -1390,7 +1390,8 @@ export interface Ch1Scene {
   /** 현관문 가운데(월드, 끝 장면 사진기가 먼저 보는 곳) */
   doorCenter: THREE.Vector3;
   /** 현관문: open 0(닫힘)~1(열림), yunaLook: 문간 유나가 보는 쪽(-1·0·1), null이면 유나 없음 */
-  setDoor(open: number, yunaLook: number | null, smile?: boolean): void;
+  /** sill: 선물을 발견하는 끝 장면(문턱에 서서 매트의 선물을 앞에 둔다) */
+  setDoor(open: number, yunaLook: number | null, smile?: boolean, sill?: boolean): void;
   /** 유나네 대문 열림 정도(0 닫힘 ~ 1 활짝) */
   setGateOpen(k: number): void;
   /** 잠긴 대문 덜컹(k: 0~1, 지난 비율) */
@@ -1629,7 +1630,11 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
   root.add(doorway);
   const porchYuna = createYuna(models);
   const dy = doorYuna(porchYuna);
-  dy.group.position.copy(at(door.s - 1.3, PORCH.t, stoopY)); // 문을 열고 계단 윗단 앞쪽에 나와 선다(현관 지붕에 머리가 가리지 않게)
+  // 두리번: 문을 열고 계단 윗단 앞쪽에 나와 선다(현관 지붕에 머리가 가리지 않게).
+  // 발견: 매트의 선물을 밟지 않게 문턱에 서서 앞에 놓인 선물을 내려다본다.
+  const doorYunaOut = at(door.s - 1.3, PORCH.t, stoopY);
+  const doorYunaSill = at(door.s - 0.05, PORCH.t, stoopY);
+  dy.group.position.copy(doorYunaOut);
   dy.group.rotation.y = YAW.back;
   dy.group.visible = false;
   root.add(dy.group);
@@ -1702,9 +1707,10 @@ export function createChapter1Scene(models: Models, base: string, detail: Detail
       ps.set(on, cutPower);
       wallSwitch.setOff(cutPower);
     },
-    setDoor(open, yunaLook, smile) {
+    setDoor(open, yunaLook, smile, sill) {
       home.leaf.rotation.y = 1.53 * open;
       dy.group.visible = yunaLook !== null && open > 0.3;
+      dy.group.position.copy(sill ? doorYunaSill : doorYunaOut);
       if (yunaLook !== null) dy.look(Math.round(yunaLook), smile);
     },
     yunaSeat,

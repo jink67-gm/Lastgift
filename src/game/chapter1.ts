@@ -816,7 +816,7 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
     const frost = space.frost as THREE.Mesh;
     (frost.material as THREE.MeshBasicMaterial).opacity = FROST_OPACITY * (1 - sg(0, 1.2));
     // 현관: 유나가 문을 열고 선물을 발견해 들여간다(문간 유나가 내려다본다) → 문을 닫는다
-    space.setDoor(t < 2.0 ? 1 : Math.max(0, 1 - (t - 2.0) / 0.4), t < 2.0 ? 0 : null, t > 0.5); // 내려다보다가 활짝 웃는다
+    space.setDoor(t < 2.0 ? 1 : Math.max(0, 1 - (t - 2.0) / 0.4), t < 2.0 ? 0 : null, t > 0.5, true); // 내려다보다가 활짝 웃는다
     const take = sg(0.9, 1.7);
     for (const [, g] of gifts) g.v.scale.setScalar(Math.max(0.001, (1 - take) * (g.v.userData.baseScale as number)));
     fade.style.opacity = '0';
