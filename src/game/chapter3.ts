@@ -15,6 +15,7 @@ import type { ChapterId, MemoryId } from '../data/chapters';
 import { chapter } from '../data/chapters';
 import { ALLEY, BALL_SPOT, CH3_BOUNDS, MINJAE_PORCH, W, porchLift, toLane } from '../data/chapter3';
 import { ELF_LOOKS } from '../data/elves';
+import { createOutline } from '../scene/outline';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { IDLE_INTENT } from '../input/intent';
 import { mergeIntents } from '../input/merge';
@@ -232,6 +233,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   setShadows(ball, true);
   scene.add(ball);
   const ballSpan = holdSpan(ball, ELF_SCALE);
+  const ballOutline = createOutline(ball, 0.035); // 집을 수 있을 만큼 가까우면 테두리가 빛난다
   // 리본 끈: 콩이가 물면 공에서 콩이 입까지 팽팽하게
   const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.035, 1), new THREE.MeshStandardMaterial({ color: '#e8403a', emissive: '#7a1410', emissiveIntensity: 0.4 }));
   ribbon.visible = false;
@@ -382,6 +384,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: Ch3Action = { kind: 'none' };
     catchRing.visible = false;
+    ballOutline.set(null);
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
@@ -398,6 +401,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       if (p.id === ME) mine = a;
       const pr = pickRings[i]!;
       pr.visible = a.kind === 'pick';
+      if (a.kind === 'pick' && !ballOutline.group.visible) ballOutline.set(ELF_LOOKS[i]!.hat);
       if (pr.visible) pr.position.set(state.ball.x, 0.03 + i * 0.005, state.ball.z);
       pr.scale.setScalar(0.8 + Math.sin(elapsed * 6) * 0.05);
       if (a.kind === 'throw') {

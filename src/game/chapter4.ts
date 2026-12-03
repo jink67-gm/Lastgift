@@ -15,6 +15,7 @@ import type { SewingInput } from '../core/sewing';
 import { chapter, type ChapterId, type MemoryId } from '../data/chapters';
 import { CH4_BOUNDS, GARDEN, GARDEN_WALL, PADS, SWITCHES, TERMINALS, TREE, TRIPOD, W, WIRES, toLane, type WireColor } from '../data/chapter4';
 import { ELF_LOOKS } from '../data/elves';
+import { createOutline } from '../scene/outline';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
 import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../save/store';
@@ -243,6 +244,8 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
     setShadows(t.v, true);
     scene.add(t.v);
   }
+  // 집을 수 있을 만큼 가까우면 그 물건 테두리가 요정 모자 색으로 빛난다
+  const outlines = new Map([...things].map(([id, t]) => [id, createOutline(t.v, id.startsWith('plug-') ? 0.03 : 0.045)] as const));
   // 전선(연결판 → 전선 끝): 늘어진 줄. 끝이 움직이면 다시 만든다
   const cables = {} as Record<WireColor, THREE.Mesh>;
   for (const w of WIRES) {
@@ -628,6 +631,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: Ch4Action = { kind: 'none' };
     socketRing.visible = false;
+    for (const o of outlines.values()) o.set(null);
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
@@ -647,6 +651,8 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
       const tgt = a.kind === 'pick' ? state.items.find((q) => q.id === a.itemId) : null;
       pr.visible = !!tgt;
       if (tgt) pr.position.set(tgt.x, 0.03 + i * 0.005, tgt.z);
+      const ol = tgt ? outlines.get(tgt.id) : undefined;
+      if (ol && !ol.group.visible) ol.set(ELF_LOOKS[i]!.hat);
       pr.scale.setScalar(0.8 + Math.sin(elapsed * 6) * 0.05);
       // 전선 끝을 들고 있으면 같은 표시 단자 발밑에 고리(어디에 끼울지)
       const c = held?.id.startsWith('plug-') ? (held.id.slice(5) as WireColor) : null;

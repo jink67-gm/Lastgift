@@ -17,6 +17,7 @@ import { chapter, type ChapterId, type MemoryId } from '../data/chapters';
 import { BAG, FINALE_BOUNDS, SANTA_SPOT, STOCKING } from '../data/finale';
 import { SLEIGH } from '../data/plaza';
 import { ELF_LOOKS } from '../data/elves';
+import { createOutline } from '../scene/outline';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
 import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../save/store';
@@ -215,6 +216,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   globe.group.visible = false;
   globe.group.scale.setScalar(ELF_SCALE * 0.95);
   scene.add(globe.group);
+  const globeOutline = createOutline(globe.group, 0.03); // 집을 수 있을 만큼 가까우면 테두리가 빛난다
   // 사진 카드(요정 손에 작은 흰 카드)
   const cards = PLAYERS.map(() => {
     const c = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.28), new THREE.MeshStandardMaterial({ color: '#fbf8f0' }));
@@ -422,6 +424,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     santa.look?.(0);
     santa.animate(elapsed, false);
     const checked = stockingChecked(state);
+    globeOutline.set(null);
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       let yaw = p.facing;
@@ -446,6 +449,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       const ring = rings[i]!;
       const tgt = a.kind === 'peek' ? STOCKING : a.kind === 'openBag' ? BAG : a.kind === 'deliver' ? SANTA_SPOT : a.kind === 'take' && state.globe ? state.globe : null;
       ring.visible = !!tgt;
+      if (a.kind === 'take' && !globeOutline.group.visible) globeOutline.set(ELF_LOOKS[i]!.hat);
       if (tgt) ring.position.set(tgt.x, 0.03 + i * 0.005, tgt.z);
       ring.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.06);
     });
