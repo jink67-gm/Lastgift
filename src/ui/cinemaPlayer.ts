@@ -1,7 +1,8 @@
 // 미리 렌더한 영상(애니메이션) 재생기: 그림책(Storybook)과 같은 모양으로 쓴다(시각·건너뛰기·끝).
 // 영상을 못 틀면(파일 없음·코덱 없음·몇 초 동안 시작 못 함) 넘겨받은 그림책으로 바로 바꾼다.
-// 소리 없음(대사·자막 없는 영상), 그래서 음소거 자동 재생이 늘 허용된다.
+// 대사·자막은 없고 배경 음악만 있다. 게임 소리가 켜져 있으면 소리와 함께 틀고, 브라우저가 소리 있는 자동 재생을 막으면 소리 없이 튼다.
 import type { Storybook } from './storybook';
+import { sfxState } from '../audio/sfx';
 
 const CSS = `
 #storybook{position:fixed;inset:0;z-index:40;background:#000;display:grid;place-items:center}
@@ -52,9 +53,18 @@ export function createCinemaPlayer(doc: Document, name: string, fallback: () => 
   };
   video.addEventListener('error', fail, true);
   video.addEventListener('ended', () => (done = true));
-  void video.play().catch(() => {
-    /* 자동 재생이 막혀도 기다렸다가 그림책으로 */
-  });
+  const playMuted = () => {
+    video.muted = true;
+    void video.play().catch(() => {
+      /* 자동 재생이 막혀도 기다렸다가 그림책으로 */
+    });
+  };
+  if (sfxState().muted) playMuted();
+  else {
+    video.muted = false;
+    video.volume = 0.8;
+    void video.play().catch(playMuted);
+  }
   const skip = () => {
     if (book) book.skip();
     done = true;
