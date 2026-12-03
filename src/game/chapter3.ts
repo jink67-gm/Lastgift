@@ -5,6 +5,7 @@
 //   대문 안쪽 자리에 공을 내려놓으면 3장 완료(기억 3). 민재·식구의 입양 장면은 05b(사람은 사용자 에셋).
 import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
+import { elvesSeen } from '../scene/sightline';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
@@ -923,44 +924,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
         if (ending >= 0) ending = t;
       },
       /** 끝 장면: 보이는 식구(눈높이)에서 각 요정(발·허리·머리)까지 가리는 것이 없는지(요정마다 true = 들킴) */
-      seenByFamily: () => {
-        const ray = new THREE.Raycaster();
-        const eye = new THREE.Vector3(), p = new THREE.Vector3(), d = new THREE.Vector3();
-        space.root.updateMatrixWorld(true);
-        return elves.map((e) =>
-          [minjae, mom, dad].some((v) => {
-            if (!v.root.visible) return false;
-            // 눈높이: 머리 뼈가 있으면 그 자리, 없으면(기본 도형) 지금 자세의 맨 위에서 조금 아래
-            v.root.updateMatrixWorld(true);
-            const hb = v.root.getObjectByName('Head');
-            if (hb) hb.getWorldPosition(eye).add(new THREE.Vector3(0, 0.1, 0));
-            else {
-              const bx = new THREE.Box3().setFromObject(v.root);
-              eye.copy(v.root.position).setY(bx.max.y - v.height * 0.1);
-            }
-            // 엉덩이·머리·모자 끝·두 손(뼈 자리)
-            const pts: THREE.Vector3[] = [];
-            e.root.updateMatrixWorld(true);
-            // three.js는 뼈 이름의 '.'을 지운다(Hand.L → HandL)
-            for (const n of ['Hips', 'Head', 'HandL', 'HandR']) {
-              const b = e.root.getObjectByName(n);
-              if (b) pts.push(b.getWorldPosition(new THREE.Vector3()));
-            }
-            const head = e.root.getObjectByName('Head');
-            if (head) pts.push(head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.35, 0))); // 모자 끝(뼈는 크기가 달라 월드 높이로)
-            if (!pts.length) pts.push(e.root.position.clone().setY(e.root.position.y + 0.6));
-            return pts.some((q) => {
-              p.copy(q);
-              d.subVectors(p, eye);
-              const len = d.length();
-              ray.set(eye, d.normalize());
-              ray.far = len;
-              const clear = ray.intersectObject(space.root, true).filter((x) => (x.object as THREE.Mesh).isMesh && x.object.visible).length === 0;
-              return clear;
-            });
-          }),
-        );
-      },
+      seenByFamily: () => elvesSeen(elves.map((e) => e.root), [minjae, mom, dad], [space.root]),
       lane: (x: number, z: number) => toLane({ x, z }),
       world: (s: number, t: number) => W(s, t),
       restarts: () => state.restarts,

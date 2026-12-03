@@ -85,6 +85,20 @@ export const ORNAMENTS = [
   { s: 28.8, t: 5.8, r: 0.75, color: '#d23a3a' },
 ] as const;
 
+/** 할머니네 정원 살림(놀이 길을 막지 않게 둘레에): 종류, 자리, 부딪힘 반지름(0이면 없음) */
+export const GARDEN_PROPS: readonly { kind: 'bench' | 'snowman' | 'sled' | 'lantern' | 'snowPile' | 'presents' | 'feeder'; s: number; t: number; r: number; yaw?: number }[] = [
+  { kind: 'bench', s: 33.4, t: -6.2, r: 1.0 },
+  { kind: 'snowman', s: 31.4, t: 7.6, r: 0.8 },
+  { kind: 'sled', s: 22.6, t: 9.7, r: 0.7, yaw: 1.4 },
+  { kind: 'lantern', s: 34.2, t: -2.2, r: 0.3 },
+  { kind: 'lantern', s: 34.2, t: 5.2, r: 0.3 },
+  { kind: 'feeder', s: 30.4, t: -9.4, r: 0.3 },
+  { kind: 'snowPile', s: 15.4, t: -8.8, r: 0 },
+  { kind: 'snowPile', s: 34.0, t: 9.4, r: 0 },
+  { kind: 'presents', s: TREE.s + 1.6, t: TREE.t - 1.4, r: 0 },
+  { kind: 'presents', s: TREE.s + 1.9, t: TREE.t + 1.0, r: 0 },
+];
+
 /** 할머니가 삼각대에 올려 둔 사진기(정원문 안쪽, 트리를 본다) */
 export const TRIPOD = { s: 16.2, t: 1.9 };
 
@@ -118,6 +132,7 @@ function walls(): Collider[] {
   c.push(laneCircle(TREE.s, TREE.t, TREE.r));
   for (const o of ORNAMENTS) c.push(laneCircle(o.s, o.t, o.r * 0.9));
   c.push(laneCircle(TRIPOD.s, TRIPOD.t, 0.35));
+  for (const g of GARDEN_PROPS) if (g.r > 0) c.push(laneCircle(g.s, g.t, g.r));
   for (const sw of Object.values(SWITCHES)) c.push(laneCircle(sw.s, sw.t, 0.3));
   return c;
 }

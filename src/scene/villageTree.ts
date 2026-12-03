@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export const VILLAGE_TREE = { height: 9.6, baseR: 2.3 } as const; // 가지 끝·장식 공이 화단 판정(반지름 3.2) 안에 들게
 
 /** 고른 난수(같은 모양이 나오게) */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -16,7 +16,7 @@ function rng(seed: number): () => number {
 }
 
 /** 가지 층 하나: 위는 뾰족, 아래 가장자리는 가지 끝이 번갈아 처지고 튀어나온다 */
-function tierGeometry(r: number, h: number, tips: number, rand: () => number): THREE.BufferGeometry {
+export function tierGeometry(r: number, h: number, tips: number, rand: () => number): THREE.BufferGeometry {
   const geo = new THREE.ConeGeometry(r, h, tips * 4, 5, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
@@ -43,7 +43,7 @@ function tierGeometry(r: number, h: number, tips: number, rand: () => number): T
  * 층 윗면에 얹힌 눈: 층 가장자리 쪽 띠(위 층에 가려지지 않는 부분)에 얹힌다. 층 표면의 물결(가지 끝·골)을 그대로 따라가고,
  * 아래 가장자리는 가지 끝에서 조금 더 흘러내린다
  */
-function snowGeometry(r: number, h: number, tips: number, rand: () => number): THREE.BufferGeometry {
+export function snowGeometry(r: number, h: number, tips: number, rand: () => number): THREE.BufferGeometry {
   const e0 = 0.6, e1 = 0.84; // 꼭대기에서 잰 띠의 위·아래(층 높이 비율)
   const geo = new THREE.CylinderGeometry(r * e0, r * e1, h * (e1 - e0), tips * 4, 3, true);
   geo.translate(0, h / 2 - h * (e0 + e1) / 2, 0);
@@ -67,7 +67,7 @@ function snowGeometry(r: number, h: number, tips: number, rand: () => number): T
 
 /** 둥근 빛 번짐 무늬(전구 빛무리·별 후광). 한 번만 만든다 */
 let glowTex: THREE.Texture | null = null;
-function glowTexture(): THREE.Texture {
+export function glowTexture(): THREE.Texture {
   if (glowTex) return glowTex;
   if (typeof document === 'undefined') return (glowTex = new THREE.Texture()); // 시험(노드) 환경
   const cv = document.createElement('canvas');
@@ -85,7 +85,7 @@ function glowTexture(): THREE.Texture {
 }
 
 /** 꼭대기 별(다섯 뿔, 두께 있게) */
-function starGeometry(r: number): THREE.BufferGeometry {
+export function starGeometry(r: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
     const a = Math.PI / 2 + (i * Math.PI) / 5;

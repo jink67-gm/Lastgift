@@ -86,7 +86,7 @@ function dogBox(): THREE.Group {
 }
 
 /** 울타리에 기대 놓은 작은 썰매 */
-function leaningSled(): THREE.Group {
+export function leaningSled(): THREE.Group {
   const g = new THREE.Group();
   const deck = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 1.5), std('#c43a30'));
   deck.position.set(0, 0.75, 0);

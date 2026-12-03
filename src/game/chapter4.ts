@@ -6,6 +6,7 @@
 //   할머니·아이들·사진 장면은 05d(사람은 임시 모형, 인물 에셋을 받으면 교체).
 import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
+import { elvesSeen } from '../scene/sightline';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
@@ -49,6 +50,8 @@ const testParams = new URLSearchParams(location.search);
 const CAMERA_PITCH = (testParams.has('test') && testParams.get('pitch') ? Number(testParams.get('pitch')) : 30) * (Math.PI / 180);
 const ELF_SCALE = 1.2;
 const VIEW_K = 1.0;
+/** 정원 안에서는 조금 더 다가간다(넓은 정원에서 요정이 작아 보이지 않게) */
+const VIEW_K_GARDEN = 0.88;
 const SIM_DT = 1 / 60;
 /** 처음 몇 초: 담장길에서 담장 너머 불 꺼진 트리 꼭대기까지 한 화면 */
 const ESTABLISH = { ...W(10, 0), viewH: 30, sec: 3.0 };
@@ -104,7 +107,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
   const guest = net?.role === 'guest';
   const solo = params.has('solo');
   /** 이 시도의 요정들(1인 연습 하나, 한 기기 둘, 여러 기기는 방장이 시작할 때 정한 2~4명) */
-  const PLAYERS: readonly string[] = solo ? ['p0'] : net ? net.slots : ['p0', 'p1'];
+  const PLAYERS: readonly string[] = solo ? ['p0'] : net ? net.slots : params.has('test') && params.get('elves') === '4' ? ['p0', 'p1', 'p2', 'p3'] : ['p0', 'p1'];
   /** 이 기기가 움직이는 요정 */
   const ME = net?.me ?? 'p0';
   const touchDevice = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -740,7 +743,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
       const pts: Pt[] = state.players.filter((p) => p.connected).map((p) => ({ x: p.x, z: p.z }));
       want = frameFor(pts, goalOf(), aspect, CAMERA_YAW, CAMERA_PITCH);
       const held = deadZone(camTarget, want);
-      want = { ...want, x: held.x, z: held.z, viewH: want.viewH * VIEW_K };
+      want = { ...want, x: held.x, z: held.z, viewH: want.viewH * (state.entered ? VIEW_K_GARDEN : VIEW_K) };
     }
     const safe = touchDevice ? (0.1 * viewH) / Math.sin(CAMERA_PITCH) / Math.SQRT2 : 0;
     const tx = Math.max(CH4_BOUNDS.minX, Math.min(CH4_BOUNDS.maxX, want.x + safe));
@@ -854,10 +857,11 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
     const k = ezf(t / 2.0);
     const tree = W(TREE.s, TREE.t);
     const back = new THREE.Vector3(space.tripod.x - tree.x, 0, space.tripod.z - tree.z).normalize();
-    const eye = space.tripod.clone().addScaledVector(back, 3.2).add(new THREE.Vector3(0, 2.6, 0));
+    // 멀찍이 물러나 트리 꼭대기 별까지 다 들어오게(발전기·연결판은 아래 가장자리에 작게)
+    const eye = space.tripod.clone().addScaledVector(back, 6.5).add(new THREE.Vector3(0, 4.2, 0));
     const from = endFrom ?? (endFrom = camera.position.clone());
     endCam.position.set(from.x + (eye.x - from.x) * k, from.y + (eye.y - from.y) * k, from.z + (eye.z - from.z) * k);
-    endCam.lookAt(tree.x, 3.2 + 1.0 * ezf((t - 2) / 3), tree.z);
+    endCam.lookAt(tree.x, 3.4 + 1.2 * ezf((t - 2) / 3), tree.z);
     endCam.aspect = aspect;
     endCam.updateProjectionMatrix();
     snow.update(frame, tree.x, tree.z, 24);
@@ -885,6 +889,10 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
         net?.emit([e]);
       },
       endBeat: () => (ending >= 0 ? treeEndBeat(ending) : null),
+      /** 들키지 않기: 할머니·아이들 눈에 보이는 요정(요정마다 참/거짓) */
+      seenByFamily: () => elvesSeen(elves.map((e) => e.root), [grandma, ...kids], [space.root]),
+      /** 할머니 사진기(렌즈 앞, 사진과 같은 자리)에 찍히는 요정 */
+      seenByCamera: () => elvesSeen(elves.map((e) => e.root), [], [space.root, grandma.root, ...kids.map((k) => k.root)], [photoCam.position.clone()]),
       seekEnding: (t: number) => {
         if (ending >= 0) ending = t;
       },

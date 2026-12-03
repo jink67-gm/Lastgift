@@ -21,6 +21,8 @@ type Hook = {
   ending(): number;
   endBeat(): string | null;
   seekEnding(t: number): void;
+  seenByFamily(): boolean[];
+  seenByCamera(): boolean[];
   intro(): { envelope: number | null; t: number; photos: boolean };
   skipIntro(): void;
   timer(): number | null;
@@ -167,6 +169,10 @@ test('4장 끝: 아이들·할머니가 트리 앞에서 브이 → 찰칵 → �
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page);
   await H(page, (h) => h.debugStage('charged'));
+  // 검사가 제대로 보는지: 사진기 바로 앞 요정은 찍힌다
+  await place(page, 'p0', 18.5, 1.9);
+  await page.waitForTimeout(300);
+  expect((await H(page, (h) => h.seenByCamera()))[0]).toBe(true);
   await place(page, 'p0', 24.0, -8.2);
   await place(page, 'p1', 24.0, 8.2);
   await page.waitForTimeout(300);
@@ -175,12 +181,18 @@ test('4장 끝: 아이들·할머니가 트리 앞에서 브이 → 찰칵 → �
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 0.3, null, { timeout: 10_000 });
   const beats: string[] = [];
-  for (const t of [2, 4.6, 7, 8.8, 11, 13.5, 16]) {
+  const seen: string[] = [];
+  for (const t of [2, 3.6, 4.6, 6, 7, 8.8, 10, 11, 12.4, 13.05, 13.5, 16]) {
     await page.evaluate((t) => (window as unknown as { __lastgift: Hook }).__lastgift.seekEnding(t), t);
     await page.waitForTimeout(200);
     beats.push((await H(page, (h) => h.endBeat()))!);
+    // 들키지 않기: 아이들·할머니가 들어온 뒤로는 누구 눈에도, 할머니 사진기에도 요정이 보이지 않는다
+    const r = await H(page, (h) => ({ f: h.seenByFamily(), c: h.seenByCamera() }));
+    if (r.f.some(Boolean)) seen.push(`${t}: 사람 ${JSON.stringify(r.f)}`);
+    if (t >= 3.6 && r.c.some(Boolean)) seen.push(`${t}: 사진기 ${JSON.stringify(r.c)}`);
   }
-  expect(beats).toEqual(['lights', 'kids', 'grandma', 'timer', 'pose', 'photo', 'overlay']);
+  expect([...new Set(beats)]).toEqual(['lights', 'kids', 'grandma', 'timer', 'pose', 'photo', 'overlay']);
+  expect(seen).toEqual([]);
   await expect(page.locator('#photo-stack')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
