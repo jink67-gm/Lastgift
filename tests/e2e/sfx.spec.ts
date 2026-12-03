@@ -10,7 +10,7 @@ async function open(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as { __lastgiftSfx?: unknown }).__lastgiftSfx);
 }
 
-test('첫 키로 소리가 켜지고, 공을 집으면 집기 소리 · 소리 끔이면 나지 않는다', async ({ page }) => {
+test('첫 키로 소리가 켜지고, 공을 집으면 집기 소리 · 소리 끔이면 던지기 소리가 나지 않는다', async ({ page }) => {
   await open(page);
   expect(await sfx(page, (s) => s.state().running)).toBe(false); // 누르기 전에는 꺼져 있다(브라우저 규칙)
   await page.keyboard.press('KeyE'); // 1P는 공 옆에서 시작: E = 집기
@@ -18,15 +18,15 @@ test('첫 키로 소리가 켜지고, 공을 집으면 집기 소리 · 소리 �
   expect(await sfx(page, (s) => s.state().running)).toBe(true);
   expect(await sfx(page, (s) => s.log().filter((e) => e.name === 'pick' && e.played).length)).toBe(1);
 
-  // 설정 → 소리 끔 → 내려놓기 소리는 기록만 되고 나지 않는다
+  // 설정 → 소리 끔 → 두 번째 E(친구에게 던지기) 소리는 기록만 되고 나지 않는다
   await page.locator('#settings-btn').click();
   await page.locator('[data-k="muted"] [data-v="true"]').click();
   await page.locator('#settings-panel .close').click();
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => (window as unknown as { __lastgift: { ch3(): { ball: { carriedBy: string | null } } } }).__lastgift.ch3().ball.carriedBy === null, null, { timeout: 5_000 });
-  const drop = await sfx(page, (s) => s.log().filter((e) => e.name === 'drop'));
-  expect(drop.length).toBeGreaterThan(0);
-  expect(drop.every((e) => e.muted && !e.played)).toBe(true);
+  const thrown = await sfx(page, (s) => s.log().filter((e) => e.name === 'throw'));
+  expect(thrown.length).toBeGreaterThan(0);
+  expect(thrown.every((e) => e.muted && !e.played)).toBe(true);
   // 다시 열어도 끔이 유지된다(이 기기 설정)
   await open(page);
   expect(await sfx(page, (s) => s.state().muted)).toBe(true);
