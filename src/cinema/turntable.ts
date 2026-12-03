@@ -16,20 +16,26 @@ export function startTurntable(models: Models): void {
   const sun = new THREE.DirectionalLight('#fff3e2', 2.2);
   sun.position.set(2, 5, 6);
   scene.add(sun);
-  const views: [number, YunaClip, number][] = [[0, 'Idle', -2.4], [Math.PI / 2, 'Idle', -0.8], [Math.PI, 'Idle', 0.8], [0.35, 'DrawSeated', 2.4]];
+  const views: [number, YunaClip, number][] = [[0, 'Idle', -4], [Math.PI / 2, 'Walk', -2.4], [0, 'Wave', -0.8], [Math.PI, 'WindowLook', 0.8], [0.35, 'DrawSeated', 2.4], [0, 'ShowSketch', 4]];
   const ys = views.map(([rot, clip, x]) => {
     const y = createYuna(models)!;
     y.root.rotation.y = rot;
     y.root.position.x = x;
-    y.play(clip, { fade: 0 });
+    y.play(clip, { fade: 0, once: clip === 'ShowSketch' });
     scene.add(y.root);
     return y;
   });
   if (new URLSearchParams(location.search).has('toon')) toonify(scene);
   const cam = new THREE.PerspectiveCamera(30, 1.5, 0.1, 100);
-  cam.position.set(0, 1.7, 11.5);
+  cam.position.set(0, 1.7, 15.5);
   cam.lookAt(0, 1.45, 0);
-  for (let i = 0; i < 20; i++) for (const y of ys) y.update(1 / 30);
-  renderer.render(scene, cam);
-  (window as unknown as Record<string, unknown>).__cinemaReady = true;
+  for (let i = 0; i < 75; i++) for (const y of ys) y.update(1 / 30);
+  // 스케치북 텍스처는 따로 불러오므로 잠깐 더 그린 뒤 준비 완료
+  const t0 = performance.now();
+  const loop = () => {
+    renderer.render(scene, cam);
+    if (performance.now() - t0 < 1500) requestAnimationFrame(loop);
+    else (window as unknown as Record<string, unknown>).__cinemaReady = true;
+  };
+  loop();
 }
