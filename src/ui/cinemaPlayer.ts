@@ -6,7 +6,7 @@ import { sfxState } from '../audio/sfx';
 
 const CSS = `
 #storybook{position:fixed;inset:0;z-index:40;background:#000;display:grid;place-items:center}
-#storybook video{width:100vw;height:56.25vw;max-height:100vh;max-width:177.78vh;object-fit:contain;background:#000}
+#storybook video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #storybook button{position:fixed;right:16px;bottom:16px;font:700 18px system-ui,sans-serif;color:#fff;background:rgba(40,40,40,.85);
   border:3px solid #fff;border-radius:28px;padding:10px 20px;cursor:pointer;min-height:48px}
 `;

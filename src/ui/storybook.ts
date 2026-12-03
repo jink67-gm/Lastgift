@@ -389,7 +389,7 @@ export function drawStory(g: CanvasRenderingContext2D, t: number, W = 960, H = 5
 const CSS = `
 body.cutscene #controls, body.cutscene .offscreen-mark, body.cutscene .jiu-map { display: none !important; }
 #storybook { position: fixed; inset: 0; z-index: 36; background: #070b16; display: grid; place-items: center; }
-#storybook canvas { width: min(100vw, 177.7vh); height: auto; aspect-ratio: 16/9; display: block; }
+#storybook canvas { width: min(100vw, 177.7vh); width: min(100dvw, 177.7dvh); max-height: 100dvh; height: auto; aspect-ratio: 16/9; display: block; }
 #storybook button { position: fixed; z-index: 37; right: calc(env(safe-area-inset-right) + 16px); bottom: calc(env(safe-area-inset-bottom) + 16px);
   min-width: 132px; min-height: 52px; padding: 0 20px; border-radius: 26px; border: 3px solid #fff; cursor: pointer;
   background: rgba(27,36,51,0.78); color: #fff; font: 700 18px/1 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }

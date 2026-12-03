@@ -368,7 +368,7 @@ export function porchGroundY(position: { x: number; z: number }): number {
 }
 
 export const GARDEN_PATH = [
-  P(YARD.front - 0.4, 8.6), P(45.6, 10.1), P(49, 7.4), P(52.5, 3.2), P(55.2, 1.3), P(YARD.back - PORCH_STEPS[0].depth - 0.15, 0),
+  P(YARD.front - 0.4, 8.6), P(45.8, 9.4), P(49, 7.4), P(52.5, 3.2), P(55.2, 1.3), P(YARD.back - PORCH_STEPS[0].depth - 0.15, 0),
 ];
 
 /** 엄폐물 생김새 */
@@ -380,8 +380,6 @@ export const YARD_BENCH = { width: 2.28, depth: 1.16, height: 1.46 };
 export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: number; r: number }[] = [
   // 눈뭉치를 뭉치는 큰 눈더미: 대문 앞에서 마당 가운데 쪽으로 옮겼다(2026-12-02)
   { id: 'entrySnow', kind: 'snowbank', s: 48.2, t: 3.6, r: 1.2 },
-  // 대문 바로 안쪽 작은 눈더미(2026-12-03): 창에서 대문까지 탁 트여 들어서자마자 들켰다. 들어와 앉아 숨고, 첫 눈뭉치를 뭉친다
-  { id: 'gateSnow', kind: 'snowbank', s: 46.0, t: 7.8, r: 1.3 },
   { id: 'snowman', kind: 'snowman', s: 54.9, t: -7.3, r: 0.85 },
   { id: 'treeA', kind: 'tree', s: 50.6, t: 13.7, r: 0.95 }, // 창가 앞 틈 옆
   { id: 'westDrift', kind: 'snowbank', s: 57.7, t: -9.3, r: 0.98 },
@@ -390,6 +388,19 @@ export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: numbe
   { id: 'logs', kind: 'logs', s: 52.4, t: 5.6, r: 1.1 }, // 열린 마당의 두 번째 엄폐물
   { id: 'westBench', kind: 'bench', s: 50.9, t: -4.8, r: 0.96 },
 ];
+
+/**
+ * 대문 → 첫 눈더미(entrySnow) 뒤까지 앉아서 가는 길(2026-12-03 사용자 결정): 여기서는 앉아 있으면 창에서 안 보인다.
+ * 유나가 늘 창밖을 보니, 이 길이 없으면 대문으로 들어서자마자 들킨다. 골목 좌표 캡슐(a → b, 반지름 r)
+ */
+export const ENTRY_CRAWL = { a: { s: YARD.front, t: (YARD.gate[0] + YARD.gate[1]) / 2 }, b: { s: 46.6, t: 3.8 }, r: 1.45 };
+export function inEntryCrawl(p: { x: number; z: number }): boolean {
+  const { s, t } = toLane(p);
+  const { a, b, r } = ENTRY_CRAWL;
+  const ds = b.s - a.s, dt = b.t - a.t;
+  const u = Math.max(0, Math.min(1, ((s - a.s) * ds + (t - a.t) * dt) / (ds * ds + dt * dt)));
+  return Math.hypot(s - (a.s + ds * u), t - (a.t + dt * u)) <= r;
+}
 
 /** 창 바로 아래(유나가 내려다보지 못하는 곳) */
 export const BLIND = { s0: YARD.back - 1.5, t0: YUNA_WINDOW.t - 2.0, t1: YUNA_WINDOW.t + 2.0 };

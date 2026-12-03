@@ -379,7 +379,7 @@ export function createClipView(doc: Document, o: { file: string; base: string; d
   root.id = 'clip';
   root.style.cssText = 'position:fixed;inset:0;z-index:40;background:#070b16;display:grid;place-items:center;opacity:0;transition:opacity 0.6s';
   const box = doc.createElement('div');
-  box.style.cssText = 'position:relative;width:min(100vw,177.8vh);aspect-ratio:16/9';
+  box.style.cssText = 'position:relative;width:min(100vw,177.8vh);width:min(100dvw,177.8dvh);aspect-ratio:16/9';
   const cv = doc.createElement('canvas');
   cv.width = 1280;
   cv.height = 720;
@@ -452,7 +452,7 @@ export function createMemoryView(doc: Document, memories: readonly MemoryDef[], 
   const root = doc.createElement('div');
   root.id = 'memory';
   root.style.cssText =
-    'position:fixed;left:50%;top:50%;width:min(78vh,78vw);aspect-ratio:1;transform:translate(-50%,-50%) scale(0.2);border-radius:50%;overflow:hidden;z-index:33;pointer-events:none;opacity:0;background:#1c2a52;' +
+    'position:fixed;left:50%;top:50%;width:min(78vh,78vw);width:min(78dvh,78dvw);aspect-ratio:1;transform:translate(-50%,-50%) scale(0.2);border-radius:50%;overflow:hidden;z-index:33;pointer-events:none;opacity:0;background:#1c2a52;' +
     (opts.low ? 'box-shadow:0 0 0 6px rgba(255,255,255,0.55)' : 'box-shadow:0 0 0 6px rgba(255,255,255,0.55),0 0 60px 20px rgba(200,230,255,0.35)');
   const cv = doc.createElement('canvas');
   cv.width = cv.height = S;

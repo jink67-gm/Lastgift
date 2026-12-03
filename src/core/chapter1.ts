@@ -45,6 +45,7 @@ import {
   inPorch,
   porchGroundY,
   inYunasYard,
+  inEntryCrawl,
   toLane,
 } from '../data/chapter1';
 
@@ -225,6 +226,8 @@ export function hiddenFromWindow(p: { x: number; z: number; crouching?: boolean 
   if (!inYunasYard(p)) return true;
   const { s, t } = toLane(p);
   if (s >= BLIND.s0 && t >= BLIND.t0 && t <= BLIND.t1) return true;
+  // 대문에서 첫 눈더미까지는 앉아서 가면 안 들킨다
+  if (p.crouching && inEntryCrawl(p)) return true;
   return behindCover(s, t, YUNA_EYE, !!p.crouching);
 }
 
