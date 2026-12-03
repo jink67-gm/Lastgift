@@ -47,7 +47,7 @@ async function startPage(models: Models, page: number, opts?: Opts): Promise<voi
 // 영상 촬영(개발용): ?cinema=intro1 — 미리 렌더하는 애니메이션 장면(scripts/render-cinema.mjs가 프레임을 뽑는다)
 const cinema = q.get('cinema');
 if (cinema) {
-  void Models.load(['yuna', 'jiwoo', 'littleElf', 'santa']).then(async (models) => {
+  void Models.load(['yuna', 'jiwoo', 'littleElf', 'santa', 'minjae']).then(async (models) => {
     loading.remove();
     {
       const { onWhaleArt } = await import('./ui/storybook');

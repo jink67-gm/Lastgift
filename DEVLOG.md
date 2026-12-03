@@ -1386,3 +1386,12 @@ STEP 04를 넷으로 나눴다: 04-1 에셋 적용(이번) / 04-2 0장 선물 �
 - 한 기기 둘이: 1P WASD 이동·E 행동·C/왼쪽 Shift 앉기·F 던지기(1장), 2P 방향키 이동·Enter 행동·오른쪽 Shift/. 앉기·/ 던지기(1장).
   2P의 행동 아이콘도 화면 아래에 따로(색 점으로 누구인지) 보인다. 0·1·2·3·4장·끝에서 2P가 할 수 있는 행동을 그때그때 보여 준다.
 - 확인: 단위 205 통과, 브라우저 시험 시작 화면·키보드 18 통과.
+
+## 2026-12-03 — 민재 에셋 적용(3장 끝 장면)
+
+- 사용자가 준 `Minjae.glb`(v2, 키 3.30, 동작 9개)를 `public/models/custom/minjae.glb`로. 원본은 `assets-src/custom/Minjae.glb`.
+- `createPerson(models,'minjae')`가 에셋이 있으면 에셋을 쓴다. 장면 코드는 그대로이고, 자세가 동작으로 바뀐다:
+  걷기 → Walk, 쪼그려 앉기 → CrouchBall(손 뻗으면 RollBall), 손짓 → Beckon, 손 흔들기 → Wave, 손 뻗기 → Reach, 안기 → Hug, 고개 숙임 → LookDown.
+  물그릇은 Hand.R 뼈를 따라간다. 못 불러오면 예전 기본 도형.
+- 화면 점검: `?cinema=turntable&who=minjae`(동작 아홉 개 나란히).
+- 확인: 3장·에셋 브라우저 시험 8 통과, 끝 장면 촬영(물그릇·안기) 오류 없음.

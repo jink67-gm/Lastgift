@@ -19,6 +19,8 @@ export const MODEL_FILES = {
   yuna: 'custom/yuna.glb',
   // 지우: 사용자가 준 에셋(Idle·Walk·Wave·Point·ShowCard, 카드 포함)
   jiwoo: 'custom/jiwoo.glb',
+  // 민재(3장): 사용자가 준 에셋(Idle·Walk·Wave·LookDown·CrouchBall·RollBall·Beckon·Reach·Hug)
+  minjae: 'custom/minjae.glb',
   cabinWall: 'kenney-holiday/cabin-wall.glb',
   cabinCorner: 'kenney-holiday/cabin-corner.glb',
   cabinDoorway: 'kenney-holiday/cabin-doorway.glb',

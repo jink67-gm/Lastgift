@@ -52,7 +52,82 @@ export interface PersonView {
 
 const mat = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
 
-export function createPerson(_models: Models, role: PersonRole): PersonView {
+/** 민재 에셋(custom/minjae.glb)의 동작 */
+export type MinjaeClip = 'Idle' | 'Walk' | 'Wave' | 'LookDown' | 'CrouchBall' | 'RollBall' | 'Beckon' | 'Reach' | 'Hug';
+/** 한 번만 하고 마지막 자세를 지키는 동작 */
+const MINJAE_ONCE: readonly MinjaeClip[] = ['CrouchBall', 'RollBall', 'Reach', 'Hug'];
+
+/** 자세(임시 모형 말) → 민재 에셋 동작 */
+export function minjaeClip(p: PersonPose): MinjaeClip {
+  if (p.walk > 0) return 'Walk';
+  if (p.armL === 'hug' || p.armR === 'hug') return 'Hug';
+  if (p.crouch > 0.3) return p.armR === 'reach' || p.armL === 'reach' ? 'RollBall' : 'CrouchBall';
+  if (p.armR === 'beckon' || p.armL === 'beckon') return 'Beckon';
+  if (p.armR === 'wave' || p.armL === 'wave') return 'Wave';
+  if (p.armR === 'reach' || p.armL === 'reach') return 'Reach';
+  if (p.look > 0.3) return 'LookDown';
+  return 'Idle';
+}
+
+/** 민재: 사용자가 준 에셋(발바닥 가운데 원점, +Z 정면, 키 3.3). 자세를 동작으로 바꿔 튼다 */
+function createMinjaeModel(models: Models): PersonView | null {
+  const model = models.clone('minjae');
+  if (!model) return null;
+  const root = new THREE.Group();
+  root.name = 'minjae';
+  root.add(model);
+  model.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = new Map(models.animations('minjae').map((c) => [c.name, mixer.clipAction(c)]));
+  const head = model.getObjectByName('Head') ?? null;
+  const hands = { L: model.getObjectByName('Hand.L') ?? model, R: model.getObjectByName('Hand.R') ?? model };
+  let current: THREE.AnimationAction | undefined;
+  let currentName = '';
+  let lastT: number | null = null;
+  let turnNow = 0;
+  const play = (clip: MinjaeClip, speed = 1) => {
+    const a = actions.get(clip);
+    if (!a) return;
+    a.timeScale = speed;
+    if (clip === currentName) return;
+    const once = MINJAE_ONCE.includes(clip);
+    a.reset();
+    a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+    a.clampWhenFinished = once;
+    a.play();
+    if (current) a.crossFadeFrom(current, 0.3, false);
+    current = a;
+    currentName = clip;
+  };
+  play('Idle');
+  const _q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  return {
+    root,
+    height: PERSON_HEIGHT.minjae,
+    pose(p, t) {
+      const dt = lastT === null ? 0 : Math.max(0, Math.min(0.1, t - lastT));
+      lastT = t;
+      play(minjaeClip(p));
+      mixer.update(dt);
+      // 고개 돌리기: 동작 위에 얹는다
+      turnNow += ((p.turn ?? 0) - turnNow) * Math.min(1, dt * 6);
+      if (head && Math.abs(turnNow) > 1e-3) head.quaternion.premultiply(_q.setFromAxisAngle(up, turnNow));
+    },
+    hand(side, out) {
+      root.updateMatrixWorld(true);
+      return hands[side].getWorldPosition(out);
+    },
+  };
+}
+
+export function createPerson(models: Models, role: PersonRole): PersonView {
+  if (role === 'minjae') {
+    const m = createMinjaeModel(models);
+    if (m) return m;
+  }
   const H = PERSON_HEIGHT[role];
   const L = LOOKS[role];
   const k = H / 4; // 비율 단위
