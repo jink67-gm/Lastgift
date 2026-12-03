@@ -5,7 +5,11 @@ import { seg, type Span } from './prologue';
 
 export const ADOPTION = {
   /** 요정들이 손을 떼고 대문 쪽으로 물러선다. 콩이는 공 둘레를 빙빙 */
-  elvesBack: [0.4, 2.6] as Span,
+  elvesBack: [0.4, 2.4] as Span,
+  /** 그동안 콩이가 공을 코로 굴려 마당 안쪽으로(대문 문짝이 닫힐 자리를 비운다) */
+  settleRoll: [0.6, 2.4] as Span,
+  /** 요정들이 대문 밖으로 나가 문짝 둘을 반쯤 닫고 그 뒤에 쪼그려 숨는다(식구들에게 들키지 않게). 가운데 틈은 콩이만 지나간다 */
+  gateShut: [2.3, 3.1] as Span,
   /** 현관문이 열리고 민재가 나와 공 앞까지 걸어온다 */
   door: [3.0, 3.7] as Span,
   minjaeOut: [3.6, 5.8] as Span,
@@ -37,7 +41,7 @@ export const ADOPTION = {
   /** 요정이 귀 뒤를 긁어 주자 그제야 민재에게 달려간다 */
   scratch: [28.8, 30.2] as Span,
   toMinjae: [30.2, 31.6] as Span,
-  /** 민재가 한 팔로 콩이를 안고 다른 손으로 요정들에게 손을 흔든다 */
+  /** 민재가 콩이를 안고 대문 쪽을 갸웃 바라본다(아무도 없다). 문짝 뒤 요정들이 콩이에게 몰래 손을 흔든다 */
   hug: [31.4, 32.4] as Span,
   wave: [32.2, 36.0] as Span,
   end: 36.0,

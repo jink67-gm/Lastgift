@@ -16,6 +16,7 @@ type Hook = {
   ending(): number;
   adoption(): { t: number; beat: string | null };
   seekEnding(t: number): void;
+  seenByFamily(): boolean[];
   restarts(): number;
   lane(x: number, z: number): { s: number; t: number };
   debugPlace(id: string, s: number, t: number, f: number): void;
@@ -92,7 +93,7 @@ test('3장 완료: 공을 든 채 민재네 대문 안쪽 자리에 들어가면
   expect((await H(page, (h) => h.ch3Events())).filter((e) => e.type === 'complete').length).toBe(1);
 });
 
-test('3장 끝 장면: 민재가 나와 콩이를 맞고, 장갑에 볼을 비빈 뒤 안긴다(끝까지 오류 없이)', async ({ page }) => {
+test('3장 끝 장면: 민재가 나와 콩이를 맞고, 장갑에 볼을 비빈 뒤 안긴다(끝까지 오류 없이, 요정은 식구들에게 들키지 않는다)', async ({ page }) => {
   test.setTimeout(60_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -104,11 +105,16 @@ test('3장 끝 장면: 민재가 나와 콩이를 맞고, 장갑에 볼을 비�
   await hold(page, ['KeyW'], 700);
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 0.5, null, { timeout: 10_000 });
   const beats: string[] = [];
-  for (const t of [1, 4.5, 7, 10, 14, 20, 24, 28, 33]) {
+  const seen: string[] = [];
+  for (const t of [1, 4.5, 7, 10, 14, 15.5, 16, 20, 24, 28, 30, 33, 35]) {
     await page.evaluate((t) => (window as unknown as { __lastgift: Hook }).__lastgift.seekEnding(t), t);
     await page.waitForTimeout(150);
-    beats.push((await H(page, (h) => h.adoption())).beat!);
+    const b = (await H(page, (h) => h.adoption())).beat!;
+    if (beats.at(-1) !== b) beats.push(b);
+    // 민재네 식구 눈에 요정이 보이면 안 된다(요정들은 반쯤 닫은 대문 문짝 뒤에 숨는다)
+    if (t >= 3.6 && (await H(page, (h) => h.seenByFamily())).some(Boolean)) seen.push(String(t));
   }
+  expect(seen).toEqual([]);
   expect(beats).toEqual(['settle', 'minjae', 'greet', 'ball', 'family', 'blanket', 'ballIn', 'glove', 'hug']);
   await expect(page.locator('body')).toHaveClass(/cutscene/);
   expect(errors).toEqual([]);

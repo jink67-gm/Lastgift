@@ -105,7 +105,8 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   const net = opts?.net;
   const guest = net?.role === 'guest';
   /** 이 시도의 요정들(한 기기 둘, 여러 기기는 방장이 시작할 때 정한 2~4명) */
-  const PLAYERS: readonly string[] = net ? net.slots : ['p0', 'p1'];
+  // (시험 모드 &elves=4: 한 기기에서 넷 — 끝 장면 숨는 자리 점검용, 나머지 둘은 서 있기만)
+  const PLAYERS: readonly string[] = net ? net.slots : new URLSearchParams(location.search).has('test') && new URLSearchParams(location.search).get('elves') === '4' ? ['p0', 'p1', 'p2', 'p3'] : ['p0', 'p1'];
   /** 이 기기가 움직이는 요정 */
   const ME = net?.me ?? 'p0';
   const host = document.getElementById('game')!;
@@ -544,8 +545,10 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     }
     const S0 = scene0;
     const D = space.doorLane;
-    const B0 = S0.ball;
     const L = (s0: number, t0: number) => ({ s: s0, t: t0 });
+    // 공: 콩이가 마당 안쪽으로 조금 굴려 둔 자리(대문 문짝이 닫히는 자리를 비운다)
+    const Bstart = S0.ball;
+    const B0 = L(Math.max(Bstart.s, BALL_SPOT.s + 0.8), Bstart.t);
     const mix = (a: { s: number; t: number }, b: { s: number; t: number }, k: number) => L(a.s + (b.s - a.s) * k, a.t + (b.t - a.t) * k);
     const yawTo = (a: { s: number; t: number }, b: { s: number; t: number }) => {
       const pa = W(a.s, a.t), pb = W(b.s, b.t);
@@ -569,45 +572,50 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     const bowlAt = L(D.s - 0.25, D.t - 0.55);
     const blanketAt = L(D.s - 0.3, D.t + 0.25);
     const ballDoor = L(D.s - 0.15, D.t + 0.3);
-    const dadAt = L(B0.s - 1.5, B0.t - 1.35);
-    const momAt = L(B0.s - 1.2, B0.t + 1.45);
+    const dadAt = L(B0.s - 0.8, B0.t - 1.45);
+    const momAt = L(B0.s - 0.2, B0.t + 1.35);
     const dadEnd = L(D.s - 1.2, D.t + 3.0);
     const momEnd = L(D.s - 0.9, D.t + 1.3);
     const gs = ALLEY.s1, gt = ALLEY.t;
-    const E = [L(gs - 0.7, gt + 0.2), L(gs - 0.9, gt + 1.7), L(gs - 1.8, gt - 0.9), L(gs - 2.0, gt + 2.0)]; // 요정이 물러선 자리(대문 바로 밖 골목: 떠나려는 참)
+    // 요정이 숨는 자리: 대문 바로 밖, 반쯤 닫은 문짝 뒤(현관에서 보면 문짝에 가린다). 가운데 틈(골목 가운데)은 비운다
+    // (문짝 사이 틈으로는 깔때기처럼 보이므로 골목 양옆 판자 울타리에 바짝 붙는다)
+    // 문짝에 바짝 붙을수록 키 큰 어른이 문짝 너머로 내려다봐도 안 보인다
+    const E = [L(gs - 0.35, gt - 2.0), L(gs - 0.35, gt + 2.0), L(gs - 0.4, gt - 1.5), L(gs - 0.4, gt + 1.5)];
     const gi = S0.glove;
     const glove = E[gi]!;
-    const kongiAtElf = L(glove.s + 1.02, glove.t + (gi % 2 === 0 ? 0.15 : -0.15));
+    // 콩이는 문짝 틈으로 빠져나와 장갑 요정 옆에 선다
+    const gap = L(gs + 0.95, gt);
+    const kongiAtElf = L(glove.s + 0.2, glove.t + (glove.t < gt ? 0.75 : -0.75));
+    /** 문짝 틈을 지나는 길: a → 틈 → b(k 0~1) */
+    const viaGap = (a: { s: number; t: number }, b: { s: number; t: number }, kk: number) => (kk < 0.55 ? mix(a, gap, kk / 0.55) : mix(gap, b, (kk - 0.55) / 0.45));
+    const hiding = t >= A.gateShut[0];
 
-    // ── 요정: 대문 쪽으로 물러섰다가, 콩이가 공을 밀어 넣으면 떠나려고 돌아선다 ──
+    // ── 요정: 대문 밖으로 물러나 문짝을 반쯤 닫고 그 뒤에 쪼그려 숨는다(식구들에게 들키지 않게) ──
+    //   골목 안으로 더 물러나면 문짝 틈으로 보이므로 끝까지 문짝 뒤에서 기다린다
     elves.forEach((e, i) => {
       const from = S0.elves[i]!;
-      const kb = k(A.elvesBack);
-      let pos = mix(from, E[i]!, kb);
-      let walking = inSpan(A.elvesBack);
-      // 장갑을 내밀지 않는 요정은 먼저 몇 걸음 떠났다가(골목 쪽) 콩이가 안기면 돌아본다
-      const away = L(E[i]!.s - 2.4, E[i]!.t);
-      if (i !== gi && t >= A.turnBack[0]) {
-        pos = mix(E[i]!, away, k([A.turnBack[0], A.toElf[1]]));
-        walking = t < A.toElf[1];
-      }
-      // 떠나려 돌아선다(대문 쪽) → 장갑 요정은 콩이가 오면 다시 돌아본다
+      const pos = mix(from, E[i]!, k(A.elvesBack));
+      const walking = inSpan(A.elvesBack);
+      // 떠나려 돌아선다(골목 쪽) → 장갑 요정은 콩이가 오면 다시 돌아본다
       const leaving = t >= A.turnBack[0];
       const backTo = i === gi && t >= A.toElf[1] - 0.3 && t < A.toMinjae[0] + 0.4;
       let yaw = walking ? yawTo(from, E[i]!) : yawTo(E[i]!, L(D.s, D.t));
       if (leaving && !backTo) yaw = yawTo(E[i]!, L(28, E[i]!.t));
       if (backTo) yaw = yawTo(glove, kongiAtElf);
-      if (t >= A.hug[0]) yaw = yawTo(pos, nearDoor); // 손 흔드는 민재를 본다
+      if (t >= A.hug[0]) yaw = yawTo(pos, nearDoor); // 문짝 틈으로 콩이를 안은 민재를 엿본다
       put(e.root, pos, yaw);
       const rubbing = i === gi && (inSpan(A.rub) || inSpan(A.scratch));
-      e.animate(elapsed, walking, { carry: rubbing && inSpan(A.rub) ? 'light' : 'none', act: 0, tired: false, span: 0.3 });
-      if (i === gi && inSpan(A.scratch)) e.act?.('Interact');
+      // 문짝을 닫은 뒤로는 쪼그려 숨어 있다(들키지 않게)
+      e.animate(elapsed, walking, { carry: rubbing && inSpan(A.rub) ? 'light' : 'none', act: 0, tired: false, span: 0.3, crouch: hiding && t >= A.gateShut[1] - 0.2 });
+      if (inSpan(A.gateShut) && i < 2) e.act?.('Interact'); // 앞의 둘이 문짝을 민다
+      else if (i === gi && inSpan(A.scratch)) e.act?.('Interact');
       else if (t >= A.wave[0] + 0.4) e.act?.('Wave');
       else e.act?.(null);
     });
 
     // ── 현관문·사람 ──
     space.setDoor(t < A.ballIn[1] + 6 ? k(A.door) : 1);
+    space.setGate(0.9 * k(A.gateShut)); // 거의 닫아 가운데에 콩이만 빠져나갈 틈을 남긴다
     const ph = (sp: number) => elapsed * sp;
     // 민재
     let mPos = doorOut;
@@ -649,7 +657,8 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     } else {
       mPos = nearDoor;
       mYaw = yawTo(nearDoor, glove);
-      mPose = { ...STAND, crouch: 0.75 * k(A.hug), armL: 'hug', armR: t >= A.wave[0] ? 'wave' : 'down', look: -0.15 };
+      // 콩이를 안고, 콩이가 다녀온 대문 쪽을 갸웃 본다(아무도 없다)
+      mPose = { ...STAND, crouch: 0.75 * k(A.hug), armL: 'hug', armR: 'down', look: -0.15, turn: t >= A.wave[0] ? 0.25 * Math.sin(Math.min(1, at(t, A.wave) * 2) * Math.PI) : 0 };
     }
     minjae.root.visible = t >= A.minjaeOut[0] - 0.2;
     put(minjae.root, mPos, mYaw);
@@ -709,7 +718,7 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       const kk = k([A.bowlGive[1], A.bowlGive[1] + 1.6]);
       oPos = mix(L(D.s - 0.9, D.t + 0.6), momEnd, kk);
       oYaw = yawTo(oPos, glove);
-      oPose = { ...STAND, walk: kk > 0 && kk < 1 ? ph(1.5) : 0, armL: t >= A.wave[0] + 0.8 ? 'wave' : 'down' };
+      oPose = { ...STAND, walk: kk > 0 && kk < 1 ? ph(1.5) : 0 };
     }
     put(mom.root, oPos, oYaw);
     mom.pose(oPose, elapsed);
@@ -738,11 +747,12 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
 
     // ── 공 ──
     let bPos = B0;
-    if (inSpan(A.roll)) bPos = mix(B0, BR, ez(at(t, A.roll)));
+    if (t < A.settleRoll[1]) bPos = mix(Bstart, B0, k(A.settleRoll));
+    else if (inSpan(A.roll)) bPos = mix(B0, BR, ez(at(t, A.roll)));
     else if (t >= A.roll[1] && t < A.nudge[0]) bPos = BR;
     else if (inSpan(A.nudge)) bPos = mix(BR, B0, ez(Math.max(0, (at(t, A.nudge) - 0.35) / 0.65)));
     else if (t >= A.ballIn[0]) bPos = mix(B0, ballDoor, ez(at(t, A.ballIn)));
-    const rolled = t >= A.roll[0] ? Math.hypot(bPos.s - B0.s, bPos.t - B0.t) : 0;
+    const rolled = Math.hypot(bPos.s - Bstart.s, bPos.t - Bstart.t);
     {
       const w = W(bPos.s, bPos.t);
       placeOnGround(ball, w.x, w.z);
@@ -757,10 +767,10 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     if (t < A.bow[0]) {
       // 공 둘레를 빙빙 → 돌기를 멈추고 민재 쪽 자리로
       const spin = elapsed * 1.6;
-      const around = L(B0.s + Math.cos(spin) * 1.1, B0.t + Math.sin(spin) * 1.1);
+      const around = L(bPos.s + Math.cos(spin) * 1.1, bPos.t + Math.sin(spin) * 1.1);
       const kk = k([A.minjaeOut[1] - 1.2, A.bow[0]]);
       kPos = mix(around, K, kk);
-      kYaw = kk > 0.5 ? yawTo(kPos, M) : yawTo(around, L(B0.s + Math.cos(spin + 0.3) * 1.1, B0.t + Math.sin(spin + 0.3) * 1.1));
+      kYaw = kk > 0.5 ? yawTo(kPos, M) : yawTo(around, L(bPos.s + Math.cos(spin + 0.3) * 1.1, bPos.t + Math.sin(spin + 0.3) * 1.1));
       clip = kk > 0.95 ? 'Idle' : 'Walk';
       kSpeed = 1.6;
     } else if (t < A.crouch[0]) {
@@ -798,8 +808,9 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       hd = 0;
     } else if (t < A.rub[0]) {
       const stop = L(ballDoor.s - 0.6, ballDoor.t);
-      kPos = mix(stop, kongiAtElf, k(A.toElf));
-      kYaw = yawTo(stop, kongiAtElf);
+      const kk = k(A.toElf);
+      kPos = viaGap(stop, kongiAtElf, kk);
+      kYaw = kk < 0.55 ? yawTo(stop, gap) : yawTo(gap, kongiAtElf);
       clip = 'Gallop';
       kSpeed = 1.1;
     } else if (t < A.toMinjae[0]) {
@@ -819,8 +830,9 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     } else {
       // 민재에게 달려가 안긴다
       const by = L(nearDoor.s - 0.35, nearDoor.t + 0.65);
-      kPos = mix(kongiAtElf, by, k(A.toMinjae));
-      kYaw = t < A.toMinjae[1] ? yawTo(kongiAtElf, by) : yawTo(by, glove);
+      const kk = k(A.toMinjae);
+      kPos = viaGap(kongiAtElf, by, kk);
+      kYaw = t < A.toMinjae[1] ? (kk < 0.55 ? yawTo(kongiAtElf, gap) : yawTo(gap, by)) : yawTo(by, glove);
       clip = t < A.toMinjae[1] ? 'Gallop' : 'Idle';
       hd = t >= A.hug[0] ? -0.5 : 0;
     }
@@ -858,7 +870,8 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     // 옆에서 낮게: 엎드려 인사·올려다보기·공 주고받기
     { at: ADOPTION.bow[0] - 0.4, get: (c) => ({ p: V3(c.B0.s - 0.3, c.B0.t - 5.6, 1.5), q: V3(c.B0.s, c.B0.t, 1.1), fov: 38 }) },
     // 마당에서 현관 쪽 넓게: 손짓·식구·담요·물그릇
-    { at: ADOPTION.beckon[0], get: (c) => ({ p: V3(c.D.s - 10.5, c.D.t - 2.4, 3.4), q: V3(c.D.s - 2.6, c.D.t, 1.6), fov: 44 }) },
+    //   (대문 안쪽에서 집 쪽으로: 맨 앞에 콩이, 양옆에 식구, 뒤에 현관)
+    { at: ADOPTION.beckon[0], get: (c) => ({ p: V3(c.B0.s - 4.2, c.B0.t - 0.2, 3.4), q: V3(c.B0.s + 2.8, c.B0.t - 0.4, 1.0), fov: 50 }) },
     // 공이 문 안으로
     { at: ADOPTION.ballIn[0], get: (c) => ({ p: V3(c.D.s - 7.6, c.D.t - 0.6, 4.0), q: V3(c.D.s - 1.0, c.D.t + 0.4, 0.9), fov: 46 }) },
     // 장갑에 볼 비비기: 요정 눈높이에서 가까이
@@ -900,6 +913,45 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       adoption: () => ({ t: ending, beat: ending >= 0 ? adoptionBeat(ending) : null }),
       seekEnding: (t: number) => {
         if (ending >= 0) ending = t;
+      },
+      /** 끝 장면: 보이는 식구(눈높이)에서 각 요정(발·허리·머리)까지 가리는 것이 없는지(요정마다 true = 들킴) */
+      seenByFamily: () => {
+        const ray = new THREE.Raycaster();
+        const eye = new THREE.Vector3(), p = new THREE.Vector3(), d = new THREE.Vector3();
+        space.root.updateMatrixWorld(true);
+        return elves.map((e) =>
+          [minjae, mom, dad].some((v) => {
+            if (!v.root.visible) return false;
+            // 눈높이: 머리 뼈가 있으면 그 자리, 없으면(기본 도형) 지금 자세의 맨 위에서 조금 아래
+            v.root.updateMatrixWorld(true);
+            const hb = v.root.getObjectByName('Head');
+            if (hb) hb.getWorldPosition(eye).add(new THREE.Vector3(0, 0.1, 0));
+            else {
+              const bx = new THREE.Box3().setFromObject(v.root);
+              eye.copy(v.root.position).setY(bx.max.y - v.height * 0.1);
+            }
+            // 엉덩이·머리·모자 끝·두 손(뼈 자리)
+            const pts: THREE.Vector3[] = [];
+            e.root.updateMatrixWorld(true);
+            // three.js는 뼈 이름의 '.'을 지운다(Hand.L → HandL)
+            for (const n of ['Hips', 'Head', 'HandL', 'HandR']) {
+              const b = e.root.getObjectByName(n);
+              if (b) pts.push(b.getWorldPosition(new THREE.Vector3()));
+            }
+            const head = e.root.getObjectByName('Head');
+            if (head) pts.push(head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.35, 0))); // 모자 끝(뼈는 크기가 달라 월드 높이로)
+            if (!pts.length) pts.push(e.root.position.clone().setY(e.root.position.y + 0.6));
+            return pts.some((q) => {
+              p.copy(q);
+              d.subVectors(p, eye);
+              const len = d.length();
+              ray.set(eye, d.normalize());
+              ray.far = len;
+              const clear = ray.intersectObject(space.root, true).filter((x) => (x.object as THREE.Mesh).isMesh && x.object.visible).length === 0;
+              return clear;
+            });
+          }),
+        );
       },
       lane: (x: number, z: number) => toLane({ x, z }),
       world: (s: number, t: number) => W(s, t),

@@ -141,6 +141,8 @@ export interface Ch3Scene {
   spot: THREE.Object3D;
   /** 현관문 열림(0 닫힘 ~ 1 활짝, 바깥으로) */
   setDoor(open: number): void;
+  /** 대문 닫기(0 활짝 ~ 1 닫힘): 끝 장면에서 요정들이 반쯤 닫고 숨는다 */
+  setGate(shut: number): void;
   /** 현관 문간 가운데(길 좌표 s, t): 사람이 드나드는 곳 */
   doorLane: { s: number; t: number };
   update(t: number): void;
@@ -240,8 +242,9 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   root.add(edgeFence(models, W(FENCES.yard.s, -PATH_HALF), W(FENCES.yard.s, FENCES.yard.gate[0]), undefined, fwd));
   root.add(edgeFence(models, W(FENCES.yard.s, FENCES.yard.gate[1]), W(FENCES.yard.s, PATH_HALF), undefined, fwd));
 
-  // 민재네 대문(열려 있다): 기둥 둘 + 활짝 젖힌 문 두 짝
+  // 민재네 대문(열려 있다): 기둥 둘 + 활짝 젖힌 문 두 짝(끝 장면에서 요정들이 반쯤 닫고 그 뒤에 숨는다)
   const leafW = (FENCES.yard.gate[1] - FENCES.yard.gate[0]) / 2 - 0.15;
+  const leaves: { mesh: THREE.Mesh; t: number; inward: number }[] = [];
   for (const [i, t] of FENCES.yard.gate.entries()) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, TOWN.fence + 0.9, 0.4), wood);
     post.position.copy(at(FENCES.yard.s, t, (TOWN.fence + 0.9) / 2));
@@ -249,13 +252,27 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
     const cap = new THREE.Mesh(roundedBox(0.55, 0.16, 0.55), snowMat);
     cap.position.copy(at(FENCES.yard.s, t, TOWN.fence + 0.98));
     root.add(cap);
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, TOWN.fence * 0.85, 0.08), plank);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, TOWN.fence * 0.98, 0.08), plank);
     const dir = i === 0 ? -1 : 1;
     // 마당 안쪽으로 젖혀 마당 울타리와 나란히
-    leaf.position.copy(at(FENCES.yard.s + 0.15, t + dir * (leafW / 2 + 0.1), TOWN.fence * 0.45));
+    leaf.position.copy(at(FENCES.yard.s + 0.15, t + dir * (leafW / 2 + 0.1), TOWN.fence * 0.52));
     leaf.rotation.y = YAW.forward;
     root.add(leaf);
+    leaves.push({ mesh: leaf, t, inward: -dir });
   }
+  /** 대문 닫기(0 활짝 젖힘 ~ 1 닫힘): 문짝이 기둥을 축으로 마당 안쪽으로 돈다 */
+  const setGate = (g: number) => {
+    const phi = Math.PI * (1 - g); // 닫힘에서 마당 쪽으로 벌어진 각
+    for (const l of leaves) {
+      const hs = FENCES.yard.s + 0.12, r = leafW / 2 + 0.1;
+      const mid = at(hs + Math.sin(phi) * r, l.t + l.inward * Math.cos(phi) * r, TOWN.fence * 0.52);
+      const end = at(hs + Math.sin(phi) * 2 * r, l.t + l.inward * Math.cos(phi) * 2 * r);
+      const hinge = at(hs, l.t);
+      l.mesh.position.copy(mid);
+      l.mesh.rotation.set(0, Math.atan2(-(end.z - hinge.z), end.x - hinge.x), 0);
+    }
+  };
+  setGate(0);
 
   // 민재네 집(코드로 지은 집: 베란다·빨간 문·돌출 창·전구줄) + 현관 매트 + 문 앞 불빛
   const house = buildMinjaeHouse();
@@ -324,6 +341,7 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
     porch,
     spot,
     doorLane: { s: YARD_BACK, t: doorT },
+    setGate,
     setDoor(open) {
       house.setDoor(open);
     },

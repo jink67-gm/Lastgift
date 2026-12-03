@@ -82,7 +82,8 @@ function createMinjaeModel(models: Models): PersonView | null {
   const mixer = new THREE.AnimationMixer(model);
   const actions = new Map(models.animations('minjae').map((c) => [c.name, mixer.clipAction(c)]));
   const head = model.getObjectByName('Head') ?? null;
-  const hands = { L: model.getObjectByName('Hand.L') ?? model, R: model.getObjectByName('Hand.R') ?? model };
+  // three.js는 뼈 이름의 '.'을 지운다(Hand.R → HandR)
+  const hands = { L: model.getObjectByName('HandL') ?? model, R: model.getObjectByName('HandR') ?? model };
   let current: THREE.AnimationAction | undefined;
   let currentName = '';
   let lastT: number | null = null;
