@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PLAZA_DRESSING, PLAZA_PROPS, WORKSHOP, type Prop } from '../data/plaza';
+import { inCollect } from '../data/chapter0';
 import { FENCE_SCALE, KENNEY_HOUSE_SCALE, MAILBOX_SCALE, TOWN } from '../data/townScale';
 import type { Models } from './models';
 import { warmPool } from './winterLight';
@@ -653,6 +654,7 @@ function pavingRings(): THREE.Group {
         const d = Math.hypot(x - cx, z - cz) / pr;
         if (d > 1 || rand() < d * 0.75) continue; // 가장자리로 갈수록 눈에 덮여 듬성듬성
         if (Math.hypot(x, z) < 3.5 || Math.hypot(x, z) > 15.2) continue;
+        if (inCollect({ x, z }, -0.6)) continue; // 0장 모으는 곳 깔개 밑은 비운다(돌판이 비스듬한 사진기에서 깔개 위로 비친다)
         const sides = 6 + Math.floor(rand() * 3);
         const geo = new THREE.CircleGeometry(0.33 + rand() * 0.04, sides);
         geo.applyMatrix4(flat);

@@ -244,9 +244,8 @@ export function createMarkers(): MarkerView {
       }
   }, 1024);
   tex.anisotropy = 4;
-  const rugMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.95, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.22, depthWrite: false,
-    // 바닥 돌판 얼룩(polygonOffset -1)이 비스듬한 사진기에서 깔개 위로 비치지 않게 더 앞으로
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const rugMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.95, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.22, depthWrite: false });
+  // 깔개 밑에는 바닥 돌판 얼룩을 깔지 않는다(plazaDressing). 깔개를 polygonOffset으로 당기면 그 위에 선 요정 발목이 잘렸다
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.3, W + 0.3), rugMat);
   rug.rotation.x = -Math.PI / 2;
   rug.position.y = 0.034; // 다진 눈 얼룩(바닥 무늬)보다 위
