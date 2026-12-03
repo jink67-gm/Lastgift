@@ -7,10 +7,12 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { gripPos, needsSwap, type SewingInput } from '../core/sewing';
-import { createSorting, planAction, step, type SortAction, type SortEvent, type SortState } from '../core/sorting';
+import { createSorting, fixAllParts, onIce, planAction, revealAll, step, type SortAction, type SortEvent, type SortState } from '../core/sorting';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
 import { PLAZA_BOUNDS, PLAZA_DRESSING, PLAZA_PROPS } from '../data/plaza';
-import { CH0, COLLECT, SORT_GIFTS } from '../data/chapter0';
+import { CH0, COLLECT, DIG, ICE, PARTS, SHAKE, SNOW_SOURCES, SORT_GIFTS, THROW } from '../data/chapter0';
+import { createDigMound, createIcePatch, createPart, createPlayFx, createSnowball, createSnowHeap } from '../scene/ch0Play';
+import { playSfx } from '../audio/sfx';
 import { ELF_LOOKS } from '../data/elves';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
@@ -69,6 +71,12 @@ function iconOf(a: SortAction): ActionIcon {
   if (a.kind === 'drop') return 'drop';
   if (a.kind === 'blocked') return 'blocked';
   if (a.kind === 'sewing') return a.sub.kind === 'none' ? 'none' : sewingIcon(a.sub.kind);
+  if (a.kind === 'dig') return 'dig';
+  if (a.kind === 'shake') return 'shake';
+  if (a.kind === 'give') return 'give';
+  if (a.kind === 'snowball') return 'snowball';
+  if (a.kind === 'throw') return 'throw';
+  if (a.kind === 'bell') return 'bell';
   return 'none';
 }
 
@@ -118,7 +126,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   scene.add(markers.root);
   // 썰매에서 떨어진 물건이 미끄러진 자국: 자국 끝에 주울 물건이 있다
   const sleighAt = PLAZA_PROPS.find((p) => p.kind === 'sleigh')!;
-  const skidTrails = createSkidTrails(sleighAt, [...SORT_GIFTS, CH0.crateStart]);
+  const skidTrails = createSkidTrails(sleighAt, [...SORT_GIFTS.filter((g) => g.id !== SHAKE.item), ...PARTS, CH0.crateStart]);
   scene.add(skidTrails);
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 700);
@@ -247,6 +255,47 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       return [g.id, { v, outline, span }] as const;
     }),
   );
+  // 썰매 부품 셋(도토에게 가져다준다)
+  for (const q of PARTS) {
+    const v = createPart(q.kind);
+    v.scale.setScalar(ELF_SCALE / 1.2);
+    scene.add(v);
+    const span = holdSpan(v, ELF_SCALE);
+    gifts.set(q.id, { v, outline: createOutline(v, 0.035), span });
+  }
+  // 놀거리: 스케치북이 묻힌 눈더미 · 눈뭉치 더미 · 얼음판 · 눈가루와 반짝이
+  const digMound = createDigMound(0.95);
+  digMound.root.position.set(DIG.x, 0, DIG.z);
+  scene.add(digMound.root);
+  for (const src of SNOW_SOURCES.slice(1)) {
+    const h = createSnowHeap(src.r);
+    h.position.set(src.x, 0, src.z);
+    scene.add(h);
+  }
+  const ice = createIcePatch(ICE.r);
+  ice.position.set(ICE.x, 0.03, ICE.z);
+  scene.add(ice);
+  const fx = createPlayFx(scene);
+  const handBalls = PLAYERS.map(() => {
+    const b = createSnowball();
+    b.visible = false;
+    scene.add(b);
+    return b;
+  });
+  /** 반응이 시작된 때(elapsed): 눈사람·트리·도토·산타·요정·노점 흔들림, 떨어지는 색연필, 튀어나온 스케치북, 고친 부품 */
+  const react = new Map<string, number>();
+  const ballSpin = new THREE.Quaternion();
+  const ballLast = { x: NaN, z: NaN };
+  // 도토 곁 고리(부품을 든 요정이 있을 때) · 남은 부품 고리(선물·재봉틀을 다 모으고 부품만 남으면)
+  const dotoRing = createTargetRing();
+  dotoRing.scale.setScalar(1.8);
+  scene.add(dotoRing);
+  const partRings = PARTS.map(() => {
+    const r = createTargetRing();
+    r.scale.setScalar(1.3);
+    scene.add(r);
+    return r;
+  });
 
   // 산타(썰매 앞쪽을 받친다)·도토(썰매 날을 살핀다)·콩이(프롤로그 사진에서만). 광장의 기본 도형 산타는 숨긴다
   const plainSanta = plaza.getObjectByName('santa');
@@ -301,6 +350,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       cargo: [
         { v: crate, to: { x: CH0.crateStart.x, z: CH0.crateStart.z, facing: CH0.crateStart.yaw - Math.PI / 2 }, heavy: true },
         ...SORT_GIFTS.map((g) => ({ v: gifts.get(g.id)!.v, to: { x: g.x, z: g.z, facing: 0 } })),
+        ...PARTS.map((q) => ({ v: gifts.get(q.id)!.v, to: { x: q.x, z: q.z, facing: 0.6 } })),
       ],
       // 모으는 곳·골목 그림 표지판·썰매 자국: 떨어진 뒤에 보인다(그 전에는 그림·아이콘이 하나도 없다)
       showGround: (on) => {
@@ -395,6 +445,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     if (e.type === 'sewing' && (e.event.type === 'grab' || e.event.type === 'release')) actAt.set(e.event.playerId, elapsed);
     if (e.type === 'sewing' && e.event.type === 'lift') for (const q of sort.sewing.players) if (q.holding !== null) actAt.set(q.id, elapsed);
     if (e.type === 'sorted') markers.flash();
+    playEvent(e);
     // 다섯 물건이 모두 제자리 → 0장 완료(1장 최초 체크포인트 저장)
     if (e.type === 'complete') {
       run.dispatch({ type: 'completeChapter', at: performance.now(), chapterId: 0 });
@@ -402,6 +453,71 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       if (sto.story) window.setTimeout(() => sto.next(), ENDING.next * 1000);
     }
   }
+
+  /** 놀거리 사건 → 화면 반응(소리는 sfxEvent가 낸다) */
+  function playEvent(e: SortEvent): void {
+    const Y = ELF_SCALE;
+    if (e.type === 'dig') {
+      fx.puff(DIG.x, 0.5, DIG.z, 12, 1.8);
+      actAt.set(e.playerId, elapsed);
+    } else if (e.type === 'revealed') {
+      react.set('revealed', elapsed);
+      fx.sparkle(DIG.out.x, 0.4, DIG.out.z, 14);
+    } else if (e.type === 'shake') {
+      react.set('stall', elapsed);
+      actAt.set(e.playerId, elapsed);
+      fx.puff(SHAKE.top.x, SHAKE.top.y + 0.1, SHAKE.top.z, 8, 1.0);
+    } else if (e.type === 'fell') {
+      react.set('fell', elapsed);
+    } else if (e.type === 'roll') {
+      fx.puff(sort.items.find((i) => i.id === e.itemId)!.x, 0.1, sort.items.find((i) => i.id === e.itemId)!.z, 6, 1.0);
+    } else if (e.type === 'fixed') {
+      react.set(`fixed:${e.itemId}`, elapsed);
+      react.set('doto', elapsed);
+      actAt.set(e.playerId, elapsed);
+    } else if (e.type === 'snowball') {
+      actAt.set(e.playerId, elapsed);
+      const src = SNOW_SOURCES.reduce((a, b) => (Math.hypot(b.x - pos(e.playerId).x, b.z - pos(e.playerId).z) < Math.hypot(a.x - pos(e.playerId).x, a.z - pos(e.playerId).z) ? b : a));
+      fx.puff(src.x, 0.3, src.z, 6, 1.0);
+    } else if (e.type === 'throw') {
+      actAt.set(e.playerId, elapsed);
+      const t = e.target;
+      const y = t === null ? 0.06 : t === 'tree' ? 2.4 : t === 'santa' ? 1.9 : t === 'snowman' ? 1.2 : t === 'doto' ? 0.85 * Y : t === 'wall' ? 0.8 : 0.9 * Y;
+      const from = new THREE.Vector3(e.from.x, 0.95 * Y, e.from.z);
+      const to = new THREE.Vector3(e.to.x, y, e.to.z);
+      fx.throwBall(from, to, from.distanceTo(to) / THROW.speed, () => {
+        fx.puff(to.x, to.y, to.z, 12, 1.4);
+        playSfx('drop');
+        if (t === 'tree') {
+          react.set('tree', elapsed);
+          playSfx('chime');
+          for (let k = 0; k < 3; k++) fx.puff((Math.random() - 0.5) * 2.4, 2.6 + k * 0.5, (Math.random() - 0.5) * 2.4, 6, 0.6);
+        } else if (t === 'snowman' || t === 'doto' || t === 'santa') react.set(t, elapsed);
+        else if (t && t.startsWith('elf:')) react.set(t, elapsed);
+      });
+    } else if (e.type === 'bell') {
+      react.set('tree', elapsed);
+      actAt.set(e.playerId, elapsed);
+      for (let k = 0; k < 4; k++) fx.sparkle(Math.cos(k * 1.6) * 1.4, 2.0 + k * 0.6, Math.sin(k * 1.6) * 1.4, 4, 0.45);
+    }
+  }
+  const pos = (id: string) => sort.sewing.players.find((p) => p.id === id) ?? { x: 0, z: 0 };
+  /** 반응 시작 뒤 지난 초(없으면 큰 값) */
+  const since = (k: string) => elapsed - (react.get(k) ?? -99);
+  /** 맞았을 때 통 튀는 높이(0.6초) */
+  const hop = (k: string, h = 0.35) => {
+    const t = since(k);
+    return t >= 0 && t < 0.6 ? Math.sin((t / 0.6) * Math.PI) * h : 0;
+  };
+  /** 흔들림 각도(감쇠, sec초) */
+  const wobble = (k: string, amp: number, sec = 0.9, fq = 22) => {
+    const t = since(k);
+    return t >= 0 && t < sec ? Math.sin(t * fq) * amp * (1 - t / sec) : 0;
+  };
+  const snowmanObj = plaza.getObjectByName('snowman');
+  const treeObj = plaza.getObjectByName('tree');
+  const stallObj = plaza.getObjectByName('stall');
+  const stallYaw = stallObj?.rotation.y ?? 0;
 
   /** 프롤로그가 끝났다(또는 건너뛰었다): 산타·도토는 제자리, 팀 시계가 흐르고 광장 전체 구도부터 */
   function startPlay(): void {
@@ -433,6 +549,68 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   };
   const hl = new THREE.Vector3();
   const hr = new THREE.Vector3();
+
+  /** 땅에 있는 물건 중 특별한 자리: 눈더미 속·차양 위·떨어지는 중·튀어나온 순간·굴러가는 공·썰매에 단 부품 */
+  function placeSpecial(it: SortState['items'][number], v: THREE.Object3D): void {
+    if (it.id === DIG.item) {
+      if (sort.dig > 0) v.visible = false;
+      else {
+        const t = since('revealed');
+        if (t >= 0 && t < 0.5) {
+          const k = t / 0.5;
+          v.position.set(DIG.x + (DIG.out.x - DIG.x) * k, Math.sin(k * Math.PI) * 0.8, DIG.z + (DIG.out.z - DIG.z) * k);
+          v.rotation.x = (1 - k) * 2.5;
+        }
+      }
+    } else if (it.id === SHAKE.item) {
+      if (sort.shake > 0) {
+        v.position.set(SHAKE.top.x, SHAKE.top.y + Math.abs(wobble('stall', 0.06, 0.6, 30)), SHAKE.top.z);
+        v.rotation.z = 0.15 + wobble('stall', 0.3, 0.6, 30);
+      } else {
+        const t = since('fell');
+        if (t >= 0 && t < 0.55) {
+          const k = t / 0.55;
+          v.position.set(SHAKE.top.x + (SHAKE.drop.x - SHAKE.top.x) * k, SHAKE.top.y * (1 - k * k) + Math.sin(k * Math.PI) * 0.4, SHAKE.top.z + (SHAKE.drop.z - SHAKE.top.z) * k);
+          v.rotation.z = k * 4;
+          if (!react.has('fellLanded') || (react.get('fellLanded') ?? 0) < (react.get('fell') ?? 0)) {
+            if (k > 0.9) {
+              react.set('fellLanded', elapsed);
+              fx.puff(SHAKE.drop.x, 0.1, SHAKE.drop.z, 10, 1.2);
+            }
+          }
+        }
+      }
+    } else if (it.id === 'ball') {
+      // 굴러가면 구른 거리만큼 돈다
+      if (!Number.isNaN(ballLast.x)) {
+        const dx = it.x - ballLast.x, dz = it.z - ballLast.z, d = Math.hypot(dx, dz);
+        if (d > 1e-4 && d < 1) ballSpin.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(dz / d, 0, -dx / d), d / 0.2));
+      }
+      ballLast.x = it.x;
+      ballLast.z = it.z;
+      v.quaternion.copy(ballSpin);
+    } else if (it.part && it.sorted) {
+      // 고친 부품: 도토 손에서 썰매의 제자리로(0.7초), 그 뒤 거기 붙어 있다
+      const q = PARTS.find((p) => p.id === it.id)!;
+      const t = since(`fixed:${it.id}`);
+      const k = Math.min(1, Math.max(0, t / 0.7));
+      const from = { x: CH0.dotoFix.x, y: 0.7, z: CH0.dotoFix.z };
+      v.position.set(from.x + (q.mount.x - from.x) * k, from.y + (q.mount.y - from.y) * k + Math.sin(k * Math.PI) * 0.6, from.z + (q.mount.z - from.z) * k);
+      if (t >= 0.7 && t < 0.7 + 1 / 60 + 0.05 && !react.has(`mounted:${it.id}`)) {
+        react.set(`mounted:${it.id}`, elapsed);
+        fx.sparkle(q.mount.x, q.mount.y, q.mount.z, 16, 0.6);
+      }
+      if (q.kind === 'lantern') {
+        const glass = v.getObjectByName('glass') as THREE.Mesh | undefined;
+        if (glass) (glass.material as THREE.MeshStandardMaterial).emissiveIntensity = k >= 1 ? 1.6 + 0.3 * Math.sin(elapsed * 4) : 0.25;
+        const halo = v.getObjectByName('halo');
+        if (halo) {
+          halo.visible = k >= 1;
+          halo.scale.setScalar(1.5 + 0.15 * Math.sin(elapsed * 4));
+        }
+      }
+    }
+  }
 
   function draw(frame: number): void {
     const sw = sort.sewing;
@@ -494,6 +672,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
           }
           e.root.position.set(x, 0, z);
           e.root.rotation.y = yaw;
+          e.root.rotation.z = 0;
         } else {
           // 다른 요정: 선물을 드는 친구들을 보다가 골목 쪽으로 돈다
           e.root.rotation.y = t < ENDING.go ? ps.yaw : Math.atan2(mouth.x - ps.x, mouth.z - ps.z);
@@ -505,6 +684,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         rings[i]!.visible = false;
         return;
       }
+      // 눈뭉치에 맞으면 통 튀고, 얼음판 위를 걸으면 휘청인다
+      e.root.position.y = hop(`elf:${p.id}`, 0.25);
+      e.root.rotation.z = onIce(p) && p.moving ? Math.sin(elapsed * 9 + i) * 0.13 : wobble(`elf:${p.id}`, 0.2, 0.6);
       const held = sort.items.find((it) => it.carriedBy === p.id);
       const since = elapsed - (actAt.get(p.id) ?? -9);
       e.animate(elapsed, p.moving || runInPlace.has(p.id), {
@@ -517,6 +699,13 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       if (p.holding !== null && c.lifted && e.hands?.(hl, hr)) {
         handY += (hl.y + hr.y) / 2;
         handN++;
+      }
+      // 쥔 눈뭉치: 오른손에(손 뼈가 없으면 가슴 앞)
+      const hb = handBalls[i]!;
+      hb.visible = sort.snowballs.includes(p.id);
+      if (hb.visible) {
+        if (e.hands?.(hl, hr)) hb.position.copy(hr);
+        else hb.position.set(ps.x + Math.sin(ps.yaw) * 0.35, 0.75 * ELF_SCALE, ps.z + Math.cos(ps.yaw) * 0.35);
       }
       bars[i]!.group.position.set(ps.x, 2.2 * ELF_SCALE, ps.z);
       bars[i]!.group.quaternion.copy(camera.quaternion);
@@ -555,15 +744,48 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         e.root.updateMatrixWorld(true);
         placeOnHands(g.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, endHolder >= 0 ? { x: e.root.position.x, z: e.root.position.z, yaw: e.root.rotation.y } : ps, ELF_SCALE);
       } else placeOnGround(g.v, it.x, it.z);
+      g.v.visible = true;
+      if (hi < 0) placeSpecial(it, g.v);
       holdTween.apply(it.id, g.v, hi >= 0, elapsed);
+    }
+    digMound.set(sort.dig, DIG.need);
+    if (stallObj) {
+      stallObj.rotation.y = stallYaw + wobble('stall', 0.05, 0.6, 30);
+    }
+    if (snowmanObj) snowmanObj.rotation.z = wobble('snowman', 0.18, 1.2, 14);
+    if (treeObj) {
+      treeObj.rotation.z = wobble('tree', 0.035, 1.0, 18);
+      treeObj.rotation.x = wobble('tree', 0.025, 1.0, 13);
     }
     // 산타는 떨어진 썰매 둘레를 오가며 살펴본다(들여다보기 → 몇 걸음 → 턱 괴기 → 돌아와 가리키기), 도토는 썰매 날을 고친다
     animateSantaInspect(santa, elapsed);
+    santa.root.position.y += hop('santa', 0.3);
     doto.animate(elapsed, false);
+    doto.root.position.y = hop('doto', 0.3);
+    doto.root.rotation.z = wobble('doto', 0.15, 0.6);
     controls.update(iconOf(mine));
     // 모으는 곳 안내: 누가 짐을 들었거나, 재봉틀만 남았을 때 테두리 빛이 숨쉰다. 다 모으면 환해진다
-    const onlyCrate = !sort.crateSorted && sort.items.every((i) => i.sorted);
-    markers.hint(!sort.complete && (onlyCrate || sort.items.some((i) => i.carriedBy !== null) || sort.sewing.handles.some((h) => h !== null)));
+    const giftsOnly = sort.items.filter((i) => !i.part);
+    const onlyCrate = !sort.crateSorted && giftsOnly.every((i) => i.sorted);
+    markers.hint(!sort.complete && (onlyCrate || giftsOnly.some((i) => i.carriedBy !== null) || sort.sewing.handles.some((h) => h !== null)));
+    // 부품을 든 요정이 있으면 도토 발밑 고리가 숨쉰다(「도토에게」), 선물·재봉틀을 다 모으고 부품만 남으면 남은 부품 둘레에도
+    const pulse = 0.45 + 0.4 * Math.abs(Math.sin(elapsed * 3));
+    dotoRing.visible = run.canPlay && !sort.complete && sort.items.some((i) => i.part && i.carriedBy !== null);
+    if (dotoRing.visible) {
+      dotoRing.position.set(CH0.dotoFix.x, 0.03, CH0.dotoFix.z);
+      (dotoRing.material as THREE.MeshBasicMaterial).opacity = pulse;
+    }
+    const onlyParts = sort.crateSorted && giftsOnly.every((i) => i.sorted);
+    PARTS.forEach((q, k) => {
+      const it = sort.items.find((i) => i.id === q.id)!;
+      const r = partRings[k]!;
+      r.visible = run.canPlay && onlyParts && !it.sorted && !it.carriedBy;
+      if (r.visible) {
+        r.position.set(it.x, 0.03, it.z);
+        (r.material as THREE.MeshBasicMaterial).opacity = pulse;
+      }
+    });
+    fx.update(frame);
     if (sort.complete) markers.celebrate();
     crateRing.visible = onlyCrate && !sw.crate.lifted && run.canPlay;
     if (crateRing.visible) {
@@ -658,6 +880,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     if (sort.complete) return PLAZA_DRESSING.alleyMouth;
     const near = (p: Pt) => Math.hypot(p.x - PLAZA_DRESSING.alleyMouth.x, p.z - PLAZA_DRESSING.alleyMouth.z) < 12;
     const held = sort.items.find((i) => i.carriedBy !== null);
+    if (held?.part) return CH0.dotoFix;
     if (held) return COLLECT;
     // 재봉틀 손잡이를 하나라도 잡으면 모으는 곳을 미리 보여 준다
     if (!sort.crateSorted && sort.sewing.handles.some((h) => h !== null)) return COLLECT;
@@ -677,6 +900,13 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         net?.emit([e]);
       },
       sortEvents: () => events.map((e) => JSON.parse(JSON.stringify(e))),
+      /** 시험(방장): 묻힌·걸린·달아나는 선물을 바로 집을 수 있게 / 썰매 부품을 고친 것으로 */
+      debugReveal: () => {
+        sort = revealAll(sort);
+      },
+      debugFixParts: () => {
+        sort = fixAllParts(sort);
+      },
       run: () => ({ ...run.state }),
       playLog: () => meter.current(),
       /** 점검(시험만): 장면 직접(무엇이 무거운지 하나씩 숨겨 재기) */

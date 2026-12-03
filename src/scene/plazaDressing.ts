@@ -712,6 +712,7 @@ function cameraSideWall(): THREE.Group {
 /** 닫힌 크리스마스 노점(밤이라 덧문이 내려와 있다): 서쪽 둘레 안쪽, 낮게 */
 function marketStall(): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'stall';
   const p = PLAZA_DRESSING.stall;
   const wood = new THREE.MeshStandardMaterial({ color: '#8a5a3a', roughness: 0.9 });
   const shutter = new THREE.MeshStandardMaterial({ color: '#2f7a3e', roughness: 0.9 });

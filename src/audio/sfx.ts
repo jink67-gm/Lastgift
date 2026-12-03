@@ -263,6 +263,18 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
       return 'switch';
     case 'splat':
       return 'drop';
+    // 0장 놀거리
+    case 'dig':
+    case 'shake':
+      return 'crank';
+    case 'revealed':
+    case 'fell':
+    case 'fixed':
+      return 'ok';
+    case 'roll':
+      return 'throw';
+    case 'bell':
+      return 'chime';
     case 'stockingChecked':
     case 'opened':
     case 'handover':

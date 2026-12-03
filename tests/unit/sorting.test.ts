@@ -3,15 +3,17 @@
 import { describe, expect, it } from 'vitest';
 import { groundToScreen } from '../../src/core/screenSpace';
 import { benchAlignment, gripPos, type SewingInput } from '../../src/core/sewing';
-import { createSorting, planAction, step, type SortEvent, type SortState } from '../../src/core/sorting';
-import { COLLECT, inCollect } from '../../src/data/chapter0';
+import { createSorting, fixAllParts, onIce, planAction, revealAll, step, type SortEvent, type SortState } from '../../src/core/sorting';
+import { overlaps } from '../../src/core/collision';
+import { BELL, CH0, COLLECT, DIG, GIVE_R, ICE, inCollect, PARTS, ROLL, SHAKE, SNOW_SOURCES, SNOW_REACH } from '../../src/data/chapter0';
 
 const DT = 1 / 60;
 const YAW = Math.PI / 4;
 const idle: SewingInput = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
 
 class Sim {
-  s: SortState = createSorting(['a', 'b']);
+  // 모으기 규칙 시험은 묻힌·걸린·달아나는 선물을 바로 집을 수 있게 하고 시작한다(놀거리는 아래 따로)
+  s: SortState = revealAll(createSorting(['a', 'b']));
   events: SortEvent[] = [];
   tick(inp: Record<string, Partial<SewingInput>> = {}) {
     const full: Record<string, SewingInput> = {};
@@ -101,6 +103,7 @@ describe('0장 모으기: 트리 앞 한 구역', () => {
 
   it('다섯 물건이 모두 모이면 0장 완료를 한 번만 낸다(재봉틀은 두 요정이 함께 걸어 옮긴다)', () => {
     const sim = new Sim();
+    sim.s = fixAllParts(sim.s); // 썰매 부품은 아래 시험에서
     sim.deliver('a', 'sketchbook', -1.6);
     sim.deliver('a', 'pencils', -0.8);
     sim.deliver('a', 'ball', 1.0);
@@ -158,5 +161,172 @@ describe('0장 모으기: 트리 앞 한 구역', () => {
     expect(benchAlignment(at(-1.9, 0.8))).toBe('ready');
     expect(benchAlignment(at(2.6))).toBe('approach');
     expect(benchAlignment(at(0, 1.4))).toBe('approach');
+  });
+});
+
+const near = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
+
+describe('0장 놀거리: 찾기를 다양하게', () => {
+  it('스케치북은 눈더미에 묻혀 있다: 곁에서 네 번 파면(둘이 함께 파도 된다) 옆으로 튀어나와 집을 수 있다', () => {
+    const sim = new Sim();
+    sim.s = createSorting(['a', 'b']);
+    sim.place('a', DIG.x - 1.1, DIG.z, Math.PI / 2);
+    sim.place('b', DIG.x + 1.1, DIG.z, -Math.PI / 2);
+    expect(planAction(sim.s, 'a').kind).toBe('dig');
+    for (let k = 0; k < 2; k++) {
+      sim.press('a');
+      sim.press('b');
+    }
+    expect(sim.s.dig).toBe(0);
+    expect(sim.count('revealed')).toBe(1);
+    expect(near(sim.item('sketchbook'), DIG.out)).toBeLessThan(0.01);
+    sim.place('a', DIG.out.x - 0.6, DIG.out.z, Math.PI / 2);
+    expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'sketchbook' });
+  });
+
+  it('색연필 통은 노점 차양 위: 노점 앞에서 세 번 흔들면 떨어진다(그 전에는 집지 못한다)', () => {
+    const sim = new Sim();
+    sim.s = createSorting(['a', 'b']);
+    sim.place('a', SHAKE.x, SHAKE.z, 0);
+    expect(planAction(sim.s, 'a').kind).toBe('shake');
+    for (let k = 0; k < 3; k++) sim.press('a');
+    expect(sim.count('fell')).toBe(1);
+    expect(near(sim.item('pencils'), SHAKE.drop)).toBeLessThan(0.01);
+    expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'pencils' });
+  });
+
+  it('축구공은 다가가면 굴러 달아나고(두 번), 그 뒤에는 잡힌다. 굴러가는 중에는 집지 못한다', () => {
+    const sim = new Sim();
+    sim.s = createSorting(['a', 'b']);
+    sim.place('b', -8, 9, 0);
+    for (let n = 0; n < ROLL.flees; n++) {
+      const b = sim.item('ball');
+      sim.place('a', b.x - 1.2, b.z, Math.PI / 2);
+      sim.tick();
+      expect(sim.count('roll')).toBe(n + 1);
+      expect(planAction(sim.s, 'a').kind).not.toBe('pick');
+      for (let i = 0; i < 70; i++) sim.tick();
+      const after = sim.item('ball');
+      expect(near(after, b)).toBeGreaterThan(ROLL.dist * 0.9);
+      expect(Math.hypot(after.x, after.z)).toBeLessThan(14.5);
+    }
+    const b = sim.item('ball');
+    sim.place('a', b.x - 0.8, b.z, Math.PI / 2);
+    sim.tick();
+    expect(sim.count('roll')).toBe(ROLL.flees);
+    expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'ball' });
+  });
+
+  it('둘이 둘러싸면 공은 달아나지 않는다', () => {
+    const sim = new Sim();
+    sim.s = createSorting(['a', 'b']);
+    const b = sim.item('ball');
+    sim.place('b', b.x + 1.5, b.z, -Math.PI / 2);
+    sim.place('a', b.x - 1.2, b.z, Math.PI / 2);
+    sim.tick();
+    expect(sim.count('roll')).toBe(0);
+  });
+});
+
+describe('0장 놀거리: 도토 썰매 수리 돕기', () => {
+  it('부품 셋은 길 위(벽과 겹치지 않음)에 흩어져 있고, 모으는 곳에 놓으면 모은 것이 아니다', () => {
+    for (const q of PARTS) {
+      expect(CH0.walls.some((w) => overlaps(q, 0.3, w)), q.id).toBe(false);
+      expect(Math.hypot(q.x, q.z), q.id).toBeLessThan(14);
+    }
+    const sim = new Sim();
+    sim.deliver('a', 'bolt', 0.5);
+    expect(sim.item('bolt').sorted).toBe(false);
+    expect(sim.count('sorted')).toBe(0);
+  });
+
+  it('부품을 들고 도토 곁에 가면 건네고, 셋을 다 고쳐야 0장이 끝난다', () => {
+    const sim = new Sim();
+    // 선물 넷·재봉틀은 이미 모았다고 치고
+    sim.s = { ...sim.s, crateSorted: true, items: sim.s.items.map((i) => (i.part ? i : { ...i, sorted: true })) };
+    PARTS.forEach((q, k) => {
+      sim.place('a', q.x - 0.6, q.z, Math.PI / 2);
+      sim.press('a');
+      expect(sim.item(q.id).carriedBy).toBe('a');
+      sim.place('a', CH0.dotoFix.x + GIVE_R - 0.4, CH0.dotoFix.z, -Math.PI / 2);
+      expect(planAction(sim.s, 'a')).toEqual({ kind: 'give', itemId: q.id });
+      sim.press('a');
+      expect(sim.item(q.id).sorted).toBe(true);
+      const fixed = sim.events.filter((e) => e.type === 'fixed');
+      expect(fixed.length).toBe(k + 1);
+      expect(sim.s.complete).toBe(k === PARTS.length - 1);
+    });
+    expect(sim.count('complete')).toBe(1);
+  });
+});
+
+describe('0장 놀거리: 광장 자유 놀이', () => {
+  it('눈더미 곁 빈손이면 눈뭉치를 뭉치고, 다시 누르면 보는 쪽으로 던져 눈사람을 맞힌다', () => {
+    const sim = new Sim();
+    const pile = SNOW_SOURCES[1]!;
+    sim.place('a', pile.x + pile.r + SNOW_REACH - 0.3, pile.z, 0);
+    expect(planAction(sim.s, 'a').kind).toBe('snowball');
+    sim.press('a');
+    expect(sim.s.snowballs).toEqual(['a']);
+    expect(planAction(sim.s, 'a').kind).toBe('throw');
+    // 눈사람(-9.4, -7.9) 3 m 남쪽에서 북쪽(-z)을 본다
+    sim.place('a', -9.4, -4.6, Math.PI);
+    sim.press('a');
+    const t = sim.events.find((e) => e.type === 'throw') as Extract<SortEvent, { type: 'throw' }>;
+    expect(t.target).toBe('snowman');
+    expect(sim.s.snowballs).toEqual([]);
+  });
+
+  it('친구에게 던지면 친구가 맞는다, 아무것도 없으면 눈밭에 떨어진다', () => {
+    const sim = new Sim();
+    sim.s = { ...sim.s, snowballs: ['a'] };
+    sim.place('a', -4, 9, Math.PI / 2);
+    sim.place('b', -1.5, 9, 0);
+    sim.press('a');
+    const t = sim.events.find((e) => e.type === 'throw') as Extract<SortEvent, { type: 'throw' }>;
+    expect(t.target).toBe('elf:b');
+    sim.s = { ...sim.s, snowballs: ['a'] };
+    sim.place('a', 0, 12, Math.PI / 2);
+    sim.place('b', -8, 9, 0);
+    sim.press('a');
+    const t2 = sim.events.filter((e) => e.type === 'throw').pop() as Extract<SortEvent, { type: 'throw' }>;
+    expect(t2.target === null || t2.target === 'wall').toBe(true);
+  });
+
+  it('트리 화단 곁에서 누르면 종이 울린다(잠깐 쉬었다가 다시)', () => {
+    const sim = new Sim();
+    sim.place('a', 0, BELL.reach - 0.4, Math.PI);
+    expect(planAction(sim.s, 'a').kind).toBe('bell');
+    sim.press('a');
+    sim.press('a');
+    expect(sim.count('bell')).toBe(1);
+    for (let i = 0; i < BELL.cool / DT + 2; i++) sim.tick();
+    sim.press('a');
+    expect(sim.count('bell')).toBe(2);
+  });
+
+  it('얼음판 위에서는 손을 떼도 한동안 미끄러진다(밖에서는 바로 선다)', () => {
+    const sim = new Sim();
+    const go = (x: number, z: number) => {
+      sim.place('a', x, z, 0);
+      sim.s = { ...sim.s, slide: {} };
+      for (let i = 0; i < 30; i++) sim.tick({ a: { move: groundToScreen({ x: 1, z: 0 }, YAW) } });
+      const p0 = sim.s.sewing.players.find((p) => p.id === 'a')!;
+      for (let i = 0; i < 12; i++) sim.tick();
+      const p1 = sim.s.sewing.players.find((p) => p.id === 'a')!;
+      return p1.x - p0.x;
+    };
+    expect(onIce({ x: ICE.x - 1.2, z: ICE.z })).toBe(true);
+    const onIceSlide = go(ICE.x - 1.5, ICE.z);
+    const offIce = go(-2, 9);
+    expect(onIceSlide).toBeGreaterThan(0.3);
+    expect(offIce).toBeLessThan(0.05);
+  });
+});
+
+describe('0장 놀거리 배치', () => {
+  it('파낸 스케치북·떨어진 색연필 통·부품은 벽과 겹치지 않고, 눈더미는 모으는 곳에서 멀다', () => {
+    for (const p of [DIG.out, SHAKE.drop, SHAKE]) expect(CH0.walls.some((w) => overlaps(p, 0.3, w)), JSON.stringify(p)).toBe(false);
+    expect(Math.hypot(DIG.x - COLLECT.x, DIG.z - COLLECT.z)).toBeGreaterThan(8);
   });
 });

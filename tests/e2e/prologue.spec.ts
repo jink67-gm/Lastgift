@@ -50,7 +50,7 @@ test('새 시도: 썰매 비행(산타·요정·도토가 하늘에서 썰매에
   expect(actors.santa!.top).toBeGreaterThan(4); // 사람 어른 크기
   // 선물·재봉틀 상자는 0장 시작 자리
   const s = await hook<{ items: { id: string; x: number; z: number }[]; sewing: { crate: { x: number; z: number } } }>(page, 'sorting');
-  expect(s.items.map((i) => i.id)).toEqual(['sketchbook', 'pencils', 'ball', 'repair']);
+  expect(s.items.map((i) => i.id)).toEqual(['sketchbook', 'pencils', 'ball', 'repair', 'bolt', 'lantern', 'runner']); // 선물 넷 + 썰매 부품 셋
   // 플레이가 시작되면 시계가 흐른다
   await page.waitForTimeout(2200);
   await expect(page.locator('#hud .timer .t')).not.toHaveText('30:00');

@@ -133,16 +133,19 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto('/?chapter=0&test&noshadow'); // 규칙 시험: 그림자는 꺼서 소프트웨어 WebGL 부담을 줄인다(화면은 비교 촬영으로 확인)
   await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { sorting?: unknown } }).__lastgift?.sorting, null, { timeout: 30_000 });
+  // 놀거리(파기·흔들기·달아나는 공·썰매 부품)는 아래 짧은 시험에서 따로: 여기서는 바로 집을 수 있게 하고 모으기만 걷는다
+  await call(page, 'debugReveal');
+  await call(page, 'debugFixParts');
 
-  // 1P: 스케치북 → 모으는 곳(안쪽 줄 왼쪽)
+  // 1P: 스케치북(눈더미에서 파낸 자리) → 모으는 곳(안쪽 줄 왼쪽)
   await bring(page, 'p0', 'sketchbook', into(SLOT.a), SLOT.a);
   let s = await st(page);
   expect(s.items.find((i) => i.id === 'sketchbook')!.sorted).toBe(true);
   if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_10_collect.png' }); // 점검 촬영(SHOTS=1)
   // 1P: 축구공 → 모으는 곳(오른쪽 끝). 재봉틀 서쪽으로 돌아간다
   await bring(page, 'p0', 'ball', [{ x: 5.5, z: 0.4 }, ...into(SLOT.d)], SLOT.d);
-  // 2P: 색연필 통 → 트리 남쪽으로, 수리 상자(트리 서쪽 옆) → 남쪽으로 돌아서
-  await bring(page, 'p1', 'pencils', [{ x: -1.0, z: 6.8 }, ...into(SLOT.b)], SLOT.b);
+  // 2P: 색연필 통(노점 앞에 떨어진 자리) → 트리 남쪽으로, 수리 상자(트리 서쪽 옆) → 남쪽으로 돌아서
+  await bring(page, 'p1', 'pencils', [{ x: -5.0, z: 4.6 }, { x: -1.0, z: 6.8 }, ...into(SLOT.b)], SLOT.b);
   await walk(page, 'p1', [{ x: 1.0, z: 6.8 }, { x: -3.0, z: 7.0 }, { x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }]);
   await bring(page, 'p1', 'repair', [{ x: -6.6, z: -1.0 }, { x: -6.6, z: 3.2 }, { x: -1.0, z: 6.8 }, ...into(SLOT.c)], SLOT.c);
   s = await st(page);
@@ -213,6 +216,7 @@ test('가벼운 선물은 두 손 위에 얹고, 걸을 때 손·몸과 함께 �
       g.debugPlace('p0', a[0], a[1], a[2]);
       g.debugPlace('p1', b[0], b[1], b[2]);
     }, [a, b] as const);
+  await call(page, 'debugReveal'); // 묻힌 스케치북·차양 위 색연필 통을 바로 집을 수 있게
   const info = () => call<Hold[]>(page, 'holdInfo');
   const check = async (ids: string[]) => {
     const all = await info();
@@ -228,7 +232,7 @@ test('가벼운 선물은 두 손 위에 얹고, 걸을 때 손·몸과 함께 �
     }
   };
   // 스케치북·공
-  await place([5.4, 5.5, Math.PI / 2], [7, -0.9, Math.PI]);
+  await place([8.4, 9.3, Math.PI / 2], [7, -0.9, Math.PI]);
   await page.waitForTimeout(800);
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
@@ -255,10 +259,69 @@ test('가벼운 선물은 두 손 위에 얹고, 걸을 때 손·몸과 함께 �
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
-  await place([-4.5, 5.4, 0], [-7, -0.9, Math.PI]);
+  await place([-9.8, 2.97, -Math.PI / 2], [-7, -0.9, Math.PI]);
   await page.waitForTimeout(800);
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(900);
   await check(['pencils', 'repair']);
+});
+
+test('0장 놀거리: 실제 키로 눈더미를 파고, 노점을 흔들고, 부품을 도토에게, 눈뭉치를 던지고, 종을 울린다', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('/?chapter=0&test&noshadow');
+  await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { sorting?: unknown } }).__lastgift?.sorting, null, { timeout: 30_000 });
+  const place = (id: string, x: number, z: number, f: number) =>
+    page.evaluate(([id, x, z, f]) => (window as unknown as { __lastgift: { debugPlace(i: string, x: number, z: number, f: number): void } }).__lastgift.debugPlace(id as string, x as number, z as number, f as number), [id, x, z, f] as const);
+  type S2 = S & { dig: number; shake: number; snowballs: string[] };
+  const st2 = () => st(page) as Promise<S2>;
+  // 눈더미 파기: 둘이 번갈아
+  await place('p0', 9.0, 8.4, Math.PI / 2);
+  await place('p1', 11.3, 7.6, -Math.PI / 2);
+  await page.waitForTimeout(300);
+  for (let k = 0; k < 2; k++) {
+    await press(page, 'p0');
+    await press(page, 'p1');
+  }
+  await expect.poll(async () => (await st2()).dig).toBe(0);
+  expect(count(await evs(page), 'revealed')).toBe(1);
+  // 노점 흔들기 → 색연필 통이 떨어진다
+  await place('p0', -11.0, 3.2, -Math.PI / 2);
+  await page.waitForTimeout(300);
+  for (let k = 0; k < 3; k++) await press(page, 'p0');
+  await expect.poll(async () => (await st2()).shake).toBe(0);
+  // 부품(나사)을 들고 도토에게
+  await place('p0', 10.5, 3.6, Math.PI / 2);
+  await page.waitForTimeout(300);
+  await press(page, 'p0');
+  expect((await st2()).items.find((i) => i.id === 'bolt')!.carriedBy).toBe('p0');
+  await place('p0', 2.2, -3.2, Math.PI);
+  await page.waitForTimeout(300);
+  await press(page, 'p0');
+  await expect.poll(async () => (await st2()).items.find((i) => i.id === 'bolt')!.sorted).toBe(true);
+  // 눈뭉치: 트리 서남쪽 눈더미에서 뭉쳐 눈사람에게
+  await place('p0', -6.6, 6.0, 0);
+  await page.waitForTimeout(300);
+  await press(page, 'p0');
+  expect((await st2()).snowballs).toEqual(['p0']);
+  await place('p0', -9.4, -4.6, Math.PI);
+  await page.waitForTimeout(300);
+  await press(page, 'p0');
+  await expect.poll(async () => (await evs(page)).filter((e) => e.type === 'throw').map((e) => e.target)).toEqual(['snowman']);
+  // 트리 종
+  await place('p1', 0, 3.6, Math.PI);
+  await page.waitForTimeout(300);
+  await press(page, 'p1');
+  expect(count(await evs(page), 'bell')).toBe(1);
+  // 축구공은 다가가면 달아난다
+  const ball0 = (await st2()).items.find((i) => i.id === 'ball')!;
+  await place('p1', -8, 10, 0);
+  await place('p0', ball0.x - 1.2, ball0.z, Math.PI / 2);
+  await expect.poll(async () => count(await evs(page), 'roll')).toBe(1);
+  await page.waitForTimeout(1200);
+  const ball1 = (await st2()).items.find((i) => i.id === 'ball')!;
+  expect(Math.hypot(ball1.x - ball0.x, ball1.z - ball0.z)).toBeGreaterThan(2.5);
+  expect(errors).toEqual([]);
 });
