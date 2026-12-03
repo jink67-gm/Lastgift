@@ -1,5 +1,6 @@
 // 시작점: 주소로 장면을 고른다.
-//   (기본)      이야기 모드: 0장 프롤로그부터 6장 끝까지 한 번에(저장 칸 "story"에서 지금 장을 연다, game/story.ts)
+//   (기본)      시작 화면(game/title.ts: 시작·이어 하기·처음부터·여러 기기로) → 이야기 모드: 0장 프롤로그부터 6장 끝까지
+//               한 번에(저장 칸 "story"에서 지금 장을 연다, game/story.ts). &test면 시작 화면을 건너뛴다(&title이면 보인다)
 //   ?play&test  이야기 모드 시험 · ?test(chapter 없이) 광장 시험 장면(요정 1명)
 //   ?chapter=0  0장 선물 분류(한 기기 2인)
 //   ?chapter=1  1장 우편함 골목 → 유나네 앞마당 찾기(한 기기 2인)
@@ -82,6 +83,12 @@ void Models.load().then(async (models) => {
   else if (chapter === '4') (await import('./game/chapter4')).startChapter4(models);
   else if (chapter === '5' || chapter === '6') (await import('./game/finale')).startFinale(models, chapter === '5' ? 5 : 6);
   else if (storyMode) {
+    // 링크를 열면 먼저 시작 화면(자동 시험 ?play&test는 &title일 때만)
+    if (!q.has('test') || q.has('title')) {
+      loading.remove();
+      const keep = ['emu', 'test', 'noshadow', 'quality'].filter((k) => q.has(k)).map((k) => (q.get(k) ? `&${k}=${q.get(k)}` : `&${k}`)).join('');
+      await (await import('./game/title')).showTitle(models, { keep });
+    }
     const { STORY_ROOM } = await import('./game/story');
     const opts = { story: true, roomId: STORY_ROOM };
     const at = new CheckpointStore(browserStorage()).load(STORY_ROOM)?.chapterId ?? 0;
