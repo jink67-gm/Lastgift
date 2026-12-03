@@ -15,7 +15,7 @@ test('시작 화면: 제목과 「시작」 → 누르면 화면이 걷히고 0�
   await page.goto(URL);
   await page.evaluate((k) => localStorage.removeItem(k), KEY);
   await page.reload();
-  await expect(page.locator('#title h1')).toHaveAttribute('aria-label', '자정의 마지막 선물');
+  await expect(page.locator('#title h1')).toHaveAttribute('aria-label', '마지막 선물');
   await expect(page.locator('#title [data-act=continue]')).toHaveCount(0);
   await expect(page.locator('#title [data-act=start]')).toBeFocused();
   await page.click('#title [data-act=start]');

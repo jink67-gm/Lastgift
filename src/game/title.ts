@@ -27,9 +27,15 @@ const CSS = `
 #title.out { opacity: 0; pointer-events: none; }
 #title .logo { align-self: start; margin-top: 4vh; text-align: center; animation: tl-in 1.4s ease both; }
 #title .logo .star { display: block; margin: 0 auto 6px; width: 34px; height: 34px; color: #ffd86b; filter: drop-shadow(0 0 10px rgba(255,214,107,0.9)); animation: tl-twinkle 3.2s ease-in-out infinite; }
-#title .logo .small { display: block; font: 700 clamp(20px, 3.4vw, 30px)/1.1 system-ui, sans-serif; letter-spacing: 0.4em; padding-left: 0.4em; color: #dfe8ff; text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
-#title .logo .big { display: block; margin-top: 6px; font: 900 clamp(40px, 8vw, 76px)/1.05 system-ui, sans-serif; letter-spacing: 0.06em; color: #ffe7b0;
+#title .logo .big { display: block; margin-top: 2px; font: 900 clamp(40px, 8vw, 76px)/1.05 system-ui, sans-serif; letter-spacing: 0.06em; color: #ffe7b0;
   text-shadow: 0 0 18px rgba(255,190,90,0.55), 0 3px 0 #9a5a22, 0 6px 22px rgba(0,0,0,0.65); }
+/* 영어 제목: 한글 제목 아래, 양옆 금빛 가는 선 사이에 기울인 세리프로 은은하게 */
+#title .logo .en { display: flex; align-items: center; justify-content: center; gap: 0.7em; margin-top: 10px;
+  font: italic 400 clamp(20px, 3.2vw, 30px)/1 'Cormorant Garamond', 'Playfair Display', Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.32em; padding-left: 0.32em; color: #f3d998; text-shadow: 0 0 14px rgba(255,200,110,0.45), 0 2px 8px rgba(0,0,0,0.6);
+  animation: tl-in 1.6s 0.5s ease both; }
+#title .logo .en i { display: block; width: clamp(28px, 5vw, 56px); height: 1px; background: linear-gradient(90deg, rgba(243,217,152,0), rgba(243,217,152,0.9)); }
+#title .logo .en i:last-child { background: linear-gradient(90deg, rgba(243,217,152,0.9), rgba(243,217,152,0)); }
 #title .panel { width: min(380px, 100%); display: grid; gap: 12px; animation: tl-in 1.4s 0.35s ease both; }
 #title button, #title input { min-height: 56px; border-radius: 18px; font: 800 21px/1 system-ui, sans-serif; box-sizing: border-box; }
 #title button { border: 3px solid #fff; background: rgba(27,36,51,0.55); color: #fff; cursor: pointer; padding: 0 20px; backdrop-filter: blur(3px); }
@@ -52,7 +58,8 @@ const CSS = `
     background: linear-gradient(to right, rgba(10,16,32,0.72) 0%, rgba(10,16,32,0.35) 38%, rgba(10,16,32,0) 58%); }
   #title .logo { margin-top: 0; text-align: left; }
   #title .logo .star { margin-left: 0; }
-  #title .logo .small { padding-left: 0; }
+  #title .logo .en { justify-content: flex-start; padding-left: 0.2em; }
+  #title .logo .en i:first-child { display: none; }
   #title .stars { justify-content: flex-start; }
 }
 @keyframes tl-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
@@ -80,7 +87,7 @@ export function showTitle(models: Models, opts: TitleOptions = {}): Promise<void
   document.head.appendChild(style);
   const root = document.createElement('div');
   root.id = 'title';
-  root.innerHTML = `<h1 class="logo" aria-label="자정의 마지막 선물"><span class="star">${STAR}</span><span class="small">자정의</span><span class="big">마지막 선물</span></h1><div class="panel"></div>`;
+  root.innerHTML = `<h1 class="logo" aria-label="마지막 선물"><span class="star">${STAR}</span><span class="big">마지막 선물</span><span class="en" aria-hidden="true"><i></i>Last Gift<i></i></span></h1><div class="panel"></div>`;
   document.body.appendChild(root);
   const panel = root.querySelector<HTMLDivElement>('.panel')!;
   (window as unknown as Record<string, unknown>).__lastgiftTitle = { menu };

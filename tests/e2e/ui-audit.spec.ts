@@ -25,7 +25,7 @@ const PAGES = [
   { ch: 5, url: '/?chapter=5&test&noshadow', hook: 'finale' },
 ];
 const HUD_IDS = ['hud', 'key-hint', 'settings-btn', 'fps-chip', 'action-btn', 'stick-base'];
-const ALLOWED_LATIN = new Set(['E', 'Enter', 'Esc', 'WASD', 'FPS']);
+const ALLOWED_LATIN = new Set(['E', 'Enter', 'Esc', 'WASD', 'FPS', 'Last', 'Gift']); // Last Gift: 시작 화면 영어 제목(장식)
 
 interface Finding {
   screen: string;
