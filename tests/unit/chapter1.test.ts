@@ -215,6 +215,16 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(hiddenFromWindow(W(40, 0))).toBe(true);
     expect(hiddenFromWindow(W(41, -8))).toBe(true); // 담 밖
   });
+  it('대문으로 들어서자마자 들키지 않는다: 대문 안쪽에서 앉으면 대문 곁 눈더미에 가려 창에서 안 보이고, 거기서 눈뭉치를 뭉친다', () => {
+    for (let t = 7.6; t <= 9.4; t += 0.3) {
+      for (const sl of [43.2, 44.0, 44.8]) expect(hiddenFromWindow({ ...W(sl, t), crouching: true }), `${sl},${t}`).toBe(true);
+    }
+    let s = at(looking(), 'p0', 43.4, 8.6);
+    s = { ...s, gateOpen: true };
+    const tiny = { ...idle, move: { x: 0.1, y: 0 }, crouch: true };
+    expect(step(s, { p0: tiny, p1: idle }, DT).events.some((e) => e.type === 'caught')).toBe(false);
+    expect(nearSnowPile(W(44.4, 8.6))).toBe(true);
+  });
   it('창밖을 보는 동안: 앞마당에서 움직이면 들키고, 멈춰 있으면 괜찮다', () => {
     let s = at(looking(), 'p0', 46, 0);
     s = at(s, 'p1', 46, 2);

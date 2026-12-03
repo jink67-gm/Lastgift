@@ -141,9 +141,9 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   if (process.env.SHOTS) await page.screenshot({ path: 'docs/screens/review/ch0/play_10_collect.png' }); // 점검 촬영(SHOTS=1)
   // 1P: 축구공 → 모으는 곳(오른쪽 끝). 재봉틀 서쪽으로 돌아간다
   await bring(page, 'p0', 'ball', [{ x: 5.5, z: 0.4 }, ...into(SLOT.d)], SLOT.d);
-  // 2P: 색연필 통 → 트리 남쪽으로, 수리 상자 → 트리 서쪽으로 돌아 남쪽에서
+  // 2P: 색연필 통 → 트리 남쪽으로, 수리 상자(트리 서쪽 옆) → 남쪽으로 돌아서
   await bring(page, 'p1', 'pencils', [{ x: -1.0, z: 6.8 }, ...into(SLOT.b)], SLOT.b);
-  await walk(page, 'p1', [{ x: 1.0, z: 6.8 }, { x: -3.0, z: 7.0 }, { x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }, { x: -3.7, z: -3.0 }]);
+  await walk(page, 'p1', [{ x: 1.0, z: 6.8 }, { x: -3.0, z: 7.0 }, { x: -6.6, z: 3.2 }, { x: -6.6, z: -1.0 }]);
   await bring(page, 'p1', 'repair', [{ x: -6.6, z: -1.0 }, { x: -6.6, z: 3.2 }, { x: -1.0, z: 6.8 }, ...into(SLOT.c)], SLOT.c);
   s = await st(page);
   expect(s.items.every((i) => i.sorted)).toBe(true);
@@ -255,7 +255,7 @@ test('가벼운 선물은 두 손 위에 얹고, 걸을 때 손·몸과 함께 �
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
-  await place([-4.5, 5.4, 0], [-4.5, -3.9, Math.PI]);
+  await place([-4.5, 5.4, 0], [-7, -0.9, Math.PI]);
   await page.waitForTimeout(800);
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');

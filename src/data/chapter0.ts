@@ -38,7 +38,8 @@ export const SORT_GIFTS: readonly SortGiftDef[] = [
   { id: 'sketchbook', kind: 'sketchbook', dest: 'yuna', x: 6, z: 5.5, light: true },
   { id: 'pencils', kind: 'pencils', dest: 'yuna', x: -4.5, z: 6, light: true },
   { id: 'ball', kind: 'ball', dest: 'minjae', x: 7, z: -1.5, light: true },
-  { id: 'repair', kind: 'repair', dest: 'grandma', x: -4.5, z: -4.5, light: true },
+  // 수리 상자: 트리 뒤(사진기 반대쪽)에 있으면 트리에 가려 안 보였다 → 트리 서쪽 옆, 화면 왼쪽에 보이는 자리
+  { id: 'repair', kind: 'repair', dest: 'grandma', x: -7, z: -1.5, light: true },
 ];
 
 /** 썰매를 받치는 산타(광장 산타 자리 그대로, 썰매 앞쪽 모서리를 본다) */

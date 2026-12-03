@@ -795,18 +795,31 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
  * 다음 갈 곳 빛길: from(선물 모은 곳)에서 to(골목 입구)를 지나 골목 안쪽까지 금빛 별을 1 m쯤마다 둔다.
  * 트리 화단을 피해 바깥으로 둥글게 돈다. t초(0부터)에 앞에서부터 하나씩 켜지고 반짝인다.
  */
+/** 끝 장면 빛길이 들르는 곳: 산타(6.2, -4.3)·눈더미(6.7, -6.5)·썰매(x 0.9~6.3) 동쪽 바깥 */
+const GUIDE_WAY: readonly Pt[] = [
+  { x: 8.0, z: 1.0 },
+  { x: 9.4, z: -3.6 },
+  { x: 9.4, z: -8.4 },
+  { x: 8.4, z: -11.6 },
+];
+
 function createGuideTrail(from: Pt, to: Pt): { root: THREE.Group; at(d: number): Pt; lit(t: number): number; length: number; update(t: number, now: number): void } {
   const len = Math.hypot(to.x, to.z) || 1;
   const inner = { x: to.x + (to.x / len) * 6, z: to.z + (to.z / len) * 6 };
-  const mid = { x: (from.x + to.x) / 2, z: (from.z + to.z) / 2 };
-  const ml = Math.hypot(mid.x, mid.z) || 1;
-  const ctrl = ml < 7 ? { x: (mid.x / ml) * 7, z: (mid.z / ml) * 7 } : mid;
-  const pts: Pt[] = [];
-  const N = 60;
-  for (let i = 0; i <= N; i++) {
-    const u = i / N, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
-    pts.push({ x: a * from.x + b * ctrl.x + c * to.x, z: a * from.z + b * ctrl.z + c * to.z });
+  // 모으는 곳 → 골목 입구: 곧게 가면 산타·썰매·눈더미를 뚫고 지나간다 → 동쪽으로 크게 돌아 썰매 오른쪽 눈밭을 지난다
+  const way: Pt[] = [from, ...GUIDE_WAY, to];
+  // 모서리를 둥글게(Chaikin 세 번)
+  let poly = way;
+  for (let r = 0; r < 3; r++) {
+    const next: Pt[] = [poly[0]!];
+    for (let i = 0; i < poly.length - 1; i++) {
+      const p = poly[i]!, q = poly[i + 1]!;
+      next.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25 }, { x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75 });
+    }
+    next.push(poly[poly.length - 1]!);
+    poly = next;
   }
+  const pts: Pt[] = [...poly];
   for (let i = 1; i <= 10; i++) pts.push({ x: to.x + (inner.x - to.x) * (i / 10), z: to.z + (inner.z - to.z) * (i / 10) });
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z));
