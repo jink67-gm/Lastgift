@@ -1,6 +1,6 @@
 // 4장 공간 그리기: 눈 덮인 담장길 → 정원 담장·정원문(너머로 불 꺼진 트리 꼭대기) → 할머니네 정원.
 // 트리(전구 줄 셋 + 꼭대기 별), 트리 밑동 단자 셋, 도토의 손발전기(바늘·별 표시)·연결판, 전선, 스위치 둘,
-// 눈에 반쯤 묻힌 큰 장식, 할머니의 삼각대 사진기. 배치는 src/data/chapter4.ts만 따른다(판정과 같은 값).
+// 트리에서 떨어져 눈에 반쯤 묻힌 장식 공, 할머니의 삼각대 사진기. 배치는 src/data/chapter4.ts만 따른다(판정과 같은 값).
 import * as THREE from 'three';
 import {
   CH4_START,
@@ -417,7 +417,7 @@ function switchPost(): { group: THREE.Group; set(on: boolean, ready: boolean): v
   };
 }
 
-/** 눈에 반쯤 묻힌 큰 장식 공: 트리에 다는 유리 공 그대로(금빛 꼭지·고리·가운데 띠·반짝 하이라이트), 옆으로 기울어 꼭지가 눈 밖으로 */
+/** 트리에서 떨어져 눈에 반쯤 묻힌 장식 공(트리에 달린 공과 같은 크기)(금빛 꼭지·고리·가운데 띠·반짝 하이라이트), 옆으로 기울어 꼭지가 눈 밖으로 */
 function buriedOrnament(r: number, color: string, seed: number): THREE.Group {
   const g = new THREE.Group();
   const ball = new THREE.Group();

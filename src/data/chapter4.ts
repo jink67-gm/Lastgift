@@ -74,15 +74,15 @@ export const SOLO_ROUND_TRIP_SEC = (() => {
 /** 두 스위치를 누르는 제한 시간: 협동 4초, 1인 max(12초, 왕복 + 3초)(명세서 §5 인원별 배정) */
 export const SWITCH_WINDOW = { coop: 4, solo: Math.max(12, SOLO_ROUND_TRIP_SEC + 3) };
 
-/** 눈에 반쯤 묻힌 큰 장식(요정이 돌아간다) */
+/** 트리에서 떨어져 눈에 반쯤 묻힌 장식 공: 트리에 달린 공과 같은 크기(반지름 0.2~0.25, 요정이 돌아간다) */
 export const ORNAMENTS = [
-  { s: 17.0, t: -4.2, r: 0.8, color: '#d23a3a' },
-  { s: 18.6, t: 3.0, r: 0.7, color: '#e0b021' },
-  { s: 20.2, t: -0.8, r: 0.75, color: '#2f6fd0' },
-  { s: 16.6, t: 6.4, r: 0.85, color: '#2f9a4a' },
-  { s: 19.2, t: -7.4, r: 0.7, color: '#7a4ad0' },
-  { s: 28.6, t: -5.6, r: 0.8, color: '#e07a2a' },
-  { s: 28.8, t: 5.8, r: 0.75, color: '#d23a3a' },
+  { s: 17.0, t: -4.2, r: 0.24, color: '#d23a3a' },
+  { s: 18.6, t: 3.0, r: 0.21, color: '#e0b021' },
+  { s: 20.2, t: -0.8, r: 0.22, color: '#2f6fd0' },
+  { s: 16.6, t: 6.4, r: 0.25, color: '#2f9a4a' },
+  { s: 19.2, t: -7.4, r: 0.21, color: '#7a4ad0' },
+  { s: 28.6, t: -5.6, r: 0.24, color: '#e07a2a' },
+  { s: 28.8, t: 5.8, r: 0.22, color: '#d23a3a' },
 ] as const;
 
 /** 할머니네 정원 살림(놀이 길을 막지 않게 둘레에): 종류, 자리, 부딪힘 반지름(0이면 없음) */
@@ -130,7 +130,7 @@ function walls(): Collider[] {
   c.push(laneWall({ s: GARDEN.back, t: -GARDEN.half }, { s: GARDEN.back, t: GARDEN.half }, T));
   // 트리, 장식, 삼각대, 스위치 기둥
   c.push(laneCircle(TREE.s, TREE.t, TREE.r));
-  for (const o of ORNAMENTS) c.push(laneCircle(o.s, o.t, o.r * 0.9));
+  for (const o of ORNAMENTS) c.push(laneCircle(o.s, o.t, o.r * 1.3));
   c.push(laneCircle(TRIPOD.s, TRIPOD.t, 0.35));
   for (const g of GARDEN_PROPS) if (g.r > 0) c.push(laneCircle(g.s, g.t, g.r));
   for (const sw of Object.values(SWITCHES)) c.push(laneCircle(sw.s, sw.t, 0.3));
