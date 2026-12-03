@@ -459,13 +459,13 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     const Y = ELF_SCALE;
     if (e.type === 'dig') {
       fx.puff(DIG.x, 0.5, DIG.z, 12, 1.8);
-      actAt.set(e.playerId, elapsed);
+      motion(e.playerId, 'HandDig', DIG);
     } else if (e.type === 'revealed') {
       react.set('revealed', elapsed);
       fx.sparkle(DIG.out.x, 0.4, DIG.out.z, 14);
     } else if (e.type === 'shake') {
       react.set('stall', elapsed);
-      actAt.set(e.playerId, elapsed);
+      motion(e.playerId, 'ShakePole', SHAKE.top);
       fx.puff(SHAKE.top.x, SHAKE.top.y + 0.1, SHAKE.top.z, 8, 1.0);
     } else if (e.type === 'fell') {
       react.set('fell', elapsed);
@@ -476,8 +476,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       react.set('doto', elapsed);
       actAt.set(e.playerId, elapsed);
     } else if (e.type === 'snowball') {
-      actAt.set(e.playerId, elapsed);
       const src = SNOW_SOURCES.reduce((a, b) => (Math.hypot(b.x - pos(e.playerId).x, b.z - pos(e.playerId).z) < Math.hypot(a.x - pos(e.playerId).x, a.z - pos(e.playerId).z) ? b : a));
+      motion(e.playerId, 'MakeSnowball', src);
       fx.puff(src.x, 0.3, src.z, 6, 1.0);
     } else if (e.type === 'throw') {
       actAt.set(e.playerId, elapsed);
@@ -502,6 +502,18 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     }
   }
   const pos = (id: string) => sort.sewing.players.find((p) => p.id === id) ?? { x: 0, z: 0 };
+  /**
+   * 0장 손 동작: 눈더미 파기(HandDig)·차양 기둥 흔들기(ShakePole)·눈뭉치 만들기(MakeSnowball). 동작하는 동안 대상 쪽을 본다.
+   * 그 동작이 없는 요정 모델이면 예전처럼 팔을 앞으로 뻗는다
+   */
+  const MOTION_SEC: Record<string, number> = { HandDig: 0.8, ShakePole: 0.85, MakeSnowball: 1.0 };
+  const motions = new Map<string, { clip: string; at: number; face: { x: number; z: number } }>();
+  function motion(id: string, clip: string, face: { x: number; z: number }): void {
+    const i = sort.sewing.players.findIndex((q) => q.id === id);
+    const e = elves[i];
+    if (e?.act?.(clip, { once: true, fade: 0.15 })) motions.set(id, { clip, at: elapsed, face });
+    else actAt.set(id, elapsed);
+  }
   /** 반응 시작 뒤 지난 초(없으면 큰 값) */
   const since = (k: string) => elapsed - (react.get(k) ?? -99);
   /** 맞았을 때 통 튀는 높이(0.6초) */
@@ -641,6 +653,19 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
       e.root.position.set(ps.x, 0, ps.z);
       e.root.rotation.y = ps.yaw;
+      const mo = motions.get(p.id);
+      if (mo && !ending) {
+        const t = elapsed - mo.at;
+        if (t > MOTION_SEC[mo.clip]! || (p.moving && t > 0.15)) {
+          motions.delete(p.id);
+          if (p.moving) e.act?.(null, { fade: 0.15 });
+        } else {
+          // 대상 쪽으로 돌아선다(보이는 몸만; 판정 방향은 그대로)
+          const want = Math.atan2(mo.face.x - ps.x, mo.face.z - ps.z);
+          const d = Math.atan2(Math.sin(want - ps.yaw), Math.cos(want - ps.yaw));
+          e.root.rotation.y = ps.yaw + d * Math.min(1, t / 0.12) * (1 - Math.max(0, (t - MOTION_SEC[mo.clip]! + 0.12) / 0.12));
+        }
+      }
       if (ending) {
         const t = ending.clock;
         const mouth = PLAZA_DRESSING.alleyMouth;
@@ -703,8 +728,12 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       // 쥔 눈뭉치: 오른손에(손 뼈가 없으면 가슴 앞)
       const hb = handBalls[i]!;
       hb.visible = sort.snowballs.includes(p.id);
+      const making = mo && mo.clip === 'MakeSnowball' && motions.has(p.id) ? elapsed - mo.at : -1;
+      if (making >= 0 && making < 0.4) hb.visible = false; // 아직 눈을 푸는 중
+      hb.scale.setScalar(making >= 0.4 && making < 0.85 ? 0.45 + 0.55 * ((making - 0.4) / 0.45) : 1);
       if (hb.visible) {
-        if (e.hands?.(hl, hr)) hb.position.copy(hr);
+        if (making >= 0.4 && making < 0.9 && e.hands?.(hl, hr)) hb.position.copy(hl).add(hr).multiplyScalar(0.5); // 두 손 사이에서 뭉친다
+        else if (e.hands?.(hl, hr)) hb.position.copy(hr);
         else hb.position.set(ps.x + Math.sin(ps.yaw) * 0.35, 0.75 * ELF_SCALE, ps.z + Math.cos(ps.yaw) * 0.35);
       }
       bars[i]!.group.position.set(ps.x, 2.2 * ELF_SCALE, ps.z);
