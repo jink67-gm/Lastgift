@@ -206,20 +206,90 @@ export function createChapter2(models: Models): Chapter2View {
   root.add(sparkle);
   let potTilt = 0;
 
-  // 밀 수 있는 나무 상자(판자 무늬 + 모서리 띠)
+  // 밀 수 있는 나무 상자: 둘이 나란히 손을 댈 만큼 넓고 낮다(판자 무늬 + 모서리 띠 + 양옆 손잡이)
   const crateBox = new THREE.Group();
-  const H = CH2.climbBox.half;
+  const { hx: CX, hz: CZ, h: CH } = CH2.climbBox;
   const plank = mat('#b48c69'), band = mat('#7a5638');
-  const body = mesh(new THREE.BoxGeometry(H * 2 - 0.02, H * 2 - 0.02, H * 2 - 0.02), plank, 0, H, 0);
+  const body = mesh(new THREE.BoxGeometry(CX * 2 - 0.02, CH - 0.02, CZ * 2 - 0.02), plank, 0, CH / 2, 0);
   body.castShadow = body.receiveShadow = true;
   crateBox.add(body);
-  for (const y of [0.3, 0.6]) crateBox.add(mesh(new THREE.BoxGeometry(H * 2, 0.02, H * 2), band, 0, y, 0));
-  for (const y of [0.12, H * 2 - 0.12]) for (const [dx, dz, w, d] of [[0, H, H * 2 + 0.02, 0.05], [0, -H, H * 2 + 0.02, 0.05], [H, 0, 0.05, H * 2 + 0.02], [-H, 0, 0.05, H * 2 + 0.02]] as const)
-    crateBox.add(mesh(new THREE.BoxGeometry(w, 0.09, d), band, dx, y, dz));
-  for (const dz of [-1, 1]) crateBox.add(mesh(new THREE.BoxGeometry(0.06, H * 2 - 0.1, 0.03), band, 0, H, dz * (H + 0.01)));
-  crateBox.add(mesh(new THREE.BoxGeometry(H * 2 + 0.04, 0.05, H * 2 + 0.04), snow, 0, H * 2 + 0.01, 0));
+  // 판자 이음매(가로 줄)
+  for (const y of [CH * 0.36, CH * 0.68]) crateBox.add(mesh(new THREE.BoxGeometry(CX * 2, 0.02, CZ * 2), band, 0, y, 0));
+  // 위아래 테두리 띠
+  for (const y of [0.08, CH - 0.08]) for (const [dx, dz, w, d] of [[0, CZ, CX * 2 + 0.02, 0.05], [0, -CZ, CX * 2 + 0.02, 0.05], [CX, 0, 0.05, CZ * 2 + 0.02], [-CX, 0, 0.05, CZ * 2 + 0.02]] as const)
+    crateBox.add(mesh(new THREE.BoxGeometry(w, 0.08, d), band, dx, y, dz));
+  // 앞뒤 넓은 면: 모서리 세로 띠 + 대각선 버팀목
+  for (const dz of [-1, 1]) {
+    for (const dx of [-1, 0, 1]) crateBox.add(mesh(new THREE.BoxGeometry(0.06, CH - 0.1, 0.03), band, dx * (CX - 0.05), CH / 2, dz * (CZ + 0.01)));
+    for (const sx of [-1, 1]) {
+      const brace = mesh(new THREE.BoxGeometry(Math.hypot(CX, CH - 0.16) - 0.06, 0.05, 0.025), band, sx * CX / 2, CH / 2, dz * (CZ + 0.012));
+      brace.rotation.z = sx * Math.atan2(CH - 0.16, CX);
+      crateBox.add(brace);
+    }
+  }
+  // 옆면 손잡이 홈
+  for (const dx of [-1, 1]) crateBox.add(mesh(new THREE.BoxGeometry(0.02, 0.07, 0.26), mat('#4a3324'), dx * (CX + 0.002), CH * 0.72, 0));
+  crateBox.add(mesh(new THREE.BoxGeometry(CX * 2 + 0.04, 0.05, CZ * 2 + 0.04), snow, 0, CH + 0.01, 0));
   crateBox.position.set(CH2.climbBox.x, 0, CH2.climbBox.z);
   root.add(crateBox);
+
+  // 눈 위 끌린 자국: 누군가 상자를 앞뒤로 조금 밀어 본 듯 눈이 밀려 얇아졌다(밀 수 있다는 힌트).
+  // 밀고 나면 처음 자리에서 상자까지 같은 자국이 이어진다
+  const scuffTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 256;
+    const g = c.getContext('2d')!;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // 가운데는 눈이 쓸려 푸르스름하게 얇고, 양 끝(판자 모서리)에는 눈이 밀려 쌓인 줄
+    for (let i = 0; i < 70; i++) {
+      const x = 10 + rnd() * 108, w = 2 + rnd() * 7, y0 = rnd() * 40, y1 = 216 + rnd() * 40;
+      g.fillStyle = `rgba(${95 + rnd() * 35 | 0},${110 + rnd() * 30 | 0},${140 + rnd() * 25 | 0},${0.22 + rnd() * 0.3})`;
+      g.fillRect(x, y0, w, y1 - y0);
+    }
+    for (const x of [14, 114]) {
+      g.fillStyle = 'rgba(80,92,120,0.7)';
+      g.fillRect(x - 3, 8, 6, 240);
+      g.fillStyle = 'rgba(255,255,255,0.9)';
+      g.fillRect(x + (x < 64 ? -9 : 4), 4, 5, 248);
+    }
+    // 앞뒤 끝은 흐리게
+    g.globalCompositeOperation = 'destination-in';
+    const fade = g.createLinearGradient(0, 0, 0, 256);
+    fade.addColorStop(0, 'rgba(0,0,0,0)');
+    fade.addColorStop(0.18, 'rgba(0,0,0,1)');
+    fade.addColorStop(0.82, 'rgba(0,0,0,1)');
+    fade.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 128, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const scuffMat = new THREE.MeshStandardMaterial({ map: scuffTex, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
+  const scuffGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  // 처음 자리: 상자 앞뒤로 0.6m씩 밀렸다 돌아온 자국
+  const scuffStart = new THREE.Mesh(scuffGeo, scuffMat);
+  scuffStart.scale.set(CX * 2 + 0.22, 1, CZ * 2 + 1.3);
+  scuffStart.position.set(CH2.climbBox.x, 0.004, CH2.climbBox.z);
+  scuffStart.receiveShadow = true;
+  root.add(scuffStart);
+  // 밀고 간 길
+  const scuffTrail = new THREE.Mesh(scuffGeo, scuffMat);
+  scuffTrail.receiveShadow = true;
+  scuffTrail.visible = false;
+  root.add(scuffTrail);
+  const placeTrail = (bx: number, bz: number) => {
+    const dx = bx - CH2.climbBox.x, dz = bz - CH2.climbBox.z;
+    const len = Math.hypot(dx, dz);
+    scuffTrail.visible = len > 0.3;
+    if (!scuffTrail.visible) return;
+    const alongZ = Math.abs(dz) >= Math.abs(dx);
+    scuffTrail.rotation.y = Math.atan2(dx, dz);
+    scuffTrail.scale.set((alongZ ? CX : CZ) * 2 + 0.16, 1, len + 0.4);
+    scuffTrail.position.set(CH2.climbBox.x + dx / 2, 0.005, CH2.climbBox.z + dz / 2);
+  };
 
   // ── 뒷마당 지그재그: 장작더미 · 빨래 건조대 · 화분 ──
   const W = CH2.woodpile;
@@ -636,7 +706,10 @@ export function createChapter2(models: Models): Chapter2View {
       sparkle.visible = !s.keyFound;
       sparkle.material.rotation = s.timeSec * 1.5;
       sparkle.scale.setScalar(0.45 + 0.12 * Math.sin(s.timeSec * 5));
-      if (s.box) crateBox.position.set(s.box.x, 0, s.box.z);
+      if (s.box) {
+        crateBox.position.set(s.box.x, 0, s.box.z);
+        placeTrail(s.box.x, s.box.z);
+      }
       const shedTo = s.shedFade ? 0.22 : 1;
       for (const m of shedMats) {
         m.opacity += (shedTo - m.opacity) * (1 - Math.exp(-dt * 8));

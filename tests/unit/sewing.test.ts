@@ -236,11 +236,11 @@ describe('2장 울타리문: 둘이 미는 나무 상자 · 담 넘기 · 화분
   it('옆에서 둘이 밀면 옆으로, 한 면에는 둘까지만 손을 댄다', () => {
     const sim = new Sim(['a', 'b', 'c'], true);
     const B = CH2.climbBox;
-    sim.walk('a', { x: B.x + 0.85, z: B.z - 0.3 });
+    sim.walk('a', { x: B.x + B.hx + 0.4, z: B.z - 0.3 });
     sim.press('a');
-    sim.walk('b', { x: B.x + 0.85, z: B.z + 0.3 });
-    sim.walk('c', { x: B.x + 1.0, z: B.z + 1.2 });
-    sim.walk('c', { x: B.x + 0.9, z: B.z + 0.5 }, 3);
+    sim.walk('b', { x: B.x + B.hx + 0.4, z: B.z + 0.3 });
+    sim.walk('c', { x: B.x + B.hx + 0.55, z: B.z + 1.2 });
+    sim.walk('c', { x: B.x + B.hx + 0.45, z: B.z + 0.5 }, 3);
     sim.press('b');
     for (let i = 0; i < (PUSH_SEC + 0.05) / DT; i++) sim.tick();
     expect(sim.s.route!.box.x).toBeLessThan(B.x - 0.3);
@@ -256,10 +256,10 @@ describe('2장 울타리문: 둘이 미는 나무 상자 · 담 넘기 · 화분
     expect(sim.s.route!.box.z).toBeLessThan(CH2.climbBox.z - 0.3);
   });
 
-  it('담 넘기 경로는 상자 위(0.9 m)를 지나 울타리 위로 넘어가 안쪽에 내려선다(되돌아 나오기도)', () => {
+  it('담 넘기 경로는 상자 위를 지나 울타리 위로 넘어가 안쪽에 내려선다(되돌아 나오기도)', () => {
     const c = { id: 'a', t: 0, fx: -3.4, fz: 20.2, tx: -3.4, tz: CH2.fence.z - 0.85, bx: -3.4, bz: BOX_AT_FENCE_Z, out: false };
     const at = (t: number) => climbPose({ ...c, t });
-    expect(at(0.36).y).toBeCloseTo(0.9, 6);
+    expect(at(0.36).y).toBeCloseTo(CH2.climbBox.h, 6);
     expect(at(0.36).z).toBeGreaterThan(CH2.fence.z);
     expect(at(0.64).y).toBeGreaterThan(1.0);
     expect(at(0.64).z).toBeCloseTo(CH2.fence.z, 6);
@@ -271,7 +271,7 @@ describe('2장 울타리문: 둘이 미는 나무 상자 · 담 넘기 · 화분
     }
     const back = { ...c, fz: CH2.fence.z - 0.6, tz: BOX_AT_FENCE_Z + 0.9, out: true };
     expect(climbPose({ ...back, t: 0.46 }).y).toBeGreaterThan(1.0);
-    expect(climbPose({ ...back, t: 0.66 }).y).toBeCloseTo(0.9, 6);
+    expect(climbPose({ ...back, t: 0.66 }).y).toBeCloseTo(CH2.climbBox.h, 6);
     expect(climbPose({ ...back, t: 1 }).z).toBeCloseTo(back.tz, 6);
   });
 

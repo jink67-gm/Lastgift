@@ -212,7 +212,7 @@ function worldColliders(s: SewingState): Collider[] {
 
 /** 나무 상자가 울타리 바깥 면에 붙어 있고 문 자리가 아니다(밟고 넘을 수 있다) */
 export function boxAtFence(r: Ch2Route): boolean {
-  return Math.abs(r.box.z - BOX_AT_FENCE_Z) < 0.16 && Math.abs(r.box.x) > CH2.fence.halfGap + CH2.climbBox.half + 0.1;
+  return Math.abs(r.box.z - BOX_AT_FENCE_Z) < 0.16 && Math.abs(r.box.x) > CH2.fence.halfGap + CH2.climbBox.hx + 0.1;
 }
 
 /** 담을 넘어 내려설 자리(안쪽이면 안, 바깥이면 밖) */
@@ -220,19 +220,22 @@ function climbTarget(s: SewingState, p: CarryPlayer): { x: number; z: number } |
   const r = s.route;
   if (!r || r.climb || r.push || !boxAtFence(r) || holdsKey(r, p.id) || r.brace.some((b) => b.id === p.id)) return null;
   const inside = p.z < CH2.fence.z;
+  const { hx, hz } = CH2.climbBox;
+  // 넓은 상자라 선 자리 줄(x)에서 그대로 넘는다(상자 끝은 조금 안쪽으로)
+  const x = Math.min(r.box.x + hx - 0.3, Math.max(r.box.x - hx + 0.3, p.x));
   if (!inside) {
     // 바깥: 상자 바로 뒤(남쪽)에 서서 → 안쪽 상자 맞은편으로(옆에 서면 상자를 민다)
-    if (p.z < r.box.z + CH2.climbBox.half * 0.5 || Math.abs(p.x - r.box.x) > CH2.climbBox.half + 0.15) return null;
-    if (Math.hypot(p.x - r.box.x, p.z - r.box.z) > CH2.climbBox.half + ELF_R + 0.45) return null;
-    return { x: r.box.x, z: CH2.fence.z - 0.85 };
+    if (p.z < r.box.z + hz * 0.5 || Math.abs(p.x - r.box.x) > hx + 0.15) return null;
+    if (p.z - r.box.z > hz + ELF_R + 0.45) return null;
+    return { x, z: CH2.fence.z - 0.85 };
   }
   // 안쪽: 상자 맞은편 담 앞에서 → 바깥 상자 뒤로
-  if (Math.hypot(p.x - r.box.x, p.z - (CH2.fence.z - 0.6)) > 0.9) return null;
-  return { x: r.box.x, z: r.box.z + CH2.climbBox.half + ELF_R + 0.15 };
+  if (Math.abs(p.x - r.box.x) > hx + 0.2 || Math.abs(p.z - (CH2.fence.z - 0.6)) > 0.9) return null;
+  return { x, z: r.box.z + hz + ELF_R + 0.15 };
 }
 
 /** 담 넘기 몸 높이 기준: 상자 윗면, 울타리 위로 몸을 넘길 때 발 높이(다리를 접어 발이 울타리 위를 지난다) */
-const BOX_TOP = CH2.climbBox.half * 2;
+const BOX_TOP = CH2.climbBox.h;
 const VAULT_Y = 1.08;
 type ClimbWay = readonly (readonly [u: number, z: number, y: number])[];
 /** 담 넘기 경로(진행 0~1 → 줄 방향 z·발 높이 y). 몸 자세(littleElf 'Climb'·'ClimbOut')가 같은 박자로 움직인다 */
@@ -282,8 +285,8 @@ export function climbPose(c: ClimbState): { x: number; z: number; y: number } {
 /** 함께 한 번 밀 때 상자가 가는 거리(m)와 걸리는 시간(초) */
 export const PUSH_STEP = 1.0;
 export const PUSH_SEC = 0.8;
-/** 둘이 한 면에 설 때 옆 자리(면 가운데에서 m) */
-export const BRACE_LAT = 0.37;
+/** 둘이 한 면에 설 때 옆 자리(면 가운데에서 m). 넓은 앞뒤 면은 넉넉히, 좁은 옆면은 붙어 선다 */
+export const braceLat = (dx: number): number => (dx === 0 ? 0.44 : 0.37);
 
 function holdsKey(r: Ch2Route, id: string): boolean {
   return r.key.at === 'held' && r.key.id === id;
@@ -298,8 +301,8 @@ export function pushersNeeded(s: SewingState): number {
 function boxFits(s: SewingState, nb: { x: number; z: number }, pushers: readonly string[]): boolean {
   const c = boxCollider(nb);
   const L = layoutOf(s);
-  const h = CH2.climbBox.half;
-  if (nb.x - h < L.bounds.minX || nb.x + h > L.bounds.maxX || nb.z - h < L.bounds.minZ || nb.z + h > L.bounds.maxZ) return false;
+  const { hx, hz } = CH2.climbBox;
+  if (nb.x - hx < L.bounds.minX || nb.x + hx > L.bounds.maxX || nb.z - hz < L.bounds.minZ || nb.z + hz > L.bounds.maxZ) return false;
   if (worldColliders(s).some((w) => colliderOverlap(c, w))) return false;
   if (obbOverlaps(crateObb(s.crate), c)) return false;
   return !s.players.some((q) => q.connected && !pushers.includes(q.id) && overlaps(q, ELF_R, c));
@@ -323,12 +326,13 @@ function braceSpot(s: SewingState, p: CarryPlayer): Brace | null {
   const r = s.route;
   if (!r || r.climb || r.push || r.unlock || p.holding !== null || r.key.at === 'held' && r.key.id === p.id) return null;
   if (r.brace.some((b) => b.id === p.id)) return null;
-  const h = CH2.climbBox.half;
+  const { hx, hz } = CH2.climbBox;
   const to = { x: r.box.x - p.x, z: r.box.z - p.z };
-  const alongX = Math.abs(to.x) > Math.abs(to.z);
+  // 어느 면 앞인가: 면까지 남은 거리가 작은 쪽(직사각형이라 축별 반크기로 비교)
+  const alongX = Math.abs(to.x) - hx > Math.abs(to.z) - hz;
   const main = alongX ? to.x : to.z;
   const minor = alongX ? to.z : to.x;
-  if (Math.abs(main) > h + ELF_R + 0.45 || Math.abs(minor) > h + 0.35) return null;
+  if (Math.abs(main) > (alongX ? hx : hz) + ELF_R + 0.45 || Math.abs(minor) > (alongX ? hz : hx) + 0.35) return null;
   const dx = alongX ? Math.sign(main) : 0;
   const dz = alongX ? 0 : Math.sign(main);
   const mates = r.brace.filter((b) => b.dx === dx && b.dz === dz);
@@ -338,13 +342,14 @@ function braceSpot(s: SewingState, p: CarryPlayer): Brace | null {
   if (!pushGoal(s, dx, dz, [p.id, ...mates.map((b) => b.id)])) return null;
   if (need < 2) return { id: p.id, dx, dz, lat: 0 };
   const side = -minor >= 0 ? 1 : -1; // 요정이 면 가운데에서 어느 쪽에 있나
-  const lat = mates.some((b) => Math.sign(b.lat) === side) ? -side * BRACE_LAT : side * BRACE_LAT;
+  const L0 = braceLat(dx);
+  const lat = mates.some((b) => Math.sign(b.lat) === side) ? -side * L0 : side * L0;
   return { id: p.id, dx, dz, lat };
 }
 
 /** 면 위 자리(상자에 두 손을 댄 요정의 발 위치) */
 export function braceSpotPos(box: { x: number; z: number }, b: { dx: number; dz: number; lat: number }): { x: number; z: number } {
-  const gap = CH2.climbBox.half + ELF_R + 0.04;
+  const gap = (b.dx !== 0 ? CH2.climbBox.hx : CH2.climbBox.hz) + ELF_R + 0.04;
   // 면과 나란한 방향(미는 방향에 수직)
   const px = b.dz, pz = b.dx;
   return { x: box.x - b.dx * gap + px * b.lat, z: box.z - b.dz * gap + pz * b.lat };
@@ -636,7 +641,7 @@ export function step(state: SewingState, inputs: Record<string, SewingInput>, dt
     } else if (a.kind === 'climb' && s.route) {
       const to = climbTarget(s, p)!;
       const b = s.route.box;
-      s = { ...s, route: { ...s.route, climb: { id: p.id, t: 0, fx: p.x, fz: p.z, tx: to.x, tz: to.z, bx: b.x, bz: b.z, out: p.z < CH2.fence.z } } };
+      s = { ...s, route: { ...s.route, climb: { id: p.id, t: 0, fx: p.x, fz: p.z, tx: to.x, tz: to.z, bx: to.x, bz: b.z, out: p.z < CH2.fence.z } } };
       fx.push({ type: 'climb', playerId: p.id });
     } else if (a.kind === 'push' && s.route) {
       // 상자 면에 두 손을 대고 버틴다(친구가 같은 면에 오면 함께 민다)

@@ -214,9 +214,9 @@ test('울타리문: 둘이 E로 나무 상자를 함께 밀고, 1P가 넘어가 
   await page.goto('/?chapter=2&local&test&quality=low');
   await page.waitForFunction(() => !!window.__lastgift?.sewing);
   let s = await st(page);
-  const atFence = CH2.fence.z + 0.12 + CH2.climbBox.half;
+  const atFence = CH2.fence.z + 0.12 + CH2.climbBox.hz;
   // 걸어서 부딪히면 밀리지 않는다
-  await walk(page, 'p0', { x: CH2.climbBox.x - 0.37, z: CH2.climbBox.z + 0.85 }, 0.12);
+  await walk(page, 'p0', { x: CH2.climbBox.x - 0.44, z: CH2.climbBox.z + 0.85 }, 0.12);
   await hold(page, { p0: keysFor('p0', 0, -1) }, 300);
   expect((await st(page)).route!.box.z).toBe(CH2.climbBox.z);
   // 둘이 상자 뒤에 나란히 서서 E·Enter를 누르면 함께 민다

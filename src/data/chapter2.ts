@@ -47,7 +47,8 @@ export const CH2 = {
   //                  ② 바깥 요정이 화분 밑 열쇠를 찾아 담 너머로 던지고 ③ 안쪽 요정이 자물쇠에 꽂으면 문이 열린다 ──
   fence: { z: FENCE_Z, t: FENCE_T, halfGap: GATE_HALF },
   /** 밀 수 있는 나무 상자(처음 자리, 반 크기) */
-  climbBox: { x: -3.4, z: 21.6, half: 0.45 },
+  /** 밟고 넘는 나무 상자: 가운데(x,z), 반너비 hx(둘이 나란히 밀 만큼 넓다), 반깊이 hz, 높이 h */
+  climbBox: { x: -3.4, z: 21.6, hx: 0.75, hz: 0.45, h: 0.68 },
   /** 상자를 밟고 넘는 데 걸리는 시간(초) */
   climbSec: 1.7,
   /** 문 안쪽 자물쇠(빗장 고리에 걸려 있다). 요정은 (x, standZ)에 서서 +z(문)를 보고 연다 */
@@ -118,6 +119,6 @@ export const BENCH_COLLIDER: Collider = box(CH2.bench.x, CH2.bench.z, CH2.bench.
 /** 닫힌 울타리문 */
 export const GATE_CLOSED: Collider = box(0, FENCE_Z, GATE_HALF * 2, FENCE_T);
 /** 나무 상자 */
-export const boxCollider = (b: { x: number; z: number }): Collider => box(b.x, b.z, CH2.climbBox.half * 2, CH2.climbBox.half * 2);
+export const boxCollider = (b: { x: number; z: number }): Collider => box(b.x, b.z, CH2.climbBox.hx * 2, CH2.climbBox.hz * 2);
 /** 상자가 울타리 바깥 면에 붙어 있으면 이 z(가운데) */
-export const BOX_AT_FENCE_Z = FENCE_Z + FENCE_T / 2 + CH2.climbBox.half;
+export const BOX_AT_FENCE_Z = FENCE_Z + FENCE_T / 2 + CH2.climbBox.hz;
