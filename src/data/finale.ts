@@ -1,7 +1,7 @@
 // 5장 · 빈 양말 하나 / 6장 · 마지막 배달 — 공간(명세서 §4 5·6장, §5 5·6장). 처음의 광장(0장과 같은 곳).
 // 썰매는 도토가 고쳐 바로 서 있다(앞코 = 동쪽, 카메라 쪽 옆면 = 남쪽 z ≈ -5.2). 산타는 썰매 앞 오른쪽에 서 있다.
 // 5장 출발 준비(2026-12-04 다시 짬): 남쪽 옆면을 따라 서쪽부터 빈 자루(그 뒤에 빨간 양말이 가려 있다) · 썰매 날 눈덩이 A ·
-// 방울 고리, 썰매 꼬리(서쪽) 끝에 눈덩이 B. 방울 꾸러미는 트리 화단 동쪽 눈 위에 떨어져 있다. 순록은 동쪽 눈밭에서 고삐를 기다린다.
+// 방울 고리, 썰매 꼬리(서쪽) 끝에 눈덩이 B. 방울 꾸러미는 트리 화단 동쪽 눈 위에 떨어져 있다. 루돌프 두 마리는 동쪽 눈밭에서 고삐를 기다린다(data/rudolph).
 // 단체사진 자리는 프롤로그와 같다(core/prologue PHOTO_SPOT, 사진기 삼각대는 그 남쪽).
 import type { Collider } from '../core/collision';
 import { PLAZA_BOUNDS, PLAZA_COLLIDERS, SLEIGH } from './plaza';
@@ -23,11 +23,6 @@ export const RUNNER_SNOW = [
   { id: 'B', x: SLEIGH.x - 3.05, z: SLEIGH.z + 0.5 },
 ] as const;
 export type RunnerId = (typeof RUNNER_SNOW)[number]['id'];
-/** 순록(Quaternius Stag, CC0): 돌아와 보면 광장 동쪽 눈밭에서 풀을 뜯고 있다. 고삐를 매면(꾹) 썰매 앞코 너머로 걸어가 선다(동쪽을 본다) */
-export const REINDEER_LOOSE = { x: SLEIGH.x + 6.6, z: SLEIGH.z + 4.0, facing: -2.3 };
-export const REINDEER_HITCH = { x: SLEIGH.x + 5.5, z: SLEIGH.z + 0.1, facing: Math.PI / 2 };
-/** 순록 판정 반지름 · 고삐 손 닿는 거리(몸 가운데에서) */
-export const REINDEER_R = 0.8;
 /** 꾹 누르는 시간: 방울 걸기·눈 털기·고삐 매기(혼자) / 자루 싣기(함께) */
 export const PREP_HOLD = { hang: 1.0, brush: 1.2, rein: 1.4, lift: 1.6 };
 /** 요정들의 배달 가방(양말과 산타 사이 앞쪽 눈 위). 서쪽에 두면 가운데 트리 화단에 붙어 연출 사진기가 트리 가지 속에 들어간다 */
@@ -42,7 +37,7 @@ export const PHOTO_PLAY = { reach: 1.3, spotR: 0.75, timer: 7 };
 export const GLOBE_SAFE = { x: BAG.x + 0.6, z: BAG.z + 0.5 };
 
 /** 들여다보기·가방 열기·건네기 손 닿는 거리 */
-export const FINALE_REACH = { stocking: 1.2, bag: 1.2, santa: 1.8, globe: 1.1, bells: 1.0, hook: 1.1, runner: 1.0, sack: 1.0, reindeer: 1.6 };
+export const FINALE_REACH = { stocking: 1.2, bag: 1.2, santa: 1.8, globe: 1.1, bells: 1.0, hook: 1.1, runner: 1.0, sack: 1.0 };
 
 /** 늘 있는 것(산타는 서 있는 자리에 따라 core/finale이 더한다) */
 export const FINALE_COLLIDERS: readonly Collider[] = [...PLAZA_COLLIDERS, { kind: 'circle', x: STOCKING.x, z: STOCKING.z, r: STOCKING.r }];

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ease, PROLOGUE, photoLineup, seg, type PhotoSetup } from '../core/prologue';
 import { placeOnHands } from '../scene/hold';
 import type { DogView } from '../scene/characters';
+import { grazeClip, type Herd, type HerdId } from '../scene/reindeer';
 import type { ElfView } from '../scene/elf';
 import { createPrologueUi, type PrologueUi } from '../ui/prologueUi';
 import { animateSantaInspect, resetSantaInspect } from './santaInspect';
@@ -32,6 +33,9 @@ export interface PrologueCast {
   doto: ElfView;
   dotoFix: Spot;
   kongi: DogView;
+  /** 루돌프 두 마리(썰매를 끌다가 불시착 때 달아난다) · 달아나 숨는 곳(0장 시작 자리) */
+  herd?: Herd;
+  rudolphLost?: Record<HerdId, { x: number; z: number; facing: number }>;
   sleigh: THREE.Object3D;
   snowPile: THREE.Object3D | null;
   /** 썰매에서 흩어져 떨어질 물건(선물 넷 + 재봉틀 상자)과 떨어질 자리 */
@@ -62,6 +66,8 @@ export interface Prologue {
   /** 화면을 그린 직후 부른다(셔터 순간의 화면을 사진 카드에 담는다) */
   afterRender(canvas: HTMLCanvasElement): void;
   skip(): void;
+  /** 시험·화면 확인: 이 시각에서 멈춘다(null = 계속) */
+  holdAt(t: number | null): void;
   /** 플레이 화면이 다 밝아졌다(이제 화면 장치를 치워도 된다) */
   readonly closed: boolean;
   /** 화면 장치를 치운다 */
@@ -132,6 +138,73 @@ export function createPrologue(cast: PrologueCast): Prologue {
   const sleighBase = { pos: sleigh.position.clone(), rot: sleigh.rotation.clone() };
   sleigh.rotation.order = 'YZX'; // 굴림(x) → 끄덕임(z) → 방향(y)
   const pileScale = cast.snowPile ? cast.snowPile.scale.clone() : null;
+  // 썰매 모형 크기(썰매 단위): 앞코 x, 바닥 y. 루돌프는 앞코 앞에 두 마리 나란히
+  const sleighBox = (() => {
+    const p0 = sleigh.position.clone(), r0 = sleigh.rotation.clone();
+    sleigh.position.set(0, 0, 0);
+    sleigh.rotation.set(0, 0, 0);
+    sleigh.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(sleigh);
+    sleigh.position.copy(p0);
+    sleigh.rotation.copy(r0);
+    sleigh.updateMatrixWorld(true);
+    const k = sleigh.scale.x || 1;
+    return { front: b.max.x / k, bottom: b.min.y / k, k };
+  })();
+  const HERD: HerdId[] = ['a', 'b'];
+  /** 썰매 단위 자리: 루돌프 몸 가운데(앞코 앞 1.9 m, 좌우 0.95 m) · 고삐가 묶이는 앞코 양쪽 */
+  const RD_LOCAL = {
+    a: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, 0.95 / sleighBox.k),
+    b: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, -0.95 / sleighBox.k),
+  };
+  const NOSE_LOCAL = { a: new THREE.Vector3(sleighBox.front - 0.05, 0.5, 0.42), b: new THREE.Vector3(sleighBox.front - 0.05, 0.5, -0.42) };
+  const noseW = new THREE.Vector3();
+  /** 루돌프를 썰매 앞에 매어 함께 날게(썰매 기울기를 따른다) */
+  const pullSleigh = (dt: number) => {
+    const h = cast.herd;
+    if (!h) return;
+    for (const id of HERD) {
+      const v = h.views[id];
+      v.root.visible = true;
+      v.root.position.copy(RD_LOCAL[id]).applyMatrix4(sleigh.matrixWorld);
+      v.root.quaternion.copy(sleighQ).multiply(qFace);
+      v.play('Gallop', { speed: 1.1 });
+      h.tie(id, true, noseW.copy(NOSE_LOCAL[id]).applyMatrix4(sleigh.matrixWorld));
+    }
+    h.update(dt);
+  };
+  const hideHerd = () => {
+    if (!cast.herd) return;
+    for (const id of HERD) {
+      cast.herd.views[id].root.visible = false;
+      cast.herd.tie(id, false);
+    }
+  };
+  /** 불시착 뒤 달아나는 길(고삐가 풀린 자리 → 광장 둘레 숨는 곳) */
+  let flee: Record<HerdId, THREE.CatmullRomCurve3> | null = null;
+  const fleeFrom = () => {
+    const lost = cast.rudolphLost;
+    if (!cast.herd || !lost) return null;
+    const st = (id: HerdId) => cast.herd!.views[id].root.position.clone().setY(0);
+    return {
+      // 사진기(광장 남쪽) 앞, 트리 앞을 지나 화면을 가로지른다
+      a: new THREE.CatmullRomCurve3([st('a'), new THREE.Vector3(9.5, 0, 1.5), new THREE.Vector3(3.5, 0, 6.2), new THREE.Vector3(-4.0, 0, 6.8), new THREE.Vector3(-9.5, 0, 1.0), new THREE.Vector3(lost.a.x, 0, lost.a.z)]),
+      b: new THREE.CatmullRomCurve3([st('b'), new THREE.Vector3(10.5, 0, 0.2), new THREE.Vector3(4.5, 0, 4.4), new THREE.Vector3(-2.5, 0, 4.6), new THREE.Vector3(-6.5, 0, -3.5), new THREE.Vector3(lost.b.x, 0, lost.b.z)]),
+    };
+  };
+  /** 숨는 곳에 세운다(풀 뜯기·두리번) */
+  const herdAtLost = (dt: number) => {
+    const h = cast.herd, lost = cast.rudolphLost;
+    if (!h || !lost) return;
+    for (const id of HERD) {
+      h.views[id].root.visible = true;
+      h.place(id, lost[id].x, lost[id].z, lost[id].facing);
+      h.views[id].root.quaternion.setFromEuler(new THREE.Euler(0, lost[id].facing, 0));
+      h.views[id].play(grazeClip(t, id));
+      h.tie(id, false);
+    }
+    h.update(dt);
+  };
 
   // 별빛: 머리 + 꼬리(지나온 자리 24개)
   const glow = glowTexture('rgba(255,255,255,1)', 'rgba(255,226,140,0.85)');
@@ -310,6 +383,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
     sleigh.updateMatrixWorld(true);
     sleigh.getWorldQuaternion(sleighQ);
     if (cast.snowPile) cast.snowPile.visible = false;
+    pullSleigh(dt);
 
     // 산타: 좌석에 앉아 앞을 본다(눈보라에 고개를 움츠린다)
     cast.santa.root.visible = true;
@@ -399,8 +473,9 @@ export function createPrologue(cast: PrologueCast): Prologue {
     } else if (t < F.ride[1]) {
       // 썰매 옆(바깥쪽)에서: 썰매 너머 아래로 마을. 조금씩 앞으로 밀며
       const k = ease(seg(t, F.ride));
-      yf(0.9 - 0.6 * k, 1.9, -3.6, camPos);
-      yf(0.1, 0.55, 0.2, camTgt);
+      // 앞코 너머 루돌프 둘까지 한 화면에
+      yf(1.7 - 0.6 * k, 2.1, -4.8, camPos);
+      yf(1.2, 0.5, 0.2, camTgt);
       fov = 42;
     } else if (t < F.gust[1]) {
       // 눈보라: 마을 쪽 썰매 날 가까이 낮게(나사가 튀어 나가는 것이 보이게), 흔들린다
@@ -436,6 +511,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
     });
     for (const g of cast.cargo) g.v.visible = false;
     sleigh.visible = false;
+    hideHerd();
   }
 
   /** 까만 화면 동안: 모두 플레이 시작 자리에(요정들은 눈밭에 쓰러진 채, 산타는 썰매를 받치고, 도토는 썰매 날 앞) */
@@ -545,6 +621,38 @@ export function createPrologue(cast: PrologueCast): Prologue {
         dotoAct('HitRecieve');
         cast.doto.animate(t, false);
       }
+      // 루돌프: 썰매를 끌고 낮게 → 부딪히는 순간 고삐가 풀려 화면을 가로질러 달아난다
+      if (cast.herd) {
+        if (on && t < C.impact) pullSleigh(dt);
+        else if (t >= C.impact) {
+          if (!flee) {
+            if (!(cast.herd.views.a.root.visible)) {
+              // 건너뛴 시각에서 시작했으면 썰매 끝 자리 앞에서
+              sleigh.position.copy(end);
+              sleigh.rotation.set(0, sleighBase.rot.y, 0, 'YZX');
+              sleigh.updateMatrixWorld(true);
+              sleigh.getWorldQuaternion(sleighQ);
+              pullSleigh(0);
+            }
+            flee = fleeFrom();
+            for (const id of HERD) cast.herd.tie(id, false);
+          }
+          const k = seg(t, C.rudolphs);
+          for (const id of HERD) {
+            const v = cast.herd.views[id];
+            const u = Math.min(1, (id === 'a' ? k * 1.05 : k * 0.95));
+            v.root.visible = k < 1;
+            if (!flee) continue;
+            const p = flee[id].getPointAt(Math.min(0.999, u));
+            const tan = flee[id].getTangentAt(Math.min(0.999, u));
+            v.root.position.copy(p);
+            v.root.position.y = Math.abs(Math.sin(u * 40)) * 0.15; // 껑충껑충
+            v.root.quaternion.setFromEuler(new THREE.Euler(0, Math.atan2(tan.x, tan.z), 0));
+            v.play('Gallop', { speed: 1.5 });
+          }
+          cast.herd.update(dt);
+        } else hideHerd();
+      }
       if (!impacted && t >= C.impact) {
         // 화면 밖(오른쪽)에서 쿵: 사진기가 흔들리고 눈보라가 하얗게 인다
         impacted = true;
@@ -572,6 +680,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
       });
       animateSantaInspect(cast.santa, t);
       cast.doto.animate(t, false);
+      herdAtLost(dt);
     }
     // 그림 이름표: 사진기가 광장을 훑을 때 하나씩 톡
     cast.tags.forEach((g, i) => {
@@ -673,6 +782,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
       g.obj.position.set(cast.cargo[i]!.to.x, g.y, cast.cargo[i]!.to.z);
     });
     cast.kongi.root.visible = false;
+    herdAtLost(0);
     cast.showGround?.(true);
     streak.visible = false;
     for (let i = 0; i < N; i++) puffLife[i] = 0;
@@ -691,6 +801,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
     if (!done) finish();
   });
 
+  /** 시험·화면 확인: 이 시각에서 멈춘다(null = 계속) */
+  let holdAt: number | null = null;
   return {
     camera,
     get t() {
@@ -711,6 +823,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
         ui.dim(afterDim);
         return;
       }
+      if (holdAt != null && t + dt > holdAt) dt = Math.max(0, holdAt - t);
       t += dt;
       if (t >= P.end) {
         finish();
@@ -731,6 +844,9 @@ export function createPrologue(cast: PrologueCast): Prologue {
     },
     skip() {
       if (!done) finish();
+    },
+    holdAt(v) {
+      holdAt = v;
     },
     dispose() {
       ui.dispose();

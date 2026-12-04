@@ -144,6 +144,7 @@ test('두 요정이 선물 다섯 개를 그림 표식 네 곳에 나눠 놓으�
   // 놀거리(파기·흔들기·달아나는 공·썰매 부품)는 아래 짧은 시험에서 따로: 여기서는 바로 집을 수 있게 하고 모으기만 걷는다
   await call(page, 'debugReveal');
   await call(page, 'debugFixParts');
+  await call(page, 'debugHomeRudolphs');
 
   // 1P: 스케치북(눈더미에서 파낸 자리) → 모으는 곳(안쪽 줄 왼쪽)
   await bring(page, 'p0', 'sketchbook', into(SLOT.a), SLOT.a);

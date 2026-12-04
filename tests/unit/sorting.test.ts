@@ -3,8 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { groundToScreen } from '../../src/core/screenSpace';
 import { benchAlignment, gripPos, type SewingInput } from '../../src/core/sewing';
-import { createSorting, fixAllParts, onIce, planAction, revealAll, step, type SortEvent, type SortState } from '../../src/core/sorting';
+import { createSorting, fixAllParts, homeRudolphs, onIce, planAction, revealAll, step, type SortEvent, type SortState } from '../../src/core/sorting';
 import { overlaps } from '../../src/core/collision';
+import { RUDOLPH_FOLLOW, RUDOLPH_HITCH, RUDOLPH_LOST } from '../../src/data/rudolph';
 import { BELL, CH0, COLLECT, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, ROLL, RUG_CRATE, RUG_SLOTS, SHAKE, SNOW_SOURCES, SNOW_REACH, THROW } from '../../src/data/chapter0';
 
 const DT = 1 / 60;
@@ -128,7 +129,7 @@ describe('0장 모으기: 트리 앞 한 구역', () => {
 
   it('다섯 물건이 모두 모이면 0장 완료를 한 번만 낸다(재봉틀은 두 요정이 함께 걸어 옮긴다)', () => {
     const sim = new Sim();
-    sim.s = fixAllParts(sim.s); // 썰매 부품은 아래 시험에서
+    sim.s = homeRudolphs(fixAllParts(sim.s)); // 썰매 부품·루돌프는 아래 시험에서
     sim.deliver('a', 'sketchbook', -1.6);
     sim.deliver('a', 'pencils', -0.8);
     sim.deliver('a', 'ball', 1.0);
@@ -286,7 +287,7 @@ describe('0장 놀거리: 도토 썰매 수리 돕기', () => {
   it('부품을 들고 도토 곁에 가면 건네고, 셋을 다 고쳐야 0장이 끝난다', () => {
     const sim = new Sim();
     // 선물 넷·재봉틀은 이미 모았다고 치고
-    sim.s = { ...sim.s, crateSorted: true, items: sim.s.items.map((i) => (i.part ? i : { ...i, sorted: true })) };
+    sim.s = homeRudolphs({ ...sim.s, crateSorted: true, items: sim.s.items.map((i) => (i.part ? i : { ...i, sorted: true })) });
     PARTS.forEach((q, k) => {
       sim.place('a', q.x - 0.6, q.z, Math.PI / 2);
       sim.press('a');
@@ -300,6 +301,46 @@ describe('0장 놀거리: 도토 썰매 수리 돕기', () => {
       expect(sim.s.complete).toBe(k === PARTS.length - 1);
     });
     expect(sim.count('complete')).toBe(1);
+  });
+});
+
+describe('0장 놀거리: 달아난 루돌프 찾기', () => {
+  it('숨은 루돌프 곁에서 꾹(달래기) → 그 요정을 따라 걷고 → 썰매 앞 고삐 자리 가까이 오면 선다. 둘 다 와야 0장이 끝난다', () => {
+    const sim = new Sim();
+    sim.s = { ...fixAllParts(sim.s), crateSorted: true, items: fixAllParts(sim.s).items.map((i) => ({ ...i, sorted: true })) };
+    const la = RUDOLPH_LOST.a;
+    sim.place('a', la.x + 1.2, la.z, -Math.PI / 2);
+    expect(planAction(sim.s, 'a')).toEqual({ kind: 'calm', id: 'a' });
+    // 짧게 누르면 그대로
+    sim.hold('a', 0.5);
+    expect(sim.s.rudolphs[0]!.mode).toBe('lost');
+    sim.hold('a', RUDOLPH_FOLLOW.calm + 0.1);
+    expect(sim.s.rudolphs[0]!.mode).toBe('follow');
+    expect(sim.count('calm')).toBe(1);
+    // 몇 걸음 걸으면 따라온다(간격을 두고)
+    sim.walk('a', { x: la.x + 5, z: la.z + 3 });
+    for (let i = 0; i < 90; i++) sim.tick();
+    const r = sim.s.rudolphs[0]!;
+    const p = sim.s.sewing.players[0]!;
+    expect(Math.hypot(r.x - la.x, r.z - la.z)).toBeGreaterThan(2);
+    expect(Math.hypot(r.x - p.x, r.z - p.z)).toBeLessThan(RUDOLPH_FOLLOW.gap + 0.5);
+    // 썰매 앞 고삐 자리로 데려오면 선다
+    sim.place('a', RUDOLPH_HITCH.a.x + 1, RUDOLPH_HITCH.a.z + 1.2, 0);
+    sim.tick();
+    expect(sim.s.rudolphs[0]!.mode).toBe('home');
+    expect(sim.count('rudolphHome')).toBe(1);
+    expect(sim.s.complete).toBe(false); // 한 마리 더
+    sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'b' ? { ...q, mode: 'follow', leader: 'b' } : q)) };
+    sim.place('b', RUDOLPH_HITCH.b.x + 1, RUDOLPH_HITCH.b.z - 1, 0);
+    sim.tick();
+    expect(sim.s.complete).toBe(true);
+  });
+  it('데려오던 요정이 나가면 루돌프는 그 자리에 다시 숨는다', async () => {
+    const { dropAllOf } = await import('../../src/core/sorting');
+    let s = createSorting(['a', 'b']);
+    s = { ...s, rudolphs: s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a', x: 1, z: 1 } : q)) };
+    s = dropAllOf(s, 'a');
+    expect(s.rudolphs[0]).toMatchObject({ mode: 'lost', leader: null, x: 1, z: 1 });
   });
 });
 

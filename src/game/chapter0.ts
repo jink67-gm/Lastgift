@@ -7,9 +7,9 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { gripPos, needsSwap, type SewingInput } from '../core/sewing';
-import { createSorting, fixAllParts, onIce, planAction, revealAll, step, throwPath, type SortAction, type SortEvent, type SortState } from '../core/sorting';
+import { createSorting, fixAllParts, homeRudolphs, onIce, planAction, revealAll, step, throwPath, type SortAction, type SortEvent, type SortState } from '../core/sorting';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { PLAZA_BOUNDS, PLAZA_DRESSING, PLAZA_PROPS } from '../data/plaza';
+import { PLAZA_BOUNDS, PLAZA_DRESSING, PLAZA_PROPS, SLEIGH } from '../data/plaza';
 import { CH0, COLLECT, DIG, HOLD, ICE, inCollect, PARTS, RUG_Y, SHAKE, SNOW_SOURCES, SORT_GIFTS, THROW } from '../data/chapter0';
 import { createDigMound, createIcePatch, createPart, createPlayFx, createSnowball, createSnowHeap } from '../scene/ch0Play';
 import { playSfx } from '../audio/sfx';
@@ -22,6 +22,8 @@ import { createWinterLight, setShadows } from '../scene/winterLight';
 import { createStaminaBar, createSwapSign } from '../scene/chapter2';
 import { createElfAvatar } from '../scene/elfAvatar';
 import { createDoto, createKongi, createSanta } from '../scene/characters';
+import { createHerd, grazeClip, type HerdId } from '../scene/reindeer';
+import { RUDOLPH_FOLLOW, RUDOLPH_HITCH, RUDOLPH_IDS, RUDOLPH_LOST } from '../data/rudolph';
 import { photoLineup, beatAt } from '../core/prologue';
 import { createPrologue, type Prologue } from './prologue';
 import { animateSantaInspect } from './santaInspect';
@@ -77,6 +79,7 @@ function iconOf(a: SortAction): ActionIcon {
   if (a.kind === 'snowball') return 'snowball';
   if (a.kind === 'throw') return 'throw';
   if (a.kind === 'bell') return 'bell';
+  if (a.kind === 'calm') return 'rein';
   return 'none';
 }
 
@@ -323,6 +326,21 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const kongi = createKongi(models);
   kongi.root.visible = false;
   scene.add(kongi.root);
+  // 루돌프 두 마리: 불시착 때 달아나 광장 둘레에 숨었다(빨간 코가 보인다). 달래면 요정을 따라와 썰매 앞에 선다
+  const rdAt = (id: HerdId) => {
+    const r = sort.rudolphs.find((q) => q.id === id)!;
+    return { x: r.x, z: r.z, facing: r.mode === 'home' ? RUDOLPH_HITCH[id].facing : RUDOLPH_LOST[id].facing };
+  };
+  const herd = createHerd(models, scene, { a: rdAt('a'), b: rdAt('b') });
+  /** 썰매 앞코 양쪽(고삐가 묶이는 곳) */
+  const RD_NOSE = { a: new THREE.Vector3(SLEIGH.x + 2.75, 1.1, SLEIGH.z + 0.75), b: new THREE.Vector3(SLEIGH.x + 2.75, 1.1, SLEIGH.z - 0.75) };
+  // 선물·재봉틀·부품을 다 하고 루돌프만 남으면 숨은 루돌프 발밑 고리가 숨쉰다
+  const rudolphRings = RUDOLPH_IDS.map(() => {
+    const r = createTargetRing();
+    r.scale.setScalar(2.2);
+    scene.add(r);
+    return r;
+  });
   const sleighObj = plaza.getObjectByName('sleigh')!;
   const sleighHeldTilt = 0.2;
   const placeCrew = () => {
@@ -357,6 +375,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       doto,
       dotoFix: CH0.dotoFix,
       kongi,
+      herd,
+      rudolphLost: RUDOLPH_LOST,
       sleigh: sleighObj,
       snowPile: plaza.getObjectByName('snowPile') ?? null,
       cargo: [
@@ -487,7 +507,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       // 꾹 누르는 동안: 동작을 천천히(HOLD.sec초에 한 번) 하며 손끝 빛줄기가 대상으로 이어진다
       const me = pos(e.playerId);
       const src = nearestSnow(me);
-      if (e.kind === 'dig') motion(e.playerId, 'HandDig', { x: DIG.x, y: 0.35, z: DIG.z }, FROST, undefined, { dur: HOLD.sec, hold: true });
+      const rd = e.kind === 'calm' ? sort.charge[e.playerId]?.key : undefined;
+      if (rd) motion(e.playerId, 'Cast', { x: herd.shown[rd].x, y: 1.5, z: herd.shown[rd].z }, GOLD, undefined, { dur: RUDOLPH_FOLLOW.calm, hold: true });
+      else if (e.kind === 'dig') motion(e.playerId, 'HandDig', { x: DIG.x, y: 0.35, z: DIG.z }, FROST, undefined, { dur: HOLD.sec, hold: true });
       else if (e.kind === 'shake') motion(e.playerId, 'ShakePole', SHAKE.top, FROST, undefined, { dur: HOLD.sec, hold: true });
       else motion(e.playerId, 'Cast', { x: src.x, y: 0.3, z: src.z }, FROST, undefined, { dur: HOLD.sec, hold: true });
     } else if (e.type === 'chargeStop') {
@@ -543,6 +565,14 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         } else if (t === 'snowman' || t === 'doto' || t === 'santa') react.set(t, elapsed);
         else if (t && t.startsWith('elf:')) react.set(t, elapsed);
       }, FROST);
+    } else if (e.type === 'calm') {
+      // 달랬다: 루돌프 둘레에 금빛 반짝, 고개를 든다
+      const r = herd.shown[e.id];
+      fx.sparkle(r.x, 1.6, r.z, 14, 0.6, GOLD);
+      react.set(`calm:${e.id}`, elapsed);
+    } else if (e.type === 'rudolphHome') {
+      const h = RUDOLPH_HITCH[e.id];
+      later(1.2, () => fx.sparkle(h.x, 1.3, h.z, 16, 0.7, GOLD));
     } else if (e.type === 'bell') {
       // 마법: 금빛 줄기가 트리로 → 트리가 흔들리며 종이 울린다
       const me = pos(e.playerId);
@@ -856,6 +886,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       let at: { x: number; z: number } | null = null;
       if (a.kind === 'pick') at = sort.items.find((q) => q.id === a.itemId)!;
       else if (a.kind === 'sewing' && (a.sub.kind === 'grab' || a.sub.kind === 'handover')) at = gripPos(c, a.sub.handle);
+      else if (a.kind === 'calm') at = herd.shown[a.id];
       ring.visible = at !== null;
       if (at) ring.position.set(at.x, 0.03 + i * 0.005, at.z);
       ring.scale.setScalar(0.8 + Math.sin(elapsed * 6) * 0.05);
@@ -917,6 +948,31 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     if (treeObj) {
       treeObj.rotation.z = wobble('tree', 0.035, 1.0, 18);
       treeObj.rotation.x = wobble('tree', 0.025, 1.0, 13);
+    }
+    // 루돌프: 숨어 있으면 풀을 뜯다 두리번(달래는 요정이 있으면 그쪽을 본다), 따라오면 걷거나 달리고, 썰매 앞에 오면 고삐를 맨다(프롤로그 동안은 프롤로그가 움직인다)
+    if (!prologue || prologue.done) {
+      const onlyRudolph = sort.crateSorted && sort.items.every((i) => i.sorted);
+      sort.rudolphs.forEach((r, k) => {
+        const calmer = Object.entries(sort.charge).find(([, h]) => h.kind === 'calm' && h.key === r.id);
+        const cp = calmer ? sw.players.find((q) => q.id === calmer[0]) : undefined;
+        const leader = r.leader ? sw.players.find((q) => q.id === r.leader) : undefined;
+        const home = r.mode === 'home';
+        const moving = herd.walk(r.id, r, frame, {
+          speed: r.mode === 'follow' ? RUDOLPH_FOLLOW.speed * 1.15 : 1.6,
+          facing: home ? RUDOLPH_HITCH[r.id].facing : RUDOLPH_LOST[r.id].facing,
+          face: cp ?? leader,
+          idle: cp || leader ? 'Idle' : home ? 'Idle' : grazeClip(elapsed, r.id),
+          snap: 12,
+        });
+        herd.tie(r.id, home, home && !moving ? RD_NOSE[r.id] : undefined);
+        const ring = rudolphRings[k]!;
+        ring.visible = run.canPlay && onlyRudolph && r.mode === 'lost';
+        if (ring.visible) {
+          ring.position.set(r.x, 0.03, r.z);
+          (ring.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.4 * Math.abs(Math.sin(elapsed * 3));
+        }
+      });
+      herd.update(frame);
     }
     // 산타는 떨어진 썰매 둘레를 오가며 살펴본다(들여다보기 → 몇 걸음 → 턱 괴기 → 돌아와 가리키기), 도토는 썰매 날을 고친다
     animateSantaInspect(santa, elapsed);
@@ -1044,6 +1100,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     const near = (p: Pt) => Math.hypot(p.x - PLAZA_DRESSING.alleyMouth.x, p.z - PLAZA_DRESSING.alleyMouth.z) < 12;
     const held = sort.items.find((i) => i.carriedBy !== null);
     if (held?.part) return CH0.dotoFix;
+    const led = sort.rudolphs.find((r) => r.mode === 'follow');
+    if (led) return RUDOLPH_HITCH[led.id];
     if (held) return COLLECT;
     // 재봉틀 손잡이를 하나라도 잡으면 모으는 곳을 미리 보여 준다
     if (!sort.crateSorted && sort.sewing.handles.some((h) => h !== null)) return COLLECT;
@@ -1069,6 +1127,10 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       },
       debugFixParts: () => {
         sort = fixAllParts(sort);
+      },
+      /** 시험(방장): 루돌프 둘을 이미 썰매 앞에 데려온 것으로 */
+      debugHomeRudolphs: () => {
+        sort = homeRudolphs(sort);
       },
       run: () => ({ ...run.state }),
       playLog: () => meter.current(),
@@ -1152,6 +1214,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       /** 프롤로그 상태(시험): 시각·장면·끝남 */
       prologue: () => (prologue ? { t: prologue.t, beat: beatAt(prologue.t), done: prologue.done } : null),
       skipPrologue: () => prologue?.skip(),
+      holdPrologue: (v: number | null) => prologue?.holdAt(v),
       /** 인물 위치·보임(시험·화면 확인) */
       actors: () =>
         Object.fromEntries(
@@ -1189,10 +1252,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
  * 트리 화단을 피해 바깥으로 둥글게 돈다. t초(0부터)에 앞에서부터 하나씩 켜지고 반짝인다.
  */
 /** 끝 장면 빛길이 들르는 곳: 산타(6.2, -4.3)·눈더미(6.7, -6.5)·썰매(x 0.9~6.3) 동쪽 바깥 */
+// 썰매 앞 루돌프 두 마리(x 8~11)보다 동쪽 바깥으로
 const GUIDE_WAY: readonly Pt[] = [
-  { x: 8.0, z: 1.0 },
-  { x: 9.4, z: -3.6 },
-  { x: 9.4, z: -8.4 },
+  { x: 8.6, z: 1.0 },
+  { x: 12.4, z: -3.6 },
+  { x: 12.2, z: -8.6 },
   { x: 8.4, z: -11.6 },
 ];
 

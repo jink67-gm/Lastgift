@@ -5,13 +5,15 @@
 // - 재봉틀은 가운데가 모으는 곳 가운데 둘레에 오게 내려놓으면 된다.
 // - 놀거리(2026-12-03): 스케치북은 눈더미에 묻혀 파내고, 색연필 통은 노점 차양 위라 기둥을 흔들어 떨어뜨리고,
 //   축구공은 다가가면 굴러 달아난다(두 번, 둘이 둘러싸면 안 달아난다). 썰매 부품 셋은 도토에게 가져다주면 고친다.
+//   루돌프(2026-12-04): 불시착 때 달아난 순록 두 마리를 찾아 곁에서 꾹(달래기) → 그 요정을 따라 걷는다(요정 발자취) → 썰매 앞 고삐 자리 가까이 오면 선다.
 //   덤: 눈더미에서 눈뭉치를 뭉쳐 던지기(눈사람·트리·도토·산타·친구가 반응), 트리 종 울리기, 얼음판에서 미끄러지기.
-// - 네 선물과 재봉틀이 모두 모이고 부품 셋을 고치면 0장 완료(한 번만).
+// - 네 선물과 재봉틀이 모두 모이고 부품 셋을 고치고 루돌프 둘이 썰매 앞에 오면 0장 완료(한 번만).
 import { applyAction, chooseTarget, planAction as planCarry, PICK_RANGE, type Item } from './carry';
 import { overlaps, type Collider } from './collision';
 import { createSewing, crateObb, gripPos, layoutOf, planAction as planSewing, step as sewingStep, type SewingEvent, type SewingInput, type SewingState } from './sewing';
 import { BELL, CH0, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, RUG_CRATE, RUG_SLOTS, ROLL, SHAKE, SNOW_REACH, SNOW_SOURCES, SORT_GIFTS, THROW, THROW_TARGETS, type Dest, type PartKind } from '../data/chapter0';
 import { PLAZA_R, TREE_BED } from '../data/plaza';
+import { RUDOLPH_FOLLOW, RUDOLPH_HITCH, RUDOLPH_IDS, RUDOLPH_LOST, RUDOLPH_REACH, type RudolphId } from '../data/rudolph';
 
 export interface SortItem extends Item {
   /** 선물은 받는 사람, 썰매 부품은 'sleigh' */
@@ -25,7 +27,18 @@ export interface SortItem extends Item {
   slot?: number;
 }
 
-export type HoldKind = 'dig' | 'shake' | 'snowball';
+export type HoldKind = 'dig' | 'shake' | 'snowball' | 'calm';
+
+/** 루돌프: 숨어 있다(lost) → 달랜 요정을 따라온다(follow) → 썰매 앞 고삐 자리(home) */
+export interface Rudolph {
+  id: RudolphId;
+  x: number;
+  z: number;
+  mode: 'lost' | 'follow' | 'home';
+  leader: string | null;
+  /** 따라가는 요정이 지나온 자리(앞부터) */
+  trail: { x: number; z: number }[];
+}
 
 export interface SortState {
   sewing: SewingState;
@@ -45,7 +58,9 @@ export interface SortState {
   /** 얼음판 위 미끄러지는 빠르기(요정별) */
   slide: Record<string, { vx: number; vz: number }>;
   /** 꾹 누르는 중인 마법 동작(요정별, t초 모임) */
-  charge: Record<string, { kind: HoldKind; t: number }>;
+  charge: Record<string, { kind: HoldKind; t: number; key?: RudolphId }>;
+  /** 루돌프 두 마리 */
+  rudolphs: Rudolph[];
   /** 눈뭉치 힘 모으기(요정별 0~1, 누르는 동안 오르고 떼면 던진다) */
   aim: Record<string, number>;
 }
@@ -70,7 +85,10 @@ export type SortEvent =
   | { type: 'charge'; playerId: string; kind: HoldKind }
   | { type: 'chargeStop'; playerId: string }
   | { type: 'aim'; playerId: string }
-  | { type: 'bell'; playerId: string };
+  | { type: 'bell'; playerId: string }
+  | { type: 'calm'; playerId: string; id: RudolphId }
+  | { type: 'rudolphHome'; id: RudolphId; playerId: string | null }
+  | { type: 'rudolphLost'; id: RudolphId };
 
 /** 지금 행동하면 무엇을 하는지(미리보기와 실제 판정이 같이 쓴다) */
 export type SortAction =
@@ -84,6 +102,7 @@ export type SortAction =
   | { kind: 'snowball' }
   | { kind: 'throw' }
   | { kind: 'bell' }
+  | { kind: 'calm'; id: RudolphId }
   | { kind: 'none' };
 
 export function createSorting(playerIds: readonly string[]): SortState {
@@ -103,7 +122,13 @@ export function createSorting(playerIds: readonly string[]): SortState {
     slide: {},
     charge: {},
     aim: {},
+    rudolphs: RUDOLPH_IDS.map((id) => ({ id, x: RUDOLPH_LOST[id].x, z: RUDOLPH_LOST[id].z, mode: 'lost' as const, leader: null, trail: [] })),
   };
+}
+
+/** 시험용: 루돌프 둘을 이미 썰매 앞에 데려온 것으로 */
+export function homeRudolphs(s: SortState): SortState {
+  return { ...s, rudolphs: s.rudolphs.map((r) => ({ ...r, mode: 'home', leader: null, trail: [], x: RUDOLPH_HITCH[r.id].x, z: RUDOLPH_HITCH[r.id].z })) };
 }
 
 /** 시험·연습용: 묻힌·걸린·달아나는 선물을 모두 바로 집을 수 있게(눈더미 파냄·차양에서 떨어짐·공 지침) */
@@ -169,6 +194,8 @@ export function planAction(s: SortState, playerId: string): SortAction {
   const sewD = sew.kind === 'grab' || sew.kind === 'handover' ? dist(p, gripPos(s.sewing.crate, sew.handle)) : Infinity;
   if (item && itemD <= PICK_RANGE && itemD <= sewD) return { kind: 'pick', itemId: item.id };
   if (sewD < Infinity) return { kind: 'sewing', sub: sew };
+  const lost = s.rudolphs.filter((r) => r.mode === 'lost' && near(p, r, RUDOLPH_REACH)).sort((a, b) => dist(p, a) - dist(p, b))[0];
+  if (lost) return { kind: 'calm', id: lost.id };
   if (s.dig > 0 && near(p, DIG, DIG.reach)) return { kind: 'dig' };
   if (s.shake > 0 && near(p, SHAKE, SHAKE.reach)) return { kind: 'shake' };
   if (nearSnow(p)) return { kind: 'snowball' };
@@ -275,14 +302,19 @@ function applyIce(before: SortState, s: SortState, dt: number): SortState {
 }
 
 function checkComplete(s: SortState, fx: SortEvent[]): SortState {
-  if (s.complete || !s.crateSorted || !s.items.every((i) => i.sorted)) return s; // 선물 넷 + 부품 셋(고침) + 재봉틀
+  if (s.complete || !s.crateSorted || !s.items.every((i) => i.sorted) || !s.rudolphs.every((r) => r.mode === 'home')) return s; // 선물 넷 + 부품 셋(고침) + 재봉틀 + 루돌프 둘
   fx.push({ type: 'complete' });
   return { ...s, complete: true };
 }
 
 /** 꾹 누르기가 다 찼다: 마법 동작 한 번 */
-function applyHold(s: SortState, playerId: string, kind: HoldKind, fx: SortEvent[]): SortState {
-  if (kind === 'dig') {
+function applyHold(s: SortState, playerId: string, kind: HoldKind, fx: SortEvent[], key?: RudolphId): SortState {
+  if (kind === 'calm') {
+    const r = s.rudolphs.find((q) => q.id === key && q.mode === 'lost');
+    if (!r) return s;
+    s = { ...s, rudolphs: s.rudolphs.map((q) => (q.id === r.id ? { ...q, mode: 'follow', leader: playerId, trail: [] } : q)) };
+    fx.push({ type: 'calm', playerId, id: r.id });
+  } else if (kind === 'dig') {
     const left = s.dig - 1;
     s = { ...s, dig: left };
     fx.push({ type: 'dig', playerId, left });
@@ -332,7 +364,8 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     // 꾹 누르는 마법 동작: HOLD.sec초를 채우면 한 번. 떼거나 자리를 벗어나면 처음부터
     const ch = s.charge[p.id];
     if (ch && !inp?.actionDown) {
-      const still = inp?.actionHeld && planAction(s, p.id).kind === ch.kind;
+      const now = planAction(s, p.id);
+      const still = inp?.actionHeld && now.kind === ch.kind && (now.kind !== 'calm' || now.id === ch.key);
       if (!still) {
         const { [p.id]: _gone, ...charge } = s.charge;
         s = { ...s, charge };
@@ -340,14 +373,14 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
         continue;
       }
       const t = ch.t + dt;
-      if (t < HOLD.sec) {
-        s = { ...s, charge: { ...s.charge, [p.id]: { kind: ch.kind, t } } };
+      if (t < (ch.kind === 'calm' ? RUDOLPH_FOLLOW.calm : HOLD.sec)) {
+        s = { ...s, charge: { ...s.charge, [p.id]: { ...ch, t } } };
         continue;
       }
       // 다 모였다: 한 번 하고, 계속 누르면 다시 모은다(눈뭉치는 손에 쥐었으니 끝)
-      s = { ...s, charge: { ...s.charge, [p.id]: { kind: ch.kind, t: 0 } } };
-      s = applyHold(s, p.id, ch.kind, fx);
-      if (ch.kind === 'snowball' || (ch.kind === 'dig' && s.dig <= 0) || (ch.kind === 'shake' && s.shake <= 0)) {
+      s = { ...s, charge: { ...s.charge, [p.id]: { ...ch, t: 0 } } };
+      s = applyHold(s, p.id, ch.kind, fx, ch.key);
+      if (ch.kind === 'snowball' || ch.kind === 'calm' || (ch.kind === 'dig' && s.dig <= 0) || (ch.kind === 'shake' && s.shake <= 0)) {
         const { [p.id]: _gone, ...charge } = s.charge;
         s = { ...s, charge };
       }
@@ -377,6 +410,9 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     } else if (a.kind === 'dig' || a.kind === 'shake' || a.kind === 'snowball') {
       s = { ...s, charge: { ...s.charge, [p.id]: { kind: a.kind, t: 0 } } };
       fx.push({ type: 'charge', playerId: p.id, kind: a.kind });
+    } else if (a.kind === 'calm') {
+      s = { ...s, charge: { ...s.charge, [p.id]: { kind: 'calm', t: 0, key: a.id } } };
+      fx.push({ type: 'charge', playerId: p.id, kind: 'calm' });
     } else if (a.kind === 'throw') {
       s = { ...s, aim: { ...s.aim, [p.id]: 0 } };
       fx.push({ type: 'aim', playerId: p.id });
@@ -417,7 +453,51 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     }),
   };
   s = updateBall(s, dt, fx);
+  s = updateRudolphs(s, dt, fx);
   return { state: checkComplete(s, fx), events: fx };
+}
+
+/** 루돌프: 달랜 요정이 지나온 자리를 따라 걷고(gap m 뒤에서), 썰매 앞 고삐 자리 가까이 오면 그 자리에 선다 */
+function updateRudolphs(s: SortState, dt: number, fx: SortEvent[]): SortState {
+  if (!s.rudolphs.some((r) => r.mode === 'follow')) return s;
+  const F = RUDOLPH_FOLLOW;
+  const rudolphs = s.rudolphs.map((r): Rudolph => {
+    if (r.mode !== 'follow') return r;
+    const p = s.sewing.players.find((q) => q.id === r.leader);
+    if (!p || !p.connected) {
+      fx.push({ type: 'rudolphLost', id: r.id });
+      return { ...r, mode: 'lost', leader: null, trail: [] };
+    }
+    let trail = r.trail;
+    const last = trail[trail.length - 1];
+    if (!last || dist(last, p) > 0.4) trail = [...trail, { x: p.x, z: p.z }].slice(-24);
+    let x = r.x, z = r.z;
+    if (dist(r, p) > F.gap) {
+      let budget = F.speed * dt;
+      // 지나온 자리를 하나씩 밟는다(요정이 돌아간 길로 가니 벽·트리를 뚫지 않는다)
+      while (budget > 0 && trail.length && dist({ x, z }, p) > F.gap) {
+        const q = trail[0]!;
+        const d = dist({ x, z }, q);
+        if (d <= budget) {
+          x = q.x;
+          z = q.z;
+          budget -= d;
+          trail = trail.slice(1);
+        } else {
+          x += ((q.x - x) / d) * budget;
+          z += ((q.z - z) / d) * budget;
+          budget = 0;
+        }
+      }
+    }
+    const hitch = RUDOLPH_HITCH[r.id];
+    if (dist({ x, z }, hitch) <= F.home || dist(p, hitch) <= F.home) {
+      fx.push({ type: 'rudolphHome', id: r.id, playerId: p.id });
+      return { ...r, mode: 'home', leader: null, trail: [], x: hitch.x, z: hitch.z };
+    }
+    return { ...r, x, z, trail };
+  });
+  return { ...s, rudolphs };
 }
 
 /** 상자가 자리를 옮긴 뒤 상자 안에 들어간 요정은 바깥으로 밀어낸다 */
@@ -439,5 +519,6 @@ function pushOut<P extends { x: number; z: number }>(players: P[], crate: { x: n
 export function dropAllOf(s: SortState, playerId: string): SortState {
   const { [playerId]: _c, ...charge } = s.charge;
   const { [playerId]: _a, ...aim } = s.aim;
-  return { ...s, charge, aim, snowballs: s.snowballs.filter((id) => id !== playerId), items: s.items.map((i) => (i.carriedBy === playerId ? { ...i, carriedBy: null, x: i.homeX, z: i.homeZ } : i)) };
+  const rudolphs = s.rudolphs.map((r) => (r.leader === playerId ? { ...r, mode: 'lost' as const, leader: null, trail: [] } : r));
+  return { ...s, charge, aim, rudolphs, snowballs: s.snowballs.filter((id) => id !== playerId), items: s.items.map((i) => (i.carriedBy === playerId ? { ...i, carriedBy: null, x: i.homeX, z: i.homeZ } : i)) };
 }

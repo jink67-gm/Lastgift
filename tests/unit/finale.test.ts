@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createFinale, leave, planAction, prepDone, reindeerAt, santaAt, stageOf, step, type FinaleEvent, type FinaleState } from '../../src/core/finale';
-import { BAG, BELLS_AT, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, REINDEER_HITCH, REINDEER_LOOSE, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../../src/data/finale';
+import { RUDOLPH_GRAZE, RUDOLPH_HITCH, RUDOLPH_IDS } from '../../src/data/rudolph';
+import { createFinale, leave, planAction, prepDone, rudolphAt, santaAt, stageOf, step, type FinaleEvent, type FinaleState } from '../../src/core/finale';
+import { BAG, BELLS_AT, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../../src/data/finale';
 
 const DT = 1 / 60;
 const idle = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
@@ -33,8 +34,10 @@ function prepared(st: FinaleState): FinaleState {
     st = at(st, 'p0', r.x - 0.6, r.z + 0.5);
     st = holdFor(st, ['p0'], PREP_HOLD.brush + 0.1).state;
   }
-  st = at(st, 'p0', REINDEER_LOOSE.x - 1.1, REINDEER_LOOSE.z + 0.4);
-  st = holdFor(st, ['p0'], PREP_HOLD.rein + 0.1).state;
+  for (const id of RUDOLPH_IDS) {
+    st = at(st, 'p0', RUDOLPH_GRAZE[id].x - 1.1, RUDOLPH_GRAZE[id].z + 0.4);
+    st = holdFor(st, ['p0'], PREP_HOLD.rein + 0.1).state;
+  }
   st = at(st, 'p0', SACK.x - 0.4, SACK.z + 0.9);
   st = at(st, 'p1', SACK.x + 0.5, SACK.z + 0.9);
   return holdFor(st, ['p0', 'p1'], PREP_HOLD.lift + 0.1).state;
@@ -78,20 +81,22 @@ describe('5장 출발 준비', () => {
     st = at(r.state, 'p1', STOCKING.x + 0.2, STOCKING.z + 0.8);
     expect(planAction(st, 'p1').kind).toBe('peek');
   });
-  it('풀 뜯는 순록 곁에서 꾹(1.4초) 누르면 고삐를 매고, 순록은 썰매 앞에 선다. 고삐 없이는 준비가 끝나지 않는다', () => {
-    let st = at(two(), 'p1', REINDEER_LOOSE.x - 1.1, REINDEER_LOOSE.z + 0.4);
-    expect(reindeerAt(st)).toEqual(REINDEER_LOOSE);
-    expect(planAction(st, 'p1')).toMatchObject({ kind: 'hold', hold: 'rein', key: 'reindeer' });
+  it('풀 뜯는 루돌프 곁에서 꾹(1.4초) 누르면 고삐를 매고, 그 루돌프는 썰매 앞에 선다. 두 마리 다 매야 준비가 끝난다', () => {
+    const ga = RUDOLPH_GRAZE.a;
+    let st = at(two(), 'p1', ga.x - 1.1, ga.z + 0.4);
+    expect(rudolphAt(st, 'a')).toEqual(ga);
+    expect(planAction(st, 'p1')).toMatchObject({ kind: 'hold', hold: 'rein', key: 'a' });
     let r = holdFor(st, ['p1'], 0.6);
     r = step(r.state, { p1: idle }, DT);
-    expect(r.state.reined).toBe(false);
+    expect(r.state.reined).toEqual([]);
     r = holdFor(r.state, ['p1'], PREP_HOLD.rein + 0.1);
-    expect(r.events).toContainEqual({ type: 'reined', playerId: 'p1' });
-    expect(reindeerAt(r.state)).toEqual(REINDEER_HITCH);
-    expect(planAction(r.state, 'p1').kind).not.toBe('hold');
-    // 고삐만 빼고 다 했으면 아직 준비 중
-    const almost = { ...prepared(two()), reined: false };
+    expect(r.events).toContainEqual({ type: 'reined', playerId: 'p1', id: 'a' });
+    expect(rudolphAt(r.state, 'a')).toEqual(RUDOLPH_HITCH.a);
+    expect(rudolphAt(r.state, 'b')).toEqual(RUDOLPH_GRAZE.b);
+    // 한 마리만 빼고 다 했으면 아직 준비 중
+    const almost = { ...prepared(two()), reined: ['a' as const] };
     expect(prepDone(almost)).toBe(false);
+    expect(prepDone(prepared(two()))).toBe(true);
   });
   it('혼자면 자루도 혼자 싣는다', () => {
     let st = createFinale(5, [{ id: 'p0', x: SACK.x - 0.4, z: SACK.z + 0.9, facing: 0 }], null, SETUP);
