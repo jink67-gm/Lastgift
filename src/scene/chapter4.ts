@@ -1,6 +1,7 @@
 // 4장 공간 그리기: 눈 덮인 담장길 → 정원 담장·정원문(너머로 불 꺼진 트리 꼭대기) → 할머니네 정원.
-// 트리(전구 줄 셋 + 꼭대기 별), 트리 밑동 단자 셋, 도토의 손발전기(바늘·별 표시)·연결판, 전선, 스위치 둘,
-// 트리에서 떨어져 눈에 반쯤 묻힌 장식 공, 할머니의 삼각대 사진기. 배치는 src/data/chapter4.ts만 따른다(판정과 같은 값).
+// 트리(전구 줄 셋 + 꼭대기 별), 공구 창고, 눈에 묻힌 연장선·눈더미·퓨즈 플러그, 집 앞 콘센트, 트리 밑동 이음 상자,
+// 스위치 둘(scene/ch4Props.ts), 트리에서 떨어져 눈에 반쯤 묻힌 장식 공, 할머니의 삼각대 사진기.
+// 배치는 src/data/chapter4.ts만 따른다(판정과 같은 값).
 import * as THREE from 'three';
 import {
   CH4_START,
@@ -9,17 +10,21 @@ import {
   GARDEN_WALL,
   GRANDMA_HOUSE,
   LANE_HALF,
+  BREAK_MOUND,
+  CORD_PATH,
+  DEAD_BULB,
+  JUNCTION,
+  MOUNDS,
   ORNAMENTS,
-  PADS,
+  OUTLET,
+  SHED,
   SWITCHES,
-  TERMINALS,
   TREE,
   TRIPOD,
   W,
   WIRES,
   type SwitchId,
   type WireColor,
-  type WireShape,
 } from '../data/chapter4';
 import { YAW } from '../data/lane';
 import { kenneyProp } from './kenney';
@@ -30,7 +35,8 @@ import { berm, contactShadow, footprints, packedPath, roundedBox, type Detail } 
 import { warmPool } from './winterLight';
 import { drawHouseStamp } from '../ui/envelope';
 import { grandmaHouse } from './grandmaHouse';
-import { createGrandTree } from './grandTree';
+import { createGrandTree, type GrandTree } from './grandTree';
+import { cordView, fusePlug, junctionBox, outletPost, snowMound, switchPost, toolShed, type CordView } from './ch4Props';
 
 const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 const snowMat = std('#f4f7fc', { roughness: 1 });
@@ -40,15 +46,6 @@ const at = (s: number, t: number, y = 0) => {
   const p = W(s, t);
   return new THREE.Vector3(p.x, y, p.z);
 };
-
-/** 표시 도형(평면, 원점 가운데, +z를 본다) */
-export function shapeMesh(shape: WireShape, size: number, color: string): THREE.Mesh {
-  let geo: THREE.BufferGeometry;
-  if (shape === 'circle') geo = new THREE.CircleGeometry(size * 0.5, 24);
-  else if (shape === 'triangle') geo = new THREE.CircleGeometry(size * 0.6, 3, Math.PI / 2);
-  else geo = new THREE.PlaneGeometry(size * 0.85, size * 0.85);
-  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
-}
 
 /** 돌담 한 칸(길 좌표 a → b), 높이 h, 위에 눈 */
 function stoneWall(a: { s: number; t: number }, b: { s: number; t: number }, h: number, thick = 0.6): THREE.Group {
@@ -90,15 +87,7 @@ function hedge(a: { s: number; t: number }, b: { s: number; t: number }, h = 1.9
   return g;
 }
 
-export interface Tree {
-  group: THREE.Group;
-  /** 전구 줄 밝기(0~1, 줄마다) */
-  setString(c: WireColor, k: number): void;
-  /** 불 켜기 진행(0~1): 아래 가지부터 꼭대기 별까지 */
-  setLit(k: number): void;
-  /** 전구 자리(월드): 올해 사진 위에 할머니가 노란 색연필로 불빛을 그린 곳 */
-  bulbs(): THREE.Vector3[];
-}
+export type Tree = GrandTree;
 
 /**
  * 큰 트리: 직접 만든 전나무(scene/grandTree.ts) — 돌려난 가지·솔잎 다발·가지 위 눈·매단 유리 공·사탕 지팡이·리본·금 구슬 줄·전구 줄 셋·입체 별.
@@ -114,137 +103,6 @@ function bigTree(low: boolean): Tree {
   });
   t.group.add(contactShadow(7, 7, 0.32));
   return t;
-}
-
-/** 트리 밑동 단자: 작은 기둥 + 색·도형 표시 + 꽂는 구멍 */
-function terminal(color: WireColor, shape: WireShape): THREE.Group {
-  const g = new THREE.Group();
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.5), std('#3b3f4a'));
-  post.position.y = 0.4;
-  g.add(post);
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.06), std('#f2efe6'));
-  plate.position.set(0, 0.55, 0.27);
-  g.add(plate);
-  const sign = shapeMesh(shape, 0.4, WIRE_HEX[color]);
-  sign.position.set(0, 0.55, 0.31);
-  g.add(sign);
-  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), std('#111'));
-  hole.position.set(0, 0.82, 0);
-  g.add(hole);
-  const cap = new THREE.Mesh(roundedBox(0.6, 0.1, 0.6), snowMat);
-  cap.position.y = 0.86;
-  g.add(cap);
-  return g;
-}
-
-/** 전선 끝(꽂는 머리): 색 원통 + 도형 표시. 원점 = 바닥 */
-export function plugMesh(color: WireColor, shape: WireShape): THREE.Group {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.3, 12), std(WIRE_HEX[color], { roughness: 0.5 }));
-  body.position.y = 0.15;
-  g.add(body);
-  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), std('#c9c9c9', { metalness: 0.6, roughness: 0.3 }));
-  pin.position.y = 0.36;
-  g.add(pin);
-  const tag = shapeMesh(shape, 0.2, '#ffffff');
-  tag.position.set(0, 0.16, 0.125);
-  g.add(tag);
-  return g;
-}
-
-/** 도토의 손발전기: 상자 + 돌리는 손잡이 + 바늘 계기(별 표시). 원점 = 바닥 */
-export function generatorMesh(): { group: THREE.Group; setCharge(k: number): void; crank: THREE.Object3D } {
-  const g = new THREE.Group();
-  const box = new THREE.Mesh(roundedBox(0.7, 0.5, 0.5), std('#e07a2a'));
-  box.position.y = 0.3;
-  g.add(box);
-  const crank = new THREE.Group();
-  crank.position.set(0.38, 0.32, 0);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, 0.06), std('#3b3f4a'));
-  arm.position.y = 0.14;
-  crank.add(arm);
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 8), std('#d23a3a'));
-  knob.rotation.z = Math.PI / 2;
-  knob.position.set(0.08, 0.28, 0);
-  crank.add(knob);
-  crank.rotation.order = 'ZXY';
-  g.add(crank);
-  // 계기: 흰 반원 + 오른쪽 끝 노란 별 + 바늘
-  const face = new THREE.Mesh(new THREE.CircleGeometry(0.2, 20, 0, Math.PI), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }));
-  face.position.set(-0.05, 0.42, 0.26);
-  g.add(face);
-  const starMark = shapeMesh('circle', 0.08, '#f0b429');
-  starMark.position.set(-0.05 + 0.17, 0.43, 0.262);
-  g.add(starMark);
-  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.18, 0.01), new THREE.MeshBasicMaterial({ color: '#1b2433' }));
-  needle.geometry.translate(0, 0.09, 0);
-  needle.position.set(-0.05, 0.42, 0.265);
-  g.add(needle);
-  g.add(contactShadow(0.9, 0.7, 0.25));
-  return {
-    group: g,
-    crank,
-    setCharge(k) {
-      needle.rotation.z = Math.PI / 2 - k * Math.PI; // 왼쪽(0) → 오른쪽 별(1)
-    },
-  };
-}
-
-/** 연결판: 나무판 + 구멍 셋 + 가운데 전기 표시 */
-export function boardMesh(): THREE.Group {
-  const g = new THREE.Group();
-  const plank = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.5), std('#b5703f'));
-  plank.position.y = 0.2;
-  g.add(plank);
-  for (const [x, z] of [[-0.3, -0.18], [0.3, -0.18], [-0.3, 0.18], [0.3, 0.18]]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), std('#7a4a2a'));
-    leg.position.set(x!, 0.1, z!);
-    g.add(leg);
-  }
-  WIRES.forEach((w, i) => {
-    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 10), std(WIRE_HEX[w.color]));
-    s.position.set(-0.25 + i * 0.25, 0.25, 0.1);
-    g.add(s);
-  });
-  const bolt = shapeMesh('triangle', 0.18, '#f0b429');
-  bolt.rotation.x = -Math.PI / 2;
-  bolt.position.set(0, 0.246, -0.12);
-  g.add(bolt);
-  g.add(contactShadow(1.0, 0.7, 0.22));
-  return g;
-}
-
-/** 스위치 기둥: 큰 둥근 버튼 + 작은 등 */
-function switchPost(): { group: THREE.Group; set(on: boolean, ready: boolean): void } {
-  const g = new THREE.Group();
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, 0.4), std('#3b3f4a'));
-  post.position.y = 0.6;
-  g.add(post);
-  const box = new THREE.Mesh(roundedBox(0.7, 0.55, 0.35), std('#f2efe6'));
-  box.position.set(0, 1.2, 0.05);
-  g.add(box);
-  const btnMat = new THREE.MeshStandardMaterial({ color: '#d23a3a', emissive: '#ff4a3a', emissiveIntensity: 0, roughness: 0.4 });
-  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.1, 18), btnMat);
-  btn.rotation.x = Math.PI / 2;
-  btn.position.set(0, 1.2, 0.25);
-  g.add(btn);
-  const lampMat = new THREE.MeshStandardMaterial({ color: '#555', emissive: '#7cff7a', emissiveIntensity: 0 });
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), lampMat);
-  lamp.position.set(0, 1.55, 0.05);
-  g.add(lamp);
-  const cap = new THREE.Mesh(roundedBox(0.8, 0.12, 0.45), snowMat);
-  cap.position.y = 1.52;
-  g.add(cap);
-  g.add(contactShadow(0.9, 0.9, 0.25));
-  return {
-    group: g,
-    set(on, ready) {
-      btn.position.z = on ? 0.2 : 0.25;
-      btnMat.emissiveIntensity = on ? 1.4 : ready ? 0.35 : 0;
-      lampMat.emissiveIntensity = on ? 1.6 : 0;
-      lampMat.color.set(on ? '#7cff7a' : '#555');
-    },
-  };
 }
 
 /** 트리에서 떨어져 눈에 반쯤 묻힌 장식 공(트리에 달린 공과 같은 크기)(금빛 꼭지·고리·가운데 띠·반짝 하이라이트), 옆으로 기울어 꼭지가 눈 밖으로 */
@@ -408,13 +266,20 @@ export interface Ch4Scene {
   tree: Tree;
   /** 정원문(0 닫힘 ~ 1 열림) */
   setGate(open: number): void;
-  setSwitch(id: SwitchId, on: boolean, ready: boolean): void;
-  /** 트리 앞 자리(발전기·연결판 놓는 곳) 표시 */
-  pads: Record<'generator' | 'board', THREE.Object3D>;
-  /** 연결판에서 전선이 나가는 곳(월드) */
-  boardOut: Record<WireColor, THREE.Vector3>;
-  /** 단자 구멍(월드) */
-  socket: Record<WireColor, THREE.Vector3>;
+  /** 스위치: 켜짐, 누를 수 있음(전기가 왔다), 표시등(콘센트에 꽂혔다) */
+  setSwitch(id: SwitchId, on: boolean, ready: boolean, live?: boolean): void;
+  shed: ReturnType<typeof toolShed>;
+  cord: CordView;
+  /** 연장선이 지나는 길(월드, 플러그 → 이음 상자) */
+  cordPath: THREE.Vector3[];
+  plug: ReturnType<typeof fusePlug>;
+  mounds: ReturnType<typeof snowMound>[];
+  outlet: ReturnType<typeof outletPost>;
+  /** 콘센트 꽂는 구멍(월드) */
+  socket: THREE.Vector3;
+  junction: ReturnType<typeof junctionBox>;
+  /** 나간 전구 번호와 자리(월드) */
+  deadBulb: { i: number; p: THREE.Vector3 };
   /** 할머니 사진기(월드, 05d 사진 장면) */
   tripod: THREE.Vector3;
   /** 삼각대 사진기 타이머 등 */
@@ -483,30 +348,45 @@ export function createChapter4Scene(models: Models, base: string, detail: Detail
     tree.group.rotation.y = Math.atan2(d.x, d.z);
   }
   root.add(tree.group);
-  const socket = {} as Record<WireColor, THREE.Vector3>;
-  for (const w of WIRES) {
-    const tm = terminal(w.color, w.shape);
-    const p = TERMINALS[w.color];
-    tm.position.copy(at(p.s, p.t));
-    // 표시판은 늘 사진기 쪽을 본다(옆 단자도 읽히게)
-    tm.rotation.y = YAW.back;
-    tm.scale.setScalar(1.35);
-    root.add(tm);
-    socket[w.color] = at(p.s, p.t, 0.84 * 1.35);
+  // 공구 창고(문은 사진기 쪽을 본다)
+  const shed = toolShed(SHED.w, SHED.d);
+  shed.group.position.copy(at(SHED.s, SHED.t));
+  shed.group.rotation.y = YAW.back;
+  root.add(shed.group);
+  // 집 앞 바깥 콘센트(얼굴은 트리·사진기 쪽)
+  const outlet = outletPost();
+  outlet.group.position.copy(at(OUTLET.s, OUTLET.t));
+  outlet.group.rotation.y = YAW.back + 0.35;
+  root.add(outlet.group);
+  outlet.group.updateMatrixWorld(true);
+  const socket = outlet.socket.clone().applyMatrix4(outlet.group.matrixWorld);
+  // 트리 밑동 이음 상자(줄기 쪽을 등진다)
+  const junction = junctionBox(WIRES.map((w) => WIRE_HEX[w.color]));
+  junction.group.position.copy(at(JUNCTION.s, JUNCTION.t));
+  {
+    const d = at(JUNCTION.s, JUNCTION.t).sub(at(TREE.s, TREE.t));
+    junction.group.rotation.y = Math.atan2(d.x, d.z);
   }
-  const pads = {} as Record<'generator' | 'board', THREE.Object3D>;
-  for (const k of ['generator', 'board'] as const) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(PADS[k].r - 0.16, PADS[k].r, 32), new THREE.MeshBasicMaterial({ color: k === 'generator' ? '#e07a2a' : '#b5703f', transparent: true, opacity: 0.6, depthWrite: false }));
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.copy(at(PADS[k].s, PADS[k].t, 0.02));
-    ring.userData.flat = true;
-    root.add(ring);
-    pads[k] = ring;
-  }
-  const boardOut = {} as Record<WireColor, THREE.Vector3>;
-  WIRES.forEach((w, i) => (boardOut[w.color] = at(PADS.board.s, PADS.board.t - 0.25 + i * 0.25, 0.26)));
+  root.add(junction.group);
+  // 연장선·플러그·눈더미
+  const cordPath = CORD_PATH.map((p, i) => at(p.s, p.t, i === CORD_PATH.length - 1 ? 0.12 : 0.04));
+  const cord = cordView(cordPath, CORD_PATH.findIndex((p) => p.s === MOUNDS[BREAK_MOUND]!.s && p.t === MOUNDS[BREAK_MOUND]!.t));
+  root.add(cord.group);
+  const plug = fusePlug();
+  root.add(plug.group);
+  const mounds = MOUNDS.map((m, i) => {
+    const v = snowMound(m.r, i * 2.3 + 1);
+    v.group.position.copy(at(m.s, m.t));
+    root.add(v.group);
+    return v;
+  });
+  // 나간 전구: 요정이 서는 자리 앞 낮은 가지의 파란 전구
+  tree.group.updateMatrixWorld(true);
+  const deadI = tree.nearestBulb('blue', at(DEAD_BULB.s + 0.9, DEAD_BULB.t - 0.2, DEAD_BULB.y), 2.4);
+  tree.setDead(deadI);
+  const deadBulb = { i: deadI, p: tree.bulbAt(deadI) };
 
-  // 스위치 둘
+  // 스위치 둘(땅속 관이 트리 쪽으로)
   const sw = {} as Record<SwitchId, ReturnType<typeof switchPost>>;
   for (const id of ['A', 'B'] as SwitchId[]) {
     const p = switchPost();
@@ -582,9 +462,15 @@ export function createChapter4Scene(models: Models, base: string, detail: Detail
   return {
     root,
     tree,
-    pads,
-    boardOut,
+    shed,
+    cord,
+    cordPath,
+    plug,
+    mounds,
+    outlet,
     socket,
+    junction,
+    deadBulb,
     tripod: at(TRIPOD.s, TRIPOD.t, 2.45),
     setTimerLamp(on) {
       const m = tri.getObjectByName('timerLamp') as THREE.Mesh;
@@ -593,8 +479,8 @@ export function createChapter4Scene(models: Models, base: string, detail: Detail
     setGate(open) {
       leaves.forEach((h, i) => (h.rotation.y = YAW.back + (i === 0 ? open * 1.5 : Math.PI - open * 1.5)));
     },
-    setSwitch(id, on, ready) {
-      sw[id].set(on, ready);
+    setSwitch(id, on, ready, live = ready) {
+      sw[id].set(on, ready, live);
     },
     update(t) {
       house.update(Math.max(0, t - lastT));

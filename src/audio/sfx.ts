@@ -191,7 +191,6 @@ export function playSfx(name: SfxName): void {
 export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxName | null {
   switch (e.type) {
     case 'pick':
-    case 'take':
     case 'grab':
     case 'lift':
       return 'pick';
@@ -219,7 +218,22 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'switch':
       return 'switch';
     case 'charged':
+    case 'probe':
       return 'charge';
+    // 4장 고치기
+    case 'take':
+      return 'pick';
+    case 'stow':
+    case 'boxOpen':
+      return 'drop';
+    case 'shedOpen':
+    case 'dug':
+    case 'joined':
+    case 'taped':
+    case 'fuse':
+    case 'cleared':
+    case 'bulb':
+      return 'ok';
     case 'wake':
     case 'bite':
       return 'bark';

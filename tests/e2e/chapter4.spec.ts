@@ -1,5 +1,5 @@
-// 4장 05c: 담장길 → 정원문 → 할머니네 정원. 실제 키로 발전기·연결판 놓기, 전선 끼우기, 발전기 길게 돌리기, 스위치 둘(협동 4초·시간 초과),
-// 1인 연습(제한 시간 12초 이상, 저장은 본편과 따로).
+// 4장 05c: 담장길 → 정원문 → 할머니네 정원. 실제 키로 창고 문 둘이 밀기·공구함·눈더미 파기·연장선 맞대고 감기·
+// 꽂기·검사기·전구 갈기, 스위치 둘(협동 4초·시간 초과), 1인 연습(제한 시간 12초 이상, 저장은 본편과 따로).
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 640, height: 360 } });
@@ -8,10 +8,14 @@ type Hook = {
   ch4(): {
     mode: string;
     items: { id: string; carriedBy: string | null }[];
-    placed: { generator: boolean; board: boolean };
-    plugged: Record<string, boolean>;
-    charge: number;
-    charged: boolean;
+    shed: { open: boolean };
+    box: unknown;
+    mounds: boolean[];
+    cord: { joined: boolean; taped: boolean };
+    fuse: boolean;
+    plugged: boolean;
+    found: boolean;
+    bulb: boolean;
     switches: { A: boolean; B: boolean };
     window: number;
     complete: boolean;
@@ -27,7 +31,7 @@ type Hook = {
   skipIntro(): void;
   timer(): number | null;
   debugPlace(id: string, s: number, t: number, f?: number): void;
-  debugStage(stage: 'placed' | 'wired' | 'charged'): void;
+  debugStage(stage: 'open' | 'dug' | 'fixed' | 'plugged' | 'found' | 'ready'): void;
 };
 const H = <T>(page: Page, fn: (h: Hook) => T) => page.evaluate((f) => new Function('h', `return (${f})(h)`)((window as unknown as { __lastgift: Hook }).__lastgift), fn.toString()) as Promise<T>;
 const FWD = Math.PI * 1.25; // 길 앞쪽(화면 위)
@@ -39,59 +43,108 @@ async function open(page: Page, q = '') {
   await page.waitForTimeout(400);
 }
 
-test('4장: 발전기·연결판을 트리 앞 자리에 놓고, 빨간 전선을 빨강·동그라미 단자에 끼우고(다른 단자는 안 맞음), 발전기를 길게 돌려 충전한다', async ({ page }) => {
+const held = async (page: Page, id: string) => (await H(page, (h) => h.ch4())).items.find((i) => i.carriedBy === id)?.id;
+/** 키를 누른 채 조건이 될 때까지 */
+async function holdUntil(page: Page, keys: string[], cond: string, timeout = 8000) {
+  for (const k of keys) await page.keyboard.down(k);
+  await page.waitForFunction(new Function(`const s = window.__lastgift.ch4(); return ${cond};`) as () => boolean, null, { timeout });
+  for (const k of keys) await page.keyboard.up(k);
+  await page.waitForTimeout(150);
+}
+
+test('4장: 창고 문을 둘이 밀어 열고, 공구함을 내려놓아 테이프를 꺼내고, 눈더미를 파 끊긴 연장선을 둘이 맞대고 감는다', async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page);
-  await page.keyboard.press('KeyE');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(250);
-  expect((await H(page, (h) => h.ch4())).items.filter((i) => i.carriedBy).length).toBe(2);
-  await place(page, 'p0', 20.2, -2.6);
-  await place(page, 'p1', 20.2, 2.6);
+  await place(page, 'p0', 29.6, -9.4);
+  await place(page, 'p1', 29.6, -8.4);
   await page.waitForTimeout(300);
-  await page.keyboard.press('KeyE');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(250);
-  let s = await H(page, (h) => h.ch4());
-  expect(s.placed).toEqual({ generator: true, board: true });
-  expect(s.items.map((i) => i.id).sort()).toEqual(['plug-blue', 'plug-red', 'plug-yellow']);
-  // 빨간 전선 끝 집기
-  await place(page, 'p0', 19.5, 2.6);
-  await page.waitForTimeout(200);
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(200);
-  expect((await H(page, (h) => h.ch4())).items.find((i) => i.carriedBy === 'p0')?.id).toBe('plug-red');
-  // 파랑·세모 단자 앞: 안 맞는다
-  await place(page, 'p0', 21.2, 0);
-  await page.waitForTimeout(200);
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(200);
-  expect((await H(page, (h) => h.ch4Events())).some((e) => e.type === 'wrong')).toBe(true);
-  // 빨강·동그라미 단자 앞: 끼워진다
-  await place(page, 'p0', 25, -4.0);
-  await page.waitForTimeout(200);
-  await page.keyboard.press('KeyE');
-  await page.waitForTimeout(300);
-  s = await H(page, (h) => h.ch4());
-  expect(s.plugged.red).toBe(true);
-  expect((await H(page, (h) => h.run())).progress).toMatchObject({ wires: 1 });
-  // 나머지 전선은 건너뛰고, 발전기 손잡이 앞에서 E를 길게
-  await H(page, (h) => h.debugStage('wired'));
-  await place(page, 'p0', 20.0, -2.6);
-  await page.waitForTimeout(200);
+  // 혼자 밀면 안 열린다
   await page.keyboard.down('KeyE');
-  await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ch4().charged, null, { timeout: 12_000 });
+  await page.waitForTimeout(2200);
+  expect((await H(page, (h) => h.ch4())).shed.open).toBe(false);
+  // 둘이 함께
+  await holdUntil(page, ['Enter'], 's.shed.open');
   await page.keyboard.up('KeyE');
-  expect((await H(page, (h) => h.run())).progress).toMatchObject({ wires: 3, charged: true });
+  // 공구함을 들어 일할 곳에 내려놓는다 → 테이프
+  await place(page, 'p0', 29.4, -8.9);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect(await held(page, 'p0')).toBe('toolbox');
+  await place(page, 'p0', 28.0, -7.2);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect((await H(page, (h) => h.ch4())).box).not.toBeNull();
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect(await held(page, 'p0')).toBe('tape');
+  // 가운데 눈더미를 2P가 꾹 눌러 판다
+  await place(page, 'p1', 29.0, -5.7);
+  await page.waitForTimeout(250);
+  await holdUntil(page, ['Enter'], 's.mounds[1]');
+  // 양 끝을 둘이 하나씩(1P는 테이프를 잠시 내려놓는다)
+  await place(page, 'p0', 28.0, -6.2);
+  await page.waitForTimeout(200);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(200);
+  await place(page, 'p0', 28.0, -5.2);
+  await place(page, 'p1', 30.0, -5.3);
+  await page.waitForTimeout(250);
+  await holdUntil(page, ['KeyE', 'Enter'], 's.cord.joined');
+  // 테이프를 다시 들고 감는다
+  await place(page, 'p0', 28.0, -5.9);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect(await held(page, 'p0')).toBe('tape');
+  await place(page, 'p0', 29.0, -5.6);
+  await page.waitForTimeout(250);
+  await holdUntil(page, ['KeyE'], 's.cord.taped');
+  expect((await H(page, (h) => h.run())).progress).toMatchObject({ fixed: 5, powered: false });
   expect(errors).toEqual([]);
+});
+
+test('4장: 꽂고 → 검사기로 나간 전구를 찾고 → 새 전구로 갈면 스위치에 전기가 온다', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page);
+  await H(page, (h) => h.debugStage('fixed'));
+  await place(page, 'p0', 33.3, -4.6);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect((await H(page, (h) => h.ch4())).plugged).toBe(true);
+  // 공구함(28.2, -6.4)에서 검사기
+  await place(page, 'p0', 28.2, -5.7);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect(await held(page, 'p0')).toBe('tester');
+  await place(page, 'p0', 24.2, -3.2);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect((await H(page, (h) => h.ch4())).found).toBe(true);
+  // 검사기를 도로 넣고 새 전구
+  await place(page, 'p0', 28.2, -5.7);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(250);
+  expect(await held(page, 'p0')).toBe('bulb');
+  await place(page, 'p0', 22.75, 1.05);
+  await page.waitForTimeout(250);
+  await holdUntil(page, ['KeyE'], 's.bulb');
+  expect((await H(page, (h) => h.run())).progress).toMatchObject({ fixed: 10, powered: true });
 });
 
 test('4장 스위치(협동): 첫 스위치에 시간 막대, 4초가 지나면 스위치만 풀린다 → 다시 둘을 시간 안에 누르면 트리 점등·기억 4', async ({ page }) => {
   test.setTimeout(60_000);
   await open(page);
-  await H(page, (h) => h.debugStage('charged'));
+  await H(page, (h) => h.debugStage('ready'));
   await place(page, 'p0', 24.0, -8.2);
   await place(page, 'p1', 24.0, 8.2);
   await page.waitForTimeout(300);
@@ -103,8 +156,8 @@ test('4장 스위치(협동): 첫 스위치에 시간 막대, 4초가 지나면 
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ch4Events().some((e) => e.type === 'timeout'), null, { timeout: 8_000 });
   let s = await H(page, (h) => h.ch4());
   expect(s.switches).toEqual({ A: false, B: false });
-  expect(s.charged).toBe(true);
-  expect((await H(page, (h) => h.run())).progress).toEqual({ wires: 3, charged: true });
+  expect(s.bulb).toBe(true);
+  expect((await H(page, (h) => h.run())).progress).toEqual({ fixed: 10, powered: true });
   // 다시: 둘이 하나씩
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(400);
@@ -121,9 +174,9 @@ test('4장 1인 연습: 정원에서 바로, 제한 시간 12초 이상, 혼자 
   let s = await H(page, (h) => h.ch4());
   expect(s.mode).toBe('solo');
   expect(s.window).toBeGreaterThanOrEqual(12);
-  expect(s.placed).toEqual({ generator: true, board: true });
+  expect(s.shed.open).toBe(false);
   expect((await H(page, (h) => h.run())).roomId).toBe('practice-ch4');
-  await H(page, (h) => h.debugStage('charged'));
+  await H(page, (h) => h.debugStage('ready'));
   await place(page, 'p0', 24.0, -8.2);
   await page.waitForTimeout(250);
   await page.keyboard.press('KeyE');
@@ -168,7 +221,7 @@ test('4장 끝: 지우·유나·민재와 할머니가 트리 앞에 나란히 �
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page);
-  await H(page, (h) => h.debugStage('charged'));
+  await H(page, (h) => h.debugStage('ready'));
   // 검사가 제대로 보는지: 사진기 바로 앞 요정은 찍힌다
   await place(page, 'p0', 18.5, 1.9);
   await page.waitForTimeout(300);

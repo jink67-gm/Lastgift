@@ -33,6 +33,11 @@ export function playerGone<S>(state: S, id: string): S {
   if (isObj(s.ball)) out.ball = dropAt(s.ball, 'carriedBy', id, at);
   if (isObj(s.globe)) out.globe = dropAt(s.globe, 'holder', id, at);
   if (s.cranking === id) out.cranking = null;
+  // 꾹 누르던 일(4장)은 놓는다
+  if (isObj(s.hold) && id in s.hold) {
+    const { [id]: _gone, ...hold } = s.hold;
+    out.hold = hold;
+  }
   if (isSewing(s.sewing)) out.sewing = playerLeft(s.sewing, id).state;
   return out as S;
 }

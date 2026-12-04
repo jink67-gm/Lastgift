@@ -1,8 +1,9 @@
 // 4장 · 할머니의 트리에 다시 불이 켜지면 — 05c: 담장길 → 정원문 → 할머니네 정원(명세서 §3.2, §4 4장, §5 4장).
 //   ?chapter=4        한 기기에서 둘이(협동, 스위치 4초). 1P WASD+E·터치, 2P 방향키+Enter
 //   ?chapter=4&solo   1인 연습(정원에서 바로 시작, 스위치 max(12초, 왕복 + 3초)). 저장은 본편과 따로("practice-ch4")
-//   발전기·연결판을 트리 앞 자리에 놓고 → 전선 셋을 같은 표시 단자에 → 발전기 손잡이를 길게 눌러 돌리고 →
-//   트리 양쪽 스위치를 시간 안에 하나씩. 완료하면 아래 가지부터 꼭대기 별까지 불이 켜진다(기억 4).
+//   창고 문을 둘이 밀어 열고 → 공구함을 꺼내 내려놓고 → 눈더미를 파서 끊긴 연장선을 찾아 둘이 맞대고 테이프로 감고 →
+//   플러그 퓨즈를 갈고 → 콘센트 눈을 털어 꽂고 → 검사기로 나간 전구를 찾아 갈고 → 트리 양쪽 스위치를 시간 안에 하나씩.
+//   완료하면 아래 가지부터 꼭대기 별까지 불이 켜진다(기억 4).
 //   할머니·아이들·사진 장면은 05d(사람은 임시 모형, 인물 에셋을 받으면 교체).
 import { createSnowTracks } from '../scene/snowTracks';
 import * as THREE from 'three';
@@ -10,17 +11,20 @@ import { elvesSeen } from '../scene/sightline';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { createChapter4, createPractice, planAction, progressOf, step, timerLeft, CAMERA_YAW, type Ch4Action, type Ch4Event, type Ch4State } from '../core/chapter4';
+import { createChapter4, createPractice, holdProgress, needFor, planAction, powered, progressOf, step, timerLeft, CAMERA_YAW, type Ch4Action, type Ch4Event, type Ch4State, type HoldKind } from '../core/chapter4';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter, type ChapterId, type MemoryId } from '../data/chapters';
-import { CH4_BOUNDS, GARDEN, GARDEN_WALL, PADS, SWITCHES, TERMINALS, TREE, TRIPOD, W, WIRES, toLane, type WireColor } from '../data/chapter4';
+import { BREAK, CH4_BOUNDS, CORD_ENDS, DEAD_BULB, GARDEN, GARDEN_WALL, GRIP, MOUNDS, OUTLET, PLUG_AT, SHED, SHED_DOOR, SWITCHES, TREE, TRIPOD, W, toLane } from '../data/chapter4';
 import { ELF_LOOKS } from '../data/elves';
 import { createOutline } from '../scene/outline';
 import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboard';
 import { mergeIntents } from '../input/merge';
 import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../save/store';
-import { boardMesh, createChapter4Scene, generatorMesh, plugMesh, WIRE_HEX } from '../scene/chapter4';
+import { createChapter4Scene } from '../scene/chapter4';
+import { bulbMesh, fuseMesh, tapeMesh, testerMesh, toolboxMesh } from '../scene/ch4Props';
+import { createStaminaBar } from '../scene/chapter2';
+import { YAW } from '../data/lane';
 import { createElfAvatar } from '../scene/elfAvatar';
 import { createPerson, STAND, type PersonPose, type PersonView } from '../scene/people';
 import { PHOTO_LINE, TREE_END, TREE_INTRO, treeEndBeat } from '../core/treePhoto';
@@ -76,22 +80,54 @@ export function chapter4Checkpoint(roomId: string) {
 function iconOf(a: Ch4Action): ActionIcon {
   switch (a.kind) {
     case 'pick':
+    case 'take':
       return 'pick';
     case 'drop':
-    case 'place':
+    case 'stow':
       return 'drop';
-    case 'plug':
+    case 'hold':
+      return HOLD_ICON[a.hold];
+    case 'plugIn':
       return 'plug';
-    case 'crank':
-      return 'crank';
+    case 'probe':
+      return 'probe';
     case 'switch':
       return 'switch';
-    case 'wrong':
+    case 'notYet':
     case 'needPower':
     case 'blocked':
       return 'blocked';
     default:
       return 'none';
+  }
+}
+const HOLD_ICON: Record<HoldKind, ActionIcon> = { push: 'push', dig: 'dig', grip: 'grip', tape: 'tape', fuse: 'fuse', brush: 'brush', bulb: 'bulb' };
+/** 꾹 누르는 동안 요정 동작(되풀이) */
+const HOLD_CLIP: Record<HoldKind, { clip: string; speed: number }> = {
+  push: { clip: 'Push', speed: 1 },
+  dig: { clip: 'HandDig', speed: 1.1 },
+  grip: { clip: 'Interact', speed: 0.6 },
+  tape: { clip: 'Unlock', speed: 1.3 },
+  fuse: { clip: 'Unlock', speed: 1 },
+  brush: { clip: 'Interact', speed: 1.5 },
+  bulb: { clip: 'Unlock', speed: 0.9 },
+};
+/** 꾹 누르는 일의 대상(요정이 그쪽을 본다) */
+function holdTarget(kind: HoldKind, key: string): { s: number; t: number } {
+  switch (kind) {
+    case 'push':
+      return { s: SHED_DOOR.s + 0.5, t: SHED_DOOR.t };
+    case 'dig':
+      return MOUNDS[Number(key)]!;
+    case 'grip':
+    case 'tape':
+      return BREAK;
+    case 'fuse':
+      return PLUG_AT;
+    case 'brush':
+      return OUTLET;
+    case 'bulb':
+      return { s: TREE.s, t: TREE.t };
   }
 }
 
@@ -231,60 +267,55 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
     scene.add(e.root);
     return e;
   });
-  // 들 것: 발전기·연결판·전선 끝
-  const gen = generatorMesh();
-  gen.group.scale.setScalar(ELF_SCALE);
-  const board = boardMesh();
-  board.scale.setScalar(ELF_SCALE);
-  const things = new Map<string, { v: THREE.Object3D; span: number }>([
-    ['generator', { v: gen.group, span: 0.7 }],
-    ['board', { v: board, span: 0.8 }],
+  // 들 것: 공구함·테이프·퓨즈·검사기·새 전구
+  const box = toolboxMesh();
+  const tester = testerMesh();
+  const things = new Map<string, { v: THREE.Object3D; span: number; scale: number }>([
+    ['toolbox', { v: box.group, span: 0.6, scale: ELF_SCALE }],
+    ['tape', { v: tapeMesh(), span: 0.25, scale: ELF_SCALE * 1.3 }],
+    ['fuse', { v: fuseMesh(), span: 0.25, scale: ELF_SCALE * 1.3 }],
+    ['tester', { v: tester.group, span: 0.25, scale: ELF_SCALE * 1.2 }],
+    ['bulb', { v: bulbMesh(), span: 0.25, scale: ELF_SCALE * 1.5 }],
   ]);
-  const plugs = {} as Record<WireColor, THREE.Group>;
-  for (const w of WIRES) {
-    const m = plugMesh(w.color, w.shape);
-    m.scale.setScalar(ELF_SCALE);
-    plugs[w.color] = m;
-    things.set(`plug-${w.color}`, { v: m, span: 0.3 });
-  }
   for (const t of things.values()) {
+    t.v.scale.setScalar(t.scale);
     setShadows(t.v, true);
     scene.add(t.v);
   }
   // 집을 수 있을 만큼 가까우면 그 물건 테두리가 요정 모자 색으로 빛난다
-  const outlines = new Map([...things].map(([id, t]) => [id, createOutline(t.v, id.startsWith('plug-') ? 0.03 : 0.045)] as const));
-  // 전선(연결판 → 전선 끝): 늘어진 줄. 끝이 움직이면 다시 만든다
-  const cables = {} as Record<WireColor, THREE.Mesh>;
-  for (const w of WIRES) {
-    const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: WIRE_HEX[w.color], roughness: 0.6 }));
-    m.visible = false;
-    scene.add(m);
-    cables[w.color] = m;
-  }
-  const genCable = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#2a2d35', roughness: 0.7 }));
-  genCable.visible = false;
-  scene.add(genCable);
-  const cableEnds = new Map<THREE.Mesh, string>();
-  const setCable = (m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, r = 0.035) => {
-    const key = `${a.x.toFixed(2)},${a.y.toFixed(2)},${a.z.toFixed(2)}|${b.x.toFixed(2)},${b.y.toFixed(2)},${b.z.toFixed(2)}`;
-    if (cableEnds.get(m) === key) return;
-    cableEnds.set(m, key);
-    const mid = a.clone().lerp(b, 0.5);
-    const sag = Math.min(0.6, a.distanceTo(b) * 0.18);
-    mid.y = Math.max(0.04, Math.min(a.y, b.y) - sag);
-    const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-    m.geometry.dispose();
-    m.geometry = new THREE.TubeGeometry(curve, 16, r, 6, false);
-  };
+  const outlines = new Map([...things].map(([id, t]) => [id, createOutline(t.v, id === 'toolbox' ? 0.04 : 0.025)] as const));
   const pickRings = PLAYERS.map((_, i) => {
     const r = createTargetRing();
     (r.material as THREE.MeshBasicMaterial).color.set(ELF_LOOKS[i]!.hat);
     scene.add(r);
     return r;
   });
-  // 전선을 들었을 때: 맞는 단자 발밑에 고리
-  const socketRing = createTargetRing();
-  scene.add(socketRing);
+  // 나간 전구 표시: 가지에 가려도 보이는 붉은 깜박임(검사기로 찾은 뒤)
+  const deadGlow = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    if (g) {
+      const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      r.addColorStop(0, 'rgba(255,255,255,1)');
+      r.addColorStop(0.3, 'rgba(255,255,255,0.6)');
+      r.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = r;
+      g.fillRect(0, 0, 64, 64);
+    }
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: '#ff6a3a', transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.scale.setScalar(0.85);
+    sp.position.copy(space.deadBulb.p);
+    sp.renderOrder = 5;
+    scene.add(sp);
+    return sp;
+  })();
+  // 꾹 누르기 막대(머리 위)
+  const bars = PLAYERS.map(() => {
+    const b = createStaminaBar();
+    scene.add(b.group);
+    return b;
+  });
 
   const holdTween = createHoldTween();
   const cf = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
@@ -304,10 +335,10 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
     return v;
   };
   const actAt = new Map<string, number>();
-  const flashAt: Record<WireColor, number> = { red: -9, blue: -9, yellow: -9 };
+  /** 사건 시각(연출): 창고 열림·눈더미·꽂기·검사·전구 */
+  const at4 = { shed: -99, box: -99, plug: -99, probe: -99, bulb: -99, joined: -99, dug: MOUNDS.map(() => -99) };
   let wrongAt = -9;
   let gateOpen = solo ? 1 : 0;
-  let crankAngle = 0;
   const idle: SewingInput = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
   let last = performance.now();
   let acc = 0;
@@ -371,7 +402,7 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
   let photosReady = false;
   /** 장면을 할머니 사진기 구도로 찍어 into에 그린다. 놀이 물건·요정은 빼고(마지막 사진은 지금 그대로) */
   function capture(kind: 'lastYear' | 'thisYear' | 'final', into: HTMLCanvasElement, litAfter: number): void {
-    const hide: THREE.Object3D[] = kind === 'final' ? elves.map((e) => e.root) : [...elves.map((e) => e.root), gen.group, board, ...Object.values(plugs), ...Object.values(cables), genCable, ...pickRings, socketRing];
+    const hide: THREE.Object3D[] = kind === 'final' ? [...elves.map((e) => e.root), ...bars.map((b) => b.group)] : [...elves.map((e) => e.root), ...[...things.values()].map((t) => t.v), ...pickRings, ...bars.map((b) => b.group), deadGlow];
     const was = hide.map((o) => o.visible);
     const peopleWas = [grandma, ...kids].map((v) => v.root.visible);
     hide.forEach((o) => (o.visible = false));
@@ -622,9 +653,15 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
   function onEvent(e: Ch4Event): void {
     sfxEvent(e);
     events.push(e);
-    if (e.type === 'pick' || e.type === 'drop') actAt.set(e.playerId, elapsed);
-    if (e.type === 'plugged') flashAt[e.color] = elapsed;
-    if (e.type === 'wrong' || e.type === 'needPower') wrongAt = elapsed;
+    if (e.type === 'pick' || e.type === 'drop' || e.type === 'take' || e.type === 'stow' || e.type === 'plugged' || e.type === 'probe') actAt.set(e.playerId, elapsed);
+    if (e.type === 'shedOpen') at4.shed = elapsed;
+    if (e.type === 'dug') at4.dug[e.mound] = elapsed;
+    if (e.type === 'joined') at4.joined = elapsed;
+    if (e.type === 'boxOpen') at4.box = elapsed;
+    if (e.type === 'plugged') at4.plug = elapsed;
+    if (e.type === 'probe') at4.probe = elapsed;
+    if (e.type === 'bulb') at4.bulb = elapsed;
+    if (e.type === 'notYet' || e.type === 'needPower') wrongAt = elapsed;
     if (e.type === 'entered' && !reduceMotion) reveal = REVEAL.sec;
     // 시간 초과: 가벼운 실수(스위치 쌍만 풀린다, 시계·전선·충전 유지)
     if (e.type === 'timeout') run.dispatch({ type: 'lightFail', at: performance.now() });
@@ -634,47 +671,60 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
     }
   }
 
+  /** a초 전에 시작한 0→1 흐름(dur초) */
+  const ramp = (from: number, dur: number) => Math.min(1, Math.max(0, (elapsed - from) / dur));
+  const laneV = (p: { s: number; t: number }, y = 0) => {
+    const w = W(p.s, p.t);
+    return new THREE.Vector3(w.x, y, w.z);
+  };
+  const plugPos = new THREE.Vector3();
+  const BAR_TINT = '#ffd84a';
+
   function draw(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: Ch4Action = { kind: 'none' };
     let theirs: Ch4Action = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
-    socketRing.visible = false;
     for (const o of outlines.values()) o.set(null);
+    const need = needFor(state);
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       const ps = follow(p.id, p.x, p.z, p.facing, kf);
+      const h = state.hold[p.id];
+      // 꾹 누르는 동안은 하는 일 쪽을 본다
+      if (h) {
+        const tg = W(holdTarget(h.kind, h.key).s, holdTarget(h.kind, h.key).t);
+        const want = Math.atan2(tg.x - ps.x, tg.z - ps.z);
+        ps.yaw += Math.atan2(Math.sin(want - ps.yaw), Math.cos(want - ps.yaw)) * kf;
+      }
       e.root.position.set(ps.x, 0, ps.z);
       e.root.rotation.y = ps.yaw;
       const held = state.items.find((it) => it.carriedBy === p.id);
       const since = elapsed - (actAt.get(p.id) ?? -9);
-      const cranking = state.cranking === p.id;
-      e.animate(elapsed, p.moving, { carry: held ? 'light' : 'none', act: since >= 0 && since < 0.35 ? since / 0.35 : 0, tired: false, span: held ? things.get(held.id)!.span : undefined });
-      if (cranking) playSfx('crank'); // 손잡이 돌리는 딸깍 소리(0.12초마다)
-      if (cranking) e.act?.('Interact', { speed: 1.6 });
+      e.animate(elapsed, p.moving, { carry: held ? 'light' : 'none', act: since >= 0 && since < 0.35 ? since / 0.35 : 0, tired: false, span: held ? things.get(held.id)?.span : undefined });
+      if (h) e.act?.(HOLD_CLIP[h.kind].clip, { speed: HOLD_CLIP[h.kind].speed });
       else e.act?.(null);
       e.root.updateMatrixWorld(true);
       const a = run.canPlay && ending < 0 ? planAction(state, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
       if (!net && p.id === 'p1') theirs = a;
+      // 집을 것·공구함 발밑 고리
       const pr = pickRings[i]!;
       const tgt = a.kind === 'pick' ? state.items.find((q) => q.id === a.itemId) : null;
-      pr.visible = !!tgt;
-      if (tgt) pr.position.set(tgt.x, 0.03 + i * 0.005, tgt.z);
-      const ol = tgt ? outlines.get(tgt.id) : undefined;
-      if (ol && !ol.group.visible) ol.set(ELF_LOOKS[i]!.hat);
+      const ringAt = tgt ? { x: tgt.x, z: tgt.z } : a.kind === 'take' && state.box ? state.box : null;
+      pr.visible = !!ringAt;
+      if (ringAt) pr.position.set(ringAt.x, 0.03 + i * 0.005, ringAt.z);
       pr.scale.setScalar(0.8 + Math.sin(elapsed * 6) * 0.05);
-      // 전선 끝을 들고 있으면 같은 표시 단자 발밑에 고리(어디에 끼울지)
-      const c = held?.id.startsWith('plug-') ? (held.id.slice(5) as WireColor) : null;
-      if (c && p.id === ME) {
-        const tp = W(TERMINALS[c].s, TERMINALS[c].t);
-        socketRing.visible = true;
-        (socketRing.material as THREE.MeshBasicMaterial).color.set(WIRE_HEX[c]);
-        socketRing.position.set(tp.x, 0.03, tp.z);
-        socketRing.scale.setScalar(1.5 + Math.sin(elapsed * 6) * 0.1);
-      }
+      const ol = tgt ? outlines.get(tgt.id) : a.kind === 'take' ? outlines.get('toolbox') : undefined;
+      if (ol && !ol.group.visible) ol.set(ELF_LOOKS[i]!.hat);
+      // 머리 위 막대: 꾹 누르기 진행(함께 하는 일은 함께 찬 만큼)
+      const b = bars[i]!;
+      const k = holdProgress(state, p.id);
+      b.group.position.set(ps.x, 2.2 * ELF_SCALE, ps.z);
+      b.group.quaternion.copy(camera.quaternion);
+      b.set((k ?? 0) * 100, false, k !== null && ending < 0, BAR_TINT);
     });
 
-    // 들 것: 손 위 / 바닥 / 제자리
+    // 들 것: 손 위 / 바닥 / 공구함은 창고 안 → 내려놓은 자리(뚜껑 열림)
     for (const [id, t] of things) {
       const it = state.items.find((q) => q.id === id);
       const idx = it?.carriedBy ? state.players.findIndex((q) => q.id === it.carriedBy) : -1;
@@ -682,43 +732,87 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
       if (it && idx >= 0) {
         const e = elves[idx]!;
         const ps = shown.get(state.players[idx]!.id)!;
-        placeOnHands(t.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
+        placeOnHands(t.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, t.scale);
       } else if (it) placeOnGround(t.v, it.x, it.z);
-      else if (id === 'generator' || id === 'board') {
-        if (state.placed[id]) {
-          const p = W(PADS[id].s, PADS[id].t);
-          t.v.position.set(p.x, 0, p.z);
-          t.v.rotation.set(0, Math.PI / 4, 0);
+      else if (id === 'toolbox') {
+        if (state.box) {
+          t.v.position.set(state.box.x, 0, state.box.z);
+          t.v.rotation.set(0, YAW.back + 0.4, 0);
+        } else if (!state.shed.open) {
+          // 창고 안 선반 아래(문이 열리면 보인다)
+          t.v.position.copy(laneV({ s: SHED.s + 0.15, t: SHED.t + 0.25 }));
+          t.v.rotation.set(0, YAW.back, 0);
         } else t.v.visible = false;
-      } else {
-        const c = id.slice(5) as WireColor;
-        if (state.plugged[c]) {
-          t.v.position.copy(space.socket[c]).add(new THREE.Vector3(0, -0.05, 0));
-          t.v.rotation.set(Math.PI, 0, 0); // 꽂혀 있다(머리가 아래로)
-        } else t.v.visible = false;
-      }
+      } else t.v.visible = false;
       if (it) holdTween.apply(id, t.v, idx >= 0, elapsed);
     }
-    // 전선: 연결판이 붙은 뒤. 끝(들었으면 손, 바닥이면 그 자리, 꽂혔으면 단자)까지
-    for (const w of WIRES) {
-      const m = cables[w.color];
-      m.visible = state.placed.board;
-      if (!m.visible) continue;
-      const end = plugs[w.color].getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.12, 0));
-      setCable(m, space.boardOut[w.color], end);
-      // 끼운 순간 그 전구 줄이 잠깐 빛난다
-      const f = elapsed - flashAt[w.color];
-      space.tree.setString(w.color, f >= 0 && f < 1.4 ? Math.max(0, 1 - f / 1.4) : 0);
+    box.setLid(state.box ? 1 - Math.pow(1 - ramp(at4.box, 0.6), 2) : 0);
+
+    // 창고 문: 함께 밀면 조금씩 들어가고, 혼자 밀면 덜컹, 열리면 젖혀진다
+    const pushers = Object.values(state.hold).filter((h) => h.kind === 'push').length;
+    const shake = pushers > 0 && pushers < need ? Math.sin(elapsed * 34) : 0;
+    space.shed.set(state.shed.open ? 1 - Math.pow(1 - ramp(at4.shed, 0.9), 3) : 0, state.shed.push / 1.6, shake);
+
+    // 눈더미: 파는 동안 흔들리며 조금씩 줄고, 다 파면 흩어진다
+    MOUNDS.forEach((_, i) => {
+      const digging = Object.entries(state.hold).find(([, h]) => h.kind === 'dig' && h.key === String(i));
+      const dk = digging ? holdProgress(state, digging[0]) ?? 0 : 0;
+      const k = state.mounds[i] ? 1 - ramp(at4.dug[i]!, 0.45) : 1 - dk * 0.35;
+      space.mounds[i]!.set(k, digging ? elapsed : 0);
+    });
+
+    // 연장선: 끊긴 두 끝(잡으면 다가가고, 맞대면 붙는다) → 플러그 끝은 눈 위 또는 콘센트 구멍
+    const joinK = state.cord.joined ? 1 : (state.cord.grip / GRIP.sec) * 0.7;
+    const plugK = state.plugged ? ramp(at4.plug, 0.5) : 0;
+    const ground = laneV(PLUG_AT, 0.07);
+    plugPos.copy(ground).lerp(space.socket, plugK);
+    plugPos.y += Math.sin(Math.PI * plugK) * 0.35;
+    space.cord.set({ endA: laneV(CORD_ENDS.A, 0.05), endB: laneV(CORD_ENDS.B, 0.05), joined: joinK, taped: state.cord.taped, plug: plugPos });
+    space.plug.group.position.copy(plugPos).add(new THREE.Vector3(0, -0.07, 0));
+    {
+      const toOutlet = laneV(OUTLET).sub(ground);
+      const yGround = Math.atan2(toOutlet.x, toOutlet.z);
+      const yIn = YAW.back + 0.35 + Math.PI;
+      space.plug.group.rotation.set(0, yGround + Math.atan2(Math.sin(yIn - yGround), Math.cos(yIn - yGround)) * plugK, 0);
     }
-    genCable.visible = state.placed.generator && state.placed.board;
-    if (genCable.visible) setCable(genCable, gen.group.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.2, 0.3, 0)), space.boardOut.yellow.clone().add(new THREE.Vector3(0.1, -0.05, -0.3)), 0.05);
-    // 발전기 바늘·손잡이
-    gen.setCharge(state.charge);
-    if (state.cranking) crankAngle += frame * 9;
-    gen.crank.rotation.x = crankAngle;
-    // 스위치
-    space.setSwitch('A', state.switches.A, state.charged);
-    space.setSwitch('B', state.switches.B, state.charged);
+    space.plug.set(state.fuse, state.plugged);
+
+    // 콘센트: 덮개 눈(털면 뚜껑이 열린다), 꽂히면 표시등
+    const brusher = Object.entries(state.hold).find(([, h]) => h.kind === 'brush');
+    const bk = brusher ? holdProgress(state, brusher[0]) ?? 0 : 0;
+    space.outlet.set(state.clear ? 0 : 1 - bk * 0.6, brusher ? elapsed : 0, state.plugged);
+
+    // 이음 상자·검사기·트리 전구
+    const pt = elapsed - at4.probe;
+    space.junction.set(state.plugged, pt >= 0 && pt < 3.6 ? pt : 0);
+    tester.set(pt >= 0 && pt < 3.6 ? (Math.sin(pt * 18) > 0 ? 1 : 0.3) : 0);
+    const glows: { i: number; k: number; tint?: string }[] = [];
+    if (pt >= 0 && pt < 4.2 && !state.bulb) {
+      // 검사기 흐름: 빨강 → 노랑은 끝까지, 파랑은 나간 전구에서 멈춘다
+      const lane3 = [['red', 0], ['yellow', 1.1], ['blue', 2.2]] as const;
+      for (const [c, t0] of lane3) {
+        const order = space.tree.stringBulbs(c);
+        const stop = c === 'blue' ? order.indexOf(space.deadBulb.i) : order.length - 1;
+        const u = (pt - t0) / 0.9;
+        if (u < 0 || u > 1.6) continue;
+        const reach = Math.min(stop, Math.floor(u * order.length));
+        for (let j = 0; j <= reach; j++) glows.push({ i: order[j]!, k: u > 1.2 && c !== 'blue' ? Math.max(0, 1 - (u - 1.2) / 0.4) : 0.8 });
+      }
+    }
+    const blink = state.found && !state.bulb && pt > 3.0 && ending < 0;
+    if (blink) glows.push({ i: space.deadBulb.i, k: Math.sin(elapsed * 7) > 0 ? 1 : 0.15, tint: '#ff5a3a' });
+    deadGlow.material.opacity = blink ? (Math.sin(elapsed * 7) > 0 ? 0.95 : 0.25) : 0;
+    const bulber = Object.entries(state.hold).find(([, h]) => h.kind === 'bulb');
+    if (bulber) glows.push({ i: space.deadBulb.i, k: (holdProgress(state, bulber[0]) ?? 0) * 0.6, tint: '#9fc4ff' });
+    space.tree.setGlows(glows);
+    space.tree.setDead(state.bulb ? -1 : space.deadBulb.i);
+    // 새 전구를 끼운 순간 파란 줄이 잠깐 빛난다
+    const fb = elapsed - at4.bulb;
+    space.tree.setString('blue', fb >= 0 && fb < 1.4 ? Math.max(0, 1 - fb / 1.4) * 0.8 : 0);
+
+    // 스위치: 꽂히면 표시등, 전구까지 고치면 누를 수 있다
+    space.setSwitch('A', state.switches.A, powered(state), state.plugged);
+    space.setSwitch('B', state.switches.B, powered(state), state.plugged);
     // 정원문: 누가 다가가면 열리고 그대로
     if (state.players.some((p) => toLane(p).s > 11.5)) gateOpen = Math.min(1, gateOpen + frame * 1.6);
     space.setGate(gateOpen);
@@ -794,7 +888,7 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
     const E = TREE_END;
     document.body.classList.add('cutscene');
     for (const r of pickRings) r.visible = false;
-    socketRing.visible = false;
+    for (const b of bars) b.group.visible = false;
     if (!photosReady) makePhotos(); // 시작 장면을 건너뛰었으면 지금 작년 사진을 만든다
     space.tree.setLit(ezf(seg(t, E.lights)));
     // 요정들: 트리 뒤로 숨는다
@@ -875,6 +969,9 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
   /** 앞세워 보여 줄 곳: 정원에 들어서기 전엔 정원문, 들어선 뒤엔 트리 */
   function goalOf(): Pt | null {
     if (!state.entered) return W(GARDEN.front + 2, 0);
+    if (!state.shed.open) return W(SHED_DOOR.s - 1.5, SHED_DOOR.t);
+    if (!state.plugged) return W(29.5, -4.2);
+    if (!state.bulb) return W(DEAD_BULB.s, DEAD_BULB.t - 1);
     return W(TREE.s - 2, TREE.t);
   }
 
@@ -939,12 +1036,19 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
         establish = 0;
         reveal = 0;
       },
-      /** 시험용: 단계 건너뛰기(placed: 발전기·연결판 제자리, wired: 전선 셋, charged: 충전) */
-      debugStage: (stage: 'placed' | 'wired' | 'charged') => {
-        let s = state;
-        if (!s.placed.board) s = { ...createPractice('p0'), mode: s.mode, players: s.players, window: s.window, entered: true };
-        if (stage !== 'placed') s = { ...s, items: s.items.filter((i) => !i.id.startsWith('plug-')), plugged: { red: true, blue: true, yellow: true } };
-        if (stage === 'charged') s = { ...s, charge: 1, charged: true };
+      /** 시험용: 단계 건너뛰기(open: 창고 열고 공구함 내려놓음, dug: 눈더미 다 팜, fixed: 연장선·퓨즈·눈 털기까지, plugged: 꽂힘, found: 나간 전구 찾음, ready: 전구까지 갈아 스위치만 남음) */
+      debugStage: (stage: 'open' | 'dug' | 'fixed' | 'plugged' | 'found' | 'ready' | 'charged') => {
+        const order = ['open', 'dug', 'fixed', 'plugged', 'found', 'ready'];
+        const n = order.indexOf(stage === 'charged' ? 'ready' : stage);
+        let s = { ...state, entered: true, items: state.items.filter((i) => i.id !== 'toolbox') };
+        if (n >= 0) s = { ...s, shed: { open: true, push: 1.6 }, box: s.box ?? W(28.2, -6.4) };
+        if (n >= 1) s = { ...s, mounds: s.mounds.map(() => true) };
+        if (n >= 2) s = { ...s, cord: { joined: true, taped: true, grip: 1 }, fuse: true, clear: true, items: s.items.filter((i) => i.id !== 'tape' && i.id !== 'fuse') };
+        if (n >= 3) s = { ...s, plugged: true };
+        if (n >= 4) s = { ...s, found: true, items: s.items.filter((i) => i.id !== 'tester') };
+        if (n >= 5) s = { ...s, bulb: true, items: s.items.filter((i) => i.id !== 'bulb') };
+        if (n >= 4) at4.probe = elapsed - 5;
+        if (n >= 0) at4.shed = at4.box = elapsed - 5;
         state = s;
       },
       toScreen: (x: number, z: number, y = 0) => {

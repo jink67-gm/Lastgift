@@ -14,6 +14,16 @@ export interface GrandTree {
   setString(c: BulbColor, k: number): void;
   setLit(k: number): void;
   bulbs(): THREE.Vector3[];
+  /** 나간 전구(-1 = 없음): 불이 켜져도 어둡게 탄 채로 있다 */
+  setDead(i: number): void;
+  /** 전구마다 덧불(번호 → 0~1, 색을 주면 그 색으로): 검사기 흐름·깜박임. 부를 때마다 통째로 바꾼다 */
+  setGlows(list: readonly { i: number; k: number; tint?: string }[]): void;
+  /** 줄 c의 전구 번호(아래 → 위) */
+  stringBulbs(c: BulbColor): number[];
+  /** 월드 자리 p에 가장 가까운 c색 전구(높이 maxY 아래) */
+  nearestBulb(c: BulbColor, p: THREE.Vector3, maxY: number): number;
+  /** 전구 하나의 월드 자리 */
+  bulbAt(i: number): THREE.Vector3;
 }
 
 /** 가지 줄기 모양(길이 1): 밑동에서 조금 올라가다 끝이 처진다 */
@@ -552,15 +562,22 @@ export function createGrandTree(opts: { height: number; baseR: number; bottom: n
 
   const strings: Record<BulbColor, number> = { red: 0, blue: 0, yellow: 0 };
   let litK = 0;
+  let dead = -1;
+  const DEAD_COL = new THREE.Color('#2b2724');
+  const glows = new Map<number, { k: number; tint: THREE.Color | null }>();
   const tmp = new THREE.Color();
+  const tc = new THREE.Color();
   const apply = () => {
     bulbs.forEach((b, i) => {
-      // 아래에서 위로 한 알씩 번져 켜진다
+      // 아래에서 위로 한 알씩 번져 켜진다(나간 전구는 덧불만)
       const up = Math.min(1, Math.max(0, (litK * 1.06 - b.h) / 0.06));
-      const on = Math.max(strings[b.color], up);
-      tmp.copy(offCol[b.color]).lerp(ON[b.color], on);
+      const gl = glows.get(i);
+      const base = i === dead ? 0 : Math.max(strings[b.color], up);
+      const on = Math.max(base, gl?.k ?? 0);
+      const col = gl && gl.k > base && gl.tint ? tc.copy(gl.tint) : ON[b.color];
+      tmp.copy(i === dead ? DEAD_COL : offCol[b.color]).lerp(col, on);
       bulbMesh.setColorAt(i, tmp);
-      tmp.copy(ON[b.color]).multiplyScalar(on);
+      tmp.copy(col).multiplyScalar(on);
       haloCols.set([tmp.r, tmp.g, tmp.b], i * 3);
     });
     if (bulbMesh.instanceColor) bulbMesh.instanceColor.needsUpdate = true;
@@ -588,6 +605,38 @@ export function createGrandTree(opts: { height: number; baseR: number; bottom: n
     bulbs() {
       g.updateMatrixWorld(true);
       return bulbs.map((b) => b.p.clone().applyMatrix4(g.matrixWorld));
+    },
+    setDead(i) {
+      if (dead === i) return;
+      dead = i;
+      apply();
+    },
+    setGlows(list) {
+      if (!list.length && !glows.size) return;
+      glows.clear();
+      for (const q of list) if (q.k > 0) glows.set(q.i, { k: Math.min(1, q.k), tint: q.tint ? new THREE.Color(q.tint) : null });
+      apply();
+    },
+    stringBulbs(c) {
+      return bulbs.filter((b) => b.color === c).sort((x, y) => x.h - y.h).map((b) => b.idx);
+    },
+    nearestBulb(c, p, maxY) {
+      g.updateMatrixWorld(true);
+      const local = g.worldToLocal(p.clone());
+      let best = -1, bd = Infinity;
+      for (const b of bulbs) {
+        if (b.color !== c || b.p.y > maxY) continue;
+        const d = b.p.distanceTo(local);
+        if (d < bd) {
+          bd = d;
+          best = b.idx;
+        }
+      }
+      return best;
+    },
+    bulbAt(i) {
+      g.updateMatrixWorld(true);
+      return bulbs[i]!.p.clone().applyMatrix4(g.matrixWorld);
     },
   };
 }

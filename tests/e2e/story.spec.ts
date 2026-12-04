@@ -82,7 +82,7 @@ test('이야기 모드: 4장 트리에 불을 켜고 사진 장면이 지나면 
   type H4 = { debugStage(s: string): void; debugPlace(id: string, s: number, t: number, f?: number): void; ending(): number; seekEnding(t: number): void };
   await page.evaluate(() => {
     const h = (window as unknown as { __lastgift: H4 }).__lastgift;
-    h.debugStage('charged');
+    h.debugStage('ready');
     h.debugPlace('p0', 24, -8.2);
     h.debugPlace('p1', 24, 8.2);
   });
