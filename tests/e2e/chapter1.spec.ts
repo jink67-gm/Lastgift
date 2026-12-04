@@ -80,6 +80,7 @@ type Hook = {
   setTime(t: number): void;
   story(): number | null;
   ending(): number;
+  endClip(): number | string | null;
   debugPlace(id: string, s: number, t: number, f: number): void;
   lane(x: number, z: number): { s: number; t: number };
 };
@@ -190,4 +191,11 @@ test('1장 배달: 현관에서 두 요정이 선물을 하나씩 놓고, 담 �
   await page.waitForFunction(() => (window as unknown as { __lastgift: Hook }).__lastgift.ending() > 1, null, { timeout: 30_000 });
   expect(await H(page, (h) => h.run())).toMatchObject({ phase: 'cutscene', chapterId: 2, memories: [1], cutscene: 'chapter1End' });
   expect((await H(page, (h) => h.ch1Events())).filter((e) => e.type === 'complete').length).toBe(1);
+  // 끝 영상(사용자 그림 애니메이션): 사진기가 현관에 닿으면 튼다 → 건너뛰면 3D 끝 장면의 마지막(고래 그림을 든 유나)
+  await expect.poll(() => H(page, (h) => h.endClip()), { timeout: 15_000 }).toEqual(expect.any(Number));
+  await expect(page.locator('#storybook[data-kind="video"]')).toBeVisible();
+  await page.locator('#storybook button').click();
+  await expect.poll(() => H(page, (h) => h.endClip())).toBe('done');
+  await expect(page.locator('#storybook')).toHaveCount(0);
+  expect(await H(page, (h) => h.ending())).toBeGreaterThanOrEqual(9.6);
 });

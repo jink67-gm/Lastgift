@@ -173,6 +173,12 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
   let caughtAt = -9;
   /** 끝 장면 시각(초). -1이면 아직 */
   let ending = -1;
+  /** 3D 끝 장면 길이(초)와 끝 영상을 트는 때(사진기가 현관 앞에 닿은 뒤) */
+  const ENDING_LEN = 9.6;
+  const ENDING_CLIP_AT = 1.5;
+  let endClip: Storybook | null = null;
+  let endClipDone = false;
+  let endClipFailed = false;
   const endCam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 700);
   // 유나의 새 스케치북(펼친 두 쪽): 오른쪽 쪽에 고래가 꼬리까지 그려진다
   const bookCanvas = document.createElement('canvas');
@@ -816,8 +822,25 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
    * 그리면 true(이번 프레임은 끝 장면으로 그렸다)
    */
   function updateEnding(frame: number): boolean {
+    // 끝 영상(사용자 그림 애니메이션): 사진기가 현관에 닿으면 → 유나가 선물을 발견하고 고래를 그려 들어 보인다 → 2장으로.
+    // 영상을 못 틀면 아래 3D 끝 장면을 그대로 이어 간다
+    if (endClip) {
+      if (endClip.update(frame)) {
+        endClip.dispose();
+        endClip = null;
+        endClipDone = true;
+        if (!endClipFailed) ending = Math.max(ending, ENDING_LEN);
+      } else return true;
+    }
+    if (!endClipDone && ending >= ENDING_CLIP_AT && ending < ENDING_LEN) {
+      endClip = createCinemaPlayer(document, 'ch1-ending', () => {
+        endClipFailed = true;
+        return { update: () => true, t: 0, skip() {}, dispose() {} };
+      });
+      return true;
+    }
     ending += frame;
-    if (ending > 9.6) sto.next(); // 이야기 모드: 끝 장면 뒤 2장으로
+    if (ending > ENDING_LEN) sto.next(); // 이야기 모드: 끝 장면 뒤 2장으로
     const t = ending;
     const sg = (a: number, b: number) => Math.min(1, Math.max(0, (t - a) / (b - a)));
     const ez = (x: number) => x * x * (3 - 2 * x);
@@ -879,8 +902,12 @@ export function startChapter1(models: Models, opts?: StoryOptions): void {
       skipStory: () => story?.skip(),
       ending: () => ending,
       seekEnding: (t: number) => {
-        if (ending >= 0) ending = t;
+        if (ending < 0) return;
+        ending = t;
+        if (endClip && t >= ENDING_LEN) endClip.skip();
       },
+      endClip: () => (endClip ? endClip.t : endClipDone ? 'done' : null),
+      skipEndClip: () => endClip?.skip(),
       /** 시험(여러 기기 이어 붙이기): 방장이 이 장을 바로 마친 것으로(사건을 참가자에게도 보낸다) */
       debugWin: () => {
         const e = { type: 'complete' } as Ch1Event;

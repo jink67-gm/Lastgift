@@ -199,7 +199,8 @@ test('앞 요정이 먼저 문을 넘고, 뒤 요정이 문턱에서 멈췄다�
   await shot(page, 'ch2_4_bench');
   // 9) 끝 장면: 빨간 코트(영상이 없으면 손그림) → 건너뛰기
   await page.waitForFunction(() => (window.__lastgift as unknown as { clip(): unknown }).clip() !== null, null, { timeout: 10_000 });
-  expect(await page.evaluate(() => (window.__lastgift as unknown as { clip(): { mode: string } }).clip())).toMatchObject({ mode: 'drawn' });
+  // 사용자가 준 끝 영상(public/video/ch2-red-coat)이 있으니 영상으로 튼다
+  await expect.poll(() => page.evaluate(() => (window.__lastgift as unknown as { clip(): { mode: string } | string }).clip()), { timeout: 10_000 }).toMatchObject({ mode: 'video' });
   await expect(page.locator('#clip')).toBeVisible();
   await page.locator('#clip-skip').click();
   await page.waitForFunction(() => (window.__lastgift as unknown as { clip(): unknown }).clip() === 'done', null, { timeout: 5_000 });

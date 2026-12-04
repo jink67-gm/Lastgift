@@ -2,6 +2,7 @@
 // 기억마다 영상 파일(public/video/<파일>, docs/VIDEO_PROMPTS.md)이 있으면 영상을, 없으면 손그림 움직임으로 대신한다.
 // 기억 사이는 눈송이가 쓸고 지나간다. 대사·글자 없음.
 import { drawWhale } from './storybook';
+import { sfxState } from '../audio/sfx';
 
 export interface MemoryDef {
   id: string;
@@ -378,7 +379,24 @@ export function createClipView(doc: Document, o: { file: string; base: string; d
   video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none';
   let ok = false;
   video.addEventListener('loadeddata', () => (ok = true));
-  video.src = `${o.base}video/${o.file}`;
+  // webm(작음)을 먼저, 못 틀면 mp4
+  for (const [ext, type] of [['webm', 'video/webm'], ['mp4', 'video/mp4']] as const) {
+    const src = doc.createElement('source');
+    src.src = `${o.base}video/${o.file.replace(/\.mp4$/, '')}.${ext}`;
+    src.type = type;
+    video.appendChild(src);
+  }
+  // 게임 소리가 켜져 있으면 영상 소리와 함께(브라우저가 막으면 소리 없이)
+  const play = () => {
+    if (!sfxState().muted) {
+      video.muted = false;
+      video.volume = 0.8;
+    }
+    void video.play().catch(() => {
+      video.muted = true;
+      void video.play().catch(() => {});
+    });
+  };
   box.append(cv, video);
   root.appendChild(box);
   const skipBtn = doc.createElement('button');
@@ -407,7 +425,7 @@ export function createClipView(doc: Document, o: { file: string; base: string; d
       const dur = ok && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : o.duration;
       if (ok) {
         video.style.display = 'block';
-        if (video.paused && !done) void video.play().catch(() => {});
+        if (video.paused && !done && !video.ended) play();
       } else redCoat(g, 1280, 720, Math.min(1, t / o.duration), t);
       if (t >= dur + 0.6) done = true;
       return done;
