@@ -9,6 +9,8 @@ type Part = { geo: THREE.BufferGeometry; mat: THREE.Material; cuff: boolean };
 /** 민재 장갑 조각(모델 높이를 1로 맞춘, 손목을 원점에 둔 몸 기준 좌표)과 팔뚝 방향 */
 type Donor = { parts: Part[]; dir: THREE.Vector3 };
 const donorCache = new Map<Side, Donor | null>();
+/** 팔뚝 축으로 장갑을 더 돌리는 각(도, 오른손 기준·왼손은 거울) — 개발 비교 화면에서 바꿔 본다 */
+export const mittenTune = { roll: 0, tuck: 0.35, wave: 140 };
 
 /** 팔뚝 방향(아래팔 뼈 → 손 뼈, 모델 기준) */
 function forearmDir(root: THREE.Object3D, hand: THREE.Object3D): THREE.Vector3 {
@@ -118,14 +120,18 @@ function tinted(src: THREE.Material, color: string): THREE.Material {
   return m;
 }
 
-/** 손 뼈에 주로 붙은 정점들을 손 가운데로 오므린다(복제본끼리 그물을 함께 쓰므로 한 번만) */
+/** 손 뼈(와 손가락 뼈)에 주로 붙은 정점들을 손 가운데로 오므린다(복제본끼리 그물을 함께 쓰므로 한 번만) */
 function tuckHand(model: THREE.Object3D, hand: THREE.Object3D, tuck: number): void {
   const v = new THREE.Vector3();
   model.traverse((o) => {
     const m = o as THREE.SkinnedMesh;
     if (!m.isSkinnedMesh) return;
-    const bi = m.skeleton.bones.indexOf(hand as THREE.Bone);
-    if (bi < 0) return;
+    const bis = new Set<number>();
+    hand.traverse((b) => {
+      const i = m.skeleton.bones.indexOf(b as THREE.Bone);
+      if (i >= 0) bis.add(i);
+    });
+    if (!bis.size) return;
     const g = m.geometry;
     const done = (g.userData.tucked ??= {}) as Record<string, boolean>;
     if (done[hand.name]) return;
@@ -134,7 +140,7 @@ function tuckHand(model: THREE.Object3D, hand: THREE.Object3D, tuck: number): vo
     const ids: number[] = [];
     for (let i = 0; i < pos.count; i++) {
       let w = 0;
-      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === bi) w += sw.getComponent(i, k);
+      for (let k = 0; k < 4; k++) if (bis.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       if (w > 0.5) ids.push(i);
     }
     if (!ids.length) return;
@@ -154,7 +160,7 @@ function tuckHand(model: THREE.Object3D, hand: THREE.Object3D, tuck: number): vo
  * 크기는 키에 비례해 민재 것과 같게, 방향은 팔뚝 방향을 맞춰 민재가 낀 모양 그대로.
  * 장갑·엄지는 color, 소맷부리는 cuff 색으로 뜨개 무늬를 살려 다시 칠한다.
  */
-export function addMittens(models: Models, model: THREE.Object3D, color: string, o: { cuff?: string; tuck?: number; size?: number } = {}): void {
+export function addMittens(models: Models, model: THREE.Object3D, color: string, o: { cuff?: string; tuck?: number; size?: number; roll?: number } = {}): void {
   model.updateMatrixWorld(true);
   const H = modelHeight(model) * (o.size ?? 1);
   const inv = model.matrixWorld.clone().invert();
@@ -162,7 +168,7 @@ export function addMittens(models: Models, model: THREE.Object3D, color: string,
     const hand = model.getObjectByName(`Hand${side}`);
     const d = donorGlove(models, side);
     if (!hand || !d) continue;
-    tuckHand(model, hand, o.tuck ?? 0.6);
+    tuckHand(model, hand, o.tuck ?? mittenTune.tuck);
     // 몸 기준 좌표의 장갑(민재 팔뚝 방향 → 이 인물 팔뚝 방향으로 돌려, 손목에 놓는다)
     const turn = new THREE.Quaternion().setFromUnitVectors(d.dir, forearmDir(model, hand));
     const wrist = hand.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
@@ -172,6 +178,16 @@ export function addMittens(models: Models, model: THREE.Object3D, color: string,
     const glove = new THREE.Group();
     glove.name = `mitten${side}`;
     toHand.decompose(glove.position, glove.quaternion, glove.scale);
+    const roll = (o.roll ?? mittenTune.roll) * (side === 'R' ? 1 : -1);
+    if (roll) {
+      // 손 뼈 기준의 팔뚝 축(손목 원점을 지나는)으로 돌린다: 엄지가 향하는 쪽을 맞춘다
+      const axis = forearmDir(model, hand).transformDirection(model.matrixWorld);
+      const hq = hand.getWorldQuaternion(new THREE.Quaternion()).invert();
+      axis.applyQuaternion(hq).normalize();
+      const r = new THREE.Quaternion().setFromAxisAngle(axis, THREE.MathUtils.degToRad(roll));
+      glove.quaternion.premultiply(r);
+      glove.position.applyQuaternion(r);
+    }
     for (const p of d.parts) {
       const mesh = new THREE.Mesh(p.geo, tinted(p.mat, p.cuff ? (o.cuff ?? shade(color, 0.62)) : color));
       mesh.castShadow = true;
@@ -183,4 +199,24 @@ export function addMittens(models: Models, model: THREE.Object3D, color: string,
 
 function shade(color: string, k: number): string {
   return '#' + new THREE.Color(color).multiplyScalar(k).getHexString();
+}
+
+/**
+ * 손 흔들기 동작의 손목 비틀기를 고친다: 지우 에셋의 Wave는 손을 들 때 손바닥이 뒤집혀 장갑 엄지가 바깥을 향한다.
+ * 그 동작의 손 뼈 회전에 뼈 길이 축(Y) 둘레로 deg만큼 더 비틀어, 손을 들면 엄지가 몸(얼굴) 쪽을 향하게 한다.
+ * (손은 장갑 속이라 손목만 돌아 보인다. 동작은 모델끼리 함께 쓰므로 한 번만 고친다)
+ */
+export function twistWaveHand(clips: THREE.AnimationClip[], deg = mittenTune.wave): void {
+  const clip = clips.find((c) => c.name === 'Wave');
+  if (!clip || clip.userData?.mittenTwist !== undefined || !deg) return;
+  clip.userData = { ...(clip.userData ?? {}), mittenTwist: deg };
+  for (const side of ['L', 'R'] as const) {
+    const tr = clip.tracks.find((t) => t.name === `Hand${side}.quaternion`);
+    if (!tr) continue;
+    const tw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deg * (side === 'R' ? 1 : -1)));
+    const q = new THREE.Quaternion();
+    for (let i = 0; i < tr.values.length; i += 4) {
+      q.fromArray(tr.values, i).multiply(tw).toArray(tr.values, i);
+    }
+  }
 }

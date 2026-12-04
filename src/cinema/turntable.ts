@@ -4,6 +4,7 @@ import type { Models } from '../scene/models';
 import { createYuna, type YunaClip } from '../scene/yuna';
 import { createPerson, STAND, type PersonPose } from '../scene/people';
 import { toonify } from './kit';
+import { mittenTune } from '../scene/mitten';
 
 export function startTurntable(models: Models): void {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -22,6 +23,9 @@ export function startTurntable(models: Models): void {
     const q = new URLSearchParams(location.search);
     const rot = (Number(q.get('side') ?? 0) * Math.PI) / 2;
     const pose: PersonPose = q.get('pose') === 'wave' ? { ...STAND, armR: 'wave' } : STAND;
+    if (q.has('roll')) mittenTune.roll = Number(q.get('roll'));
+    if (q.has('wave')) mittenTune.wave = Number(q.get('wave'));
+    if (q.has('tuck')) mittenTune.tuck = Number(q.get('tuck'));
     const ps = (['jiwoo', 'minjae'] as const).map((role, i) => {
       const v = createPerson(models, role);
       v.root.position.x = (i - 0.5) * 2.4;
