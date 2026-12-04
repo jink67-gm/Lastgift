@@ -188,8 +188,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
     const st = (id: HerdId) => cast.herd!.views[id].root.position.clone().setY(0);
     return {
       // 사진기(광장 남쪽) 앞, 트리 앞을 지나 화면을 가로지른다 → a는 트리 왼쪽 옆, b는 트리 앞에서 멈춘다
-      a: new THREE.CatmullRomCurve3([st('a'), new THREE.Vector3(9.5, 0, 1.5), new THREE.Vector3(3.0, 0, 5.8), new THREE.Vector3(-3.5, 0, 6.2), new THREE.Vector3(-6.6, 0, 3.0), new THREE.Vector3(lost.a.x, 0, lost.a.z)]),
-      b: new THREE.CatmullRomCurve3([st('b'), new THREE.Vector3(10.5, 0, 0.2), new THREE.Vector3(5.0, 0, 3.0), new THREE.Vector3(1.0, 0, 6.2), new THREE.Vector3(lost.b.x, 0, lost.b.z)]),
+      a: new THREE.CatmullRomCurve3([st('a'), new THREE.Vector3(9.5, 0, 1.5), new THREE.Vector3(3.0, 0, 5.8), new THREE.Vector3(-3.5, 0, 6.2), new THREE.Vector3(-8.0, 0, 1.0), new THREE.Vector3(lost.a.x, 0, lost.a.z)]),
+      b: new THREE.CatmullRomCurve3([st('b'), new THREE.Vector3(10.5, 0, 0.2), new THREE.Vector3(5.0, 0, 3.0), new THREE.Vector3(-0.5, 0, 8.5), new THREE.Vector3(lost.b.x, 0, lost.b.z)]),
     };
   };
   /** 숨는 곳에 세운다(풀 뜯기·두리번) */

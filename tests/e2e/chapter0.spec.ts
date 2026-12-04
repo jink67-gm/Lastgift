@@ -268,7 +268,7 @@ test('가벼운 선물은 두 손 위에 얹고, 걸을 때 손·몸과 함께 �
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
-  await place([-9.8, 2.97, -Math.PI / 2], [-7, -0.9, Math.PI]);
+  await place([-12.95, 3.85, -Math.PI / 2], [-7, -0.9, Math.PI]); // 넓힌 광장(PLAZA_K 1.25): 노점 앞 떨어진 자리
   await page.waitForTimeout(800);
   await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
@@ -298,12 +298,12 @@ test('0장 놀거리: 실제 키로 눈더미를 파고, 노점을 흔들고, �
   expect((await st2()).dig).toBe(0);
   expect(count(await evs(page), 'revealed')).toBe(1);
   // 노점 흔들기 → 색연필 통이 떨어진다
-  await place('p0', -11.0, 3.2, -Math.PI / 2);
+  await place('p0', -14.1, 4.0, -Math.PI / 2);
   await page.waitForTimeout(300);
   await longPress(page, ['p0'], async () => (await st2()).shake === 0);
   expect((await st2()).shake).toBe(0);
   // 부품(나사)을 들고 도토에게
-  await place('p0', 10.5, 3.6, Math.PI / 2);
+  await place('p0', 13.3, 4.5, Math.PI / 2);
   await page.waitForTimeout(300);
   await press(page, 'p0');
   expect((await st2()).items.find((i) => i.id === 'bolt')!.carriedBy).toBe('p0');
@@ -316,7 +316,7 @@ test('0장 놀거리: 실제 키로 눈더미를 파고, 노점을 흔들고, �
   await page.waitForTimeout(300);
   await longPress(page, ['p0'], async () => (await st2()).snowballs.includes('p0'));
   expect((await st2()).snowballs).toEqual(['p0']);
-  await place('p0', -9.4, -4.6, Math.PI);
+  await place('p0', -11.75, -6.6, Math.PI);
   await page.waitForTimeout(300);
   // 꾹 눌러 힘을 모았다가 떼면 던진다(3 m 앞 눈사람)
   await page.keyboard.down(KEYS.p0.act);

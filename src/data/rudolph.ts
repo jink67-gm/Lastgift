@@ -13,10 +13,10 @@ export const RUDOLPH_HITCH: Record<RudolphId, { x: number; z: number; facing: nu
   b: { x: SLEIGH.x + 7.1, z: SLEIGH.z - 1.1, facing: Math.PI / 2 },
 };
 
-/** 0장: 불시착 때 달아나 멈춘 곳(2026-12-04 사용자 결정: 썰매에서 떨어진 트리 왼쪽 옆 · 트리 앞) */
+/** 0장: 불시착 때 달아나 멈춘 곳(2026-12-04 사용자 결정: 썰매에서 떨어진 트리 왼쪽 옆 · 트리 앞, 「처음에 루돌프는 서로 떨어져 있어야지」 → 둘 사이 약 16 m) */
 export const RUDOLPH_LOST: Record<RudolphId, { x: number; z: number; facing: number }> = {
-  a: { x: -5.2, z: -0.6, facing: -2.0 },
-  b: { x: -2.0, z: 4.8, facing: -2.6 },
+  a: { x: -10.0, z: -3.5, facing: -2.0 },
+  b: { x: -5.5, z: 12.5, facing: -2.6 },
 };
 
 /** 5장: 쉬며 풀을 뜯는 곳(광장 동쪽 눈밭) */
