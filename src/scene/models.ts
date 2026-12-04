@@ -54,7 +54,7 @@ export const MODEL_FILES = {
 
 export type ModelName = keyof typeof MODEL_FILES;
 
-/** 영상 촬영(?cinema)에만 쓰는 모델: 게임에서는 불러오지 않는다(영상은 미리 렌더한 파일로 재생) */
+/** 처음에는 불러오지 않는 모델: 영상 촬영(?cinema)과 4장 끝 사진(지우)에만 쓴다. 4장은 들어가기 직전에 ensure로 받는다 */
 const CINEMA_ONLY: readonly ModelName[] = ['jiwoo'];
 /** 게임이 처음에 불러오는 모델 */
 export const GAME_MODELS = (Object.keys(MODEL_FILES) as ModelName[]).filter((n) => !CINEMA_ONLY.includes(n));
@@ -85,6 +85,28 @@ export class Models {
   /** 모델이 하나도 없는 상태(기본 도형만 쓴다) */
   static none(): Models {
     return new Models(new Map(), []);
+  }
+
+  private pending = new Map<ModelName, Promise<void>>();
+
+  /** 처음에 안 불러온 모델(예: 지우)을 필요한 장 직전에 더 불러온다. 같은 모델은 한 번만 받는다. 실패하면 기본 도형 */
+  ensure(names: readonly ModelName[], base = import.meta.env.BASE_URL): Promise<void> {
+    const loader = new GLTFLoader();
+    return Promise.all(
+      names
+        .filter((n) => !this.loaded.has(n))
+        .map((n) => {
+          let p = this.pending.get(n);
+          if (!p) {
+            p = loader.loadAsync(`${base}models/${MODEL_FILES[n]}`).then(
+              (g) => void this.loaded.set(n, g),
+              () => void this.failed.push(n),
+            );
+            this.pending.set(n, p);
+          }
+          return p;
+        }),
+    ).then(() => undefined);
   }
 
   has(n: ModelName): boolean {

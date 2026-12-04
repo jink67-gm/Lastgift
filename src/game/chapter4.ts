@@ -95,7 +95,11 @@ function iconOf(a: Ch4Action): ActionIcon {
   }
 }
 
-export function startChapter4(models: Models, opts?: StoryOptions): void {
+/** 4장 끝 사진의 지우는 처음 불러오기에 없다(무거운 모델이라 이 장 직전에 받는다. 3장에서 미리 받기 시작한다) */
+export const CH4_EXTRA_MODELS = ['jiwoo'] as const;
+
+export async function startChapter4(models: Models, opts?: StoryOptions): Promise<void> {
+  await models.ensure(CH4_EXTRA_MODELS);
   const sto = storyFor(opts, 'dev-ch4');
   const host = document.getElementById('game')!;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -313,9 +317,9 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
   const endCam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 700);
   let endFrom: THREE.Vector3 | null = null;
 
-  // ── 사람(임시 모형: 인물 에셋을 받으면 createPerson 안만 바꾼다) ──
+  // ── 사람: 할머니(에셋이 오기 전까지 기본 도형) + 선물을 받은 아이 셋(지우·유나 | 할머니 | 민재) ──
   const grandma = createPerson(models, 'grandma');
-  const kids = (['kidA', 'kidB', 'kidC'] as const).map((r) => createPerson(models, r));
+  const kids = (['jiwoo', 'yuna', 'minjae'] as const).map((r) => createPerson(models, r));
   for (const v of [grandma, ...kids]) {
     v.root.visible = false;
     setShadows(v.root, true, false);
@@ -341,9 +345,9 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
   /** 사진 속 자리: 아이들(비워 주기 전·후), 할머니 */
   const kidSpot = (i: number, after: number) => lane(PHOTO_LINE.s, PHOTO_LINE.before[i]! + (PHOTO_LINE.after[i]! - PHOTO_LINE.before[i]!) * after);
   const grandmaSpot = lane(PHOTO_LINE.s, PHOTO_LINE.grandma);
-  /** 사진 찍는 자리: 모두 사진기 쪽을 보고 양손 브이 */
+  /** 사진 찍는 자리: 모두 나란히 서서 사진기 쪽을 본다 */
   const posePhotoPeople = (t: number) => {
-    const v: PersonPose = { ...STAND, armL: 'vsign', armR: 'vsign' };
+    const v: PersonPose = { ...STAND };
     kids.forEach((k, i) => putPerson(k, kidSpot(i, 1), yawTo(kidSpot(i, 1), TRIPOD_L), v, t));
     putPerson(grandma, grandmaSpot, yawTo(grandmaSpot, TRIPOD_L), v, t);
   };
@@ -780,7 +784,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
 
   /**
    * 끝(core/treePhoto.ts TREE_END): 아래 가지부터 꼭대기 별까지 불 → 요정들은 트리 뒤로 숨는다 → 아이들이 대문으로 들어와
-   * 트리 앞으로 → 할머니가 사진기 타이머를 누르고 돌아서는 순간 아이들이 가운데를 비워 준다 → 할머니가 그 자리에서 양손 브이 →
+   * 트리 앞으로 → 할머니가 사진기 타이머를 누르고 돌아서는 순간 아이들이 가운데를 비워 준다 → 할머니가 그 자리에 서서 다 같이 나란히 →
    * 찰칵 → 올해 사진이 화면을 채우고 작년 사진이 같은 구도로 포개진다.
    */
   function updateEnding(frame: number): void {
@@ -806,7 +810,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
       e.animate(elapsed, k > 0 && k < 1, { carry: 'none', act: 0, tired: false });
       e.act?.(null);
     });
-    // 아이들: 대문으로 들어와 트리 앞 한 줄 → 가운데를 비워 준다 → 브이
+    // 아이들: 대문으로 들어와 트리 앞 한 줄 → 가운데를 비워 준다 → 다 같이 가만히 선다
     kids.forEach((v, i) => {
       v.root.visible = t >= E.kidsIn[0] - 0.1;
       const door = lane(GARDEN_WALL.s - 0.6, -0.6 + i * 0.6);
@@ -815,11 +819,11 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
       const p = kIn < 1 ? mixL(door, kidSpot(i, 0), kIn) : spot;
       const moving = (kIn > 0 && kIn < 1) || (t >= E.makeRoom[0] && t < E.makeRoom[1]);
       const pose: PersonPose = { ...STAND, walk: moving ? elapsed * 2.2 : 0, look: -0.1 };
-      if (t >= E.vsign[0]) pose.armL = pose.armR = 'vsign';
+      if (t >= E.gather[0]) pose.look = 0;
       else if (!moving && t > E.kidsIn[1]) pose.armR = Math.floor(t * 1.3 + i) % 3 === 0 ? 'wave' : 'down';
       putPerson(v, p, kIn < 1 ? yawTo(door, kidSpot(i, 0)) : yawTo(p, TRIPOD_L), pose, elapsed);
     });
-    // 할머니: 뒤따라 들어와 사진기 앞 → 타이머 → 가운데 자리 → 브이
+    // 할머니: 뒤따라 들어와 사진기 앞 → 타이머 → 가운데 자리에 선다
     grandma.root.visible = t >= E.grandmaIn[0] - 0.1;
     const G0 = lane(TRIPOD.s - 0.3, TRIPOD.t + 1.1);
     const door = lane(GARDEN_WALL.s - 0.6, 0);
@@ -840,7 +844,7 @@ export function startChapter4(models: Models, opts?: StoryOptions): void {
     } else {
       gp = grandmaSpot;
       gy = yawTo(grandmaSpot, TRIPOD_L);
-      gpose = { ...STAND, armL: t >= E.vsign[0] ? 'vsign' : 'down', armR: t >= E.vsign[0] ? 'vsign' : 'down' };
+      gpose = { ...STAND };
     }
     putPerson(grandma, gp, gy, gpose, elapsed);
     // 타이머 등: 누른 뒤 찰칵까지 깜박(점점 빨리)

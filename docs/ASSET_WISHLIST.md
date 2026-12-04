@@ -18,7 +18,7 @@
 | **유나**(초등 저학년 여자아이, 노란 옷) | 1장 창가·끝 장면, 6장 기억 | Idle, Walk, Draw(앉아 그리기), Cheer(두 팔 번쩍), LookOut(창밖 보기) | 창 실루엣·손그림 | `scene/people.ts` |
 | **지우**(유나 친구, 카드 그린 아이) | 1장 그림책·지도 | Idle, Walk, Wave, Point | 그림책 손그림 | `scene/people.ts` |
 | **민재**(콩이를 데려가는 아이) + **엄마·아빠** | 3장 입양 장면(36초) | Idle, Walk, Crouch(쪼그려 앉기), Pet(쓰다듬기), Hug, Roll(공 굴리기), Wave, Beckon(손짓) / 엄마: Carry(담요), Place(내려놓기) | 원통·공 모형 | `scene/people.ts` |
-| **할머니** + **손주 아이 셋** | 4장 시작 봉투·끝 사진 | Idle, Walk, Run(아이), PressButton(사진기), VSign(양손 브이), PhotoPose | 원통·공 모형 | `scene/people.ts` |
+| **할머니** (아이들은 지우·유나·민재 에셋을 쓴다) | 4장 시작 봉투·끝 사진 | Idle, Walk, PressButton(사진기·스위치), ShakeHead(고개 젓기) | 원통·공 모형 | `scene/people.ts` |
 | **콩이**(시바견, 꼬리 말림·빨간 목줄) | 프롤로그, 3장 내내, 6장 | Idle, Walk, Run, Sleep, WakeUp, Bark, Bite(리본 물기, 입에 `Mouth` 뼈), Sit, TailWag, Roll(배 보이기) | Quaternius 시바견(CC0)을 다시 칠함 | `scene/characters.ts` `createKongi` |
 | **도토**(정비공 요정) | 프롤로그 썰매 점검 | 꼬마 요정과 같은 뼈대 + 고글·공구 벨트·렌치, Fix(두드리기), Inspect | 꼬마 요정 갈색 모자로 대신(이번에 바꿈) | `scene/characters.ts` `createDoto` |
 

@@ -1,15 +1,15 @@
-// 사람(민재·식구, 나중에 유나·지우·할머니·마을 아이들): 사용자가 인물 에셋(glb)을 한꺼번에 줄 때까지 쓰는 임시 모형.
+// 사람(민재·식구, 유나·지우, 할머니): 사용자가 인물 에셋(glb)을 한꺼번에 줄 때까지 쓰는 임시 모형.
 // 머리·몸통·팔(위팔·아래팔)·다리를 따로 움직이는 기본 도형이다. 장면 코드는 PersonView만 쓰므로,
 // 에셋이 오면 createPerson 안에서 glb를 불러 같은 PersonView를 돌려주면 된다(장면 코드는 그대로).
 // 치수: 요정 키 1.1 = 약 45 cm(data/townScale) → 1단위 ≈ 41 cm. 원점 = 발바닥 가운데, 앞 = +z.
 import * as THREE from 'three';
 import type { Models } from './models';
 
-export type PersonRole = 'minjae' | 'mom' | 'dad' | 'grandma' | 'kidA' | 'kidB' | 'kidC';
+export type PersonRole = 'minjae' | 'mom' | 'dad' | 'grandma' | 'yuna' | 'jiwoo';
 
 /** 키(게임 단위): 민재(3~4학년, 약 1.35 m), 엄마(약 1.62 m), 아빠(약 1.75 m) */
-/** 할머니(약 1.52 m), 동네 아이들(약 1.2~1.4 m) */
-export const PERSON_HEIGHT: Record<PersonRole, number> = { minjae: 3.3, mom: 3.95, dad: 4.27, grandma: 3.7, kidA: 3.0, kidB: 3.35, kidC: 3.15 };
+/** 할머니(약 1.52 m), 유나·지우(에셋 키 그대로) */
+export const PERSON_HEIGHT: Record<PersonRole, number> = { minjae: 3.3, mom: 3.95, dad: 4.27, grandma: 3.7, yuna: 3.2, jiwoo: 3.34 };
 
 const LOOKS: Record<PersonRole, { coat: string; pants: string; hair: string; hat?: string; scarf?: string }> = {
   // 민재: 파란 패딩 + 노란 털모자(축구공과 어울리게)
@@ -18,13 +18,13 @@ const LOOKS: Record<PersonRole, { coat: string; pants: string; hair: string; hat
   dad: { coat: '#3f7a52', pants: '#2f333c', hair: '#1e1a18', hat: '#6a4a3a' },
   // 할머니: 보라 코트 + 흰머리 + 빨간 목도리
   grandma: { coat: '#7a4ad0', pants: '#4a4f5c', hair: '#e6e6e6', scarf: '#d23a3a' },
-  kidA: { coat: '#f0b429', pants: '#3b3f4a', hair: '#2a1d14', hat: '#d23a3a' },
-  kidB: { coat: '#2f9a4a', pants: '#2f333c', hair: '#3a2418', scarf: '#f0b429' },
-  kidC: { coat: '#e07a9a', pants: '#4a4f5c', hair: '#1e1a18', hat: '#2f6fd0' },
+  // 유나·지우: 에셋이 없을 때만 쓰는 모형(유나는 노란 소매·갈색 머리)
+  yuna: { coat: '#f0b429', pants: '#3b3f4a', hair: '#6e4128', scarf: '#d23a3a' },
+  jiwoo: { coat: '#2f9a4a', pants: '#2f333c', hair: '#2a1d14', hat: '#d23a3a' },
 };
 
 /** 팔 하나의 자세 */
-export type ArmPose = 'down' | 'wave' | 'beckon' | 'reach' | 'hold' | 'hug' | 'pet' | 'vsign';
+export type ArmPose = 'down' | 'wave' | 'beckon' | 'reach' | 'hold' | 'hug' | 'pet';
 
 export interface PersonPose {
   /** 걷기(위상이 흐르는 동안 다리·팔을 흔든다). 0 = 서 있다 */
@@ -86,14 +86,23 @@ export function momClip(p: PersonPose): string {
   return 'Idle';
 }
 
+/** 자세 → 유나·지우 에셋 동작(둘 다 Idle·Walk·Wave를 갖고 있다) */
+export function kidClip(p: PersonPose): string {
+  if (p.walk > 0) return 'Walk';
+  if (anyArm(p, 'wave')) return 'Wave';
+  return 'Idle';
+}
+
 /** 사람 에셋(사용자 제공): 이름·자세→동작·한 번만 하는 동작 */
 const PERSON_ASSETS: Partial<
-  Record<PersonRole, { model: 'minjae' | 'minjaeDad' | 'minjaeMom'; clip: (p: PersonPose) => string; once: readonly string[]; loop?: Record<string, readonly [number, number]> }>
+  Record<PersonRole, { model: 'minjae' | 'minjaeDad' | 'minjaeMom' | 'yuna' | 'jiwoo'; clip: (p: PersonPose) => string; once: readonly string[]; loop?: Record<string, readonly [number, number]> }>
 > = {
   minjae: { model: 'minjae', clip: minjaeClip, once: ['CrouchBall', 'RollBall', 'Reach', 'Hug'] },
   // 쓰다듬기는 서서 시작해 서서 끝나는 동작이라, 무릎 꿇은 가운데 구간(초)만 되풀이한다
   dad: { model: 'minjaeDad', clip: dadClip, once: ['Crouch'], loop: { KneelPet: [0.9, 2.6] } },
   mom: { model: 'minjaeMom', clip: momClip, once: ['Crouch', 'OfferBowl', 'LayBlanket'] },
+  yuna: { model: 'yuna', clip: kidClip, once: [] },
+  jiwoo: { model: 'jiwoo', clip: kidClip, once: [] },
 };
 
 /** 사람 에셋: 발바닥 가운데 원점, +Z 정면, 키는 PERSON_HEIGHT와 같다. 자세를 동작으로 바꿔 튼다 */
@@ -256,17 +265,7 @@ export function createPerson(models: Models, role: PersonRole): PersonView {
     const tip = new THREE.Object3D();
     tip.position.y = -armLen * 0.52;
     el.add(tip);
-    // 브이 손가락 둘(브이 자세일 때만)
-    const vee = new THREE.Group();
-    for (const a of [-0.32, 0.32]) {
-      const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.035 * k, 0.16 * k, 3, 6), mitt.material);
-      f.position.set(Math.sin(a) * 0.1 * k, -armLen * 0.48 - 0.16 * k, 0);
-      f.rotation.z = a;
-      vee.add(f);
-    }
-    vee.visible = false;
-    el.add(vee);
-    return { sh, el, tip, vee };
+    return { sh, el, tip };
   });
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.55 * k, 20), new THREE.MeshBasicMaterial({ color: '#1b2433', transparent: true, opacity: 0.22, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
@@ -290,9 +289,6 @@ export function createPerson(models: Models, role: PersonRole): PersonView {
         return [-0.7, side * 0.1, -1.2];
       case 'hug':
         return [-1.0, -side * 0.5, -1.4];
-      case 'vsign':
-        // 손가락 브이: 팔꿈치를 굽혀 손을 얼굴 옆 앞으로
-        return [-0.55, side * 0.55, -2.0];
       case 'pet':
         return [-1.0 + 0.12 * Math.sin(t * 7), side * 0.1, -0.35];
       default:
@@ -322,7 +318,6 @@ export function createPerson(models: Models, role: PersonRole): PersonView {
         let [rx, rz, el] = ARM(a, t, sx);
         if (a === 'down' && w) rx += Math.sin(ph + (i === 0 ? Math.PI : 0)) * 0.45;
         g.sh.rotation.set(rx, 0, rz);
-        g.vee.visible = a === 'vsign';
         // 손 흔들기: 팔꿈치를 축으로 좌우
         g.el.rotation.set(el, 0, a === 'wave' ? Math.sin(t * 8) * 0.45 : 0);
         if (a === 'wave') g.el.rotation.x = 0;

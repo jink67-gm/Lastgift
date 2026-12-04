@@ -17,7 +17,7 @@ const ease = (x: number) => {
 // ── 손그림(사람 에셋·영상이 오기 전) ─────────────────────────
 type Draw = (g: CanvasRenderingContext2D, w: number, h: number, k: number, t: number) => void;
 
-function person(g: CanvasRenderingContext2D, x: number, y: number, s: number, o: { coat: string; hair: string; hat?: string; skin?: string; armsUp?: number; v?: boolean }): void {
+function person(g: CanvasRenderingContext2D, x: number, y: number, s: number, o: { coat: string; hair: string; hat?: string; skin?: string; armsUp?: number }): void {
   g.save();
   g.translate(x, y);
   g.scale(s, s);
@@ -41,18 +41,6 @@ function person(g: CanvasRenderingContext2D, x: number, y: number, s: number, o:
     g.beginPath();
     g.arc(ax, ay, 7, 0, Math.PI * 2);
     g.fill();
-    if (o.v) {
-      g.strokeStyle = o.skin ?? '#f1c9a5';
-      g.lineWidth = 4;
-      for (const d of [-0.35, 0.35]) {
-        g.beginPath();
-        g.moveTo(ax, ay);
-        g.lineTo(ax + Math.sin(d) * 14, ay - Math.cos(d) * 14);
-        g.stroke();
-      }
-      g.strokeStyle = o.coat;
-      g.lineWidth = 14;
-    }
   }
   // 머리
   g.fillStyle = o.skin ?? '#f1c9a5';
@@ -210,7 +198,7 @@ const DRAW: Record<string, Draw> = {
     dog(g, w * 0.3 + push * w * 0.06, h * 0.72, w / 700, { headDown: Math.sin(push * Math.PI) * 0.8, wag: Math.sin(k * 30) * 0.5 });
     person(g, w * 0.7, h * (0.62 + 0.1 * sit), w / 560, { coat: '#2f6fd0', hair: '#2a1d14', hat: '#f0b429', armsUp: 0.4 * sit });
   },
-  // 환한 트리 앞: 할머니가 양손 브이, 옆 아이가 바짝 붙어 따라 한다
+  // 환한 트리 앞: 지우·유나·할머니·민재가 다 같이 나란히 선다(조금씩 붙어 선다)
   tree(g, w, h, k, t) {
     night(g, w, h);
     // 트리 + 전구
@@ -237,12 +225,11 @@ const DRAW: Record<string, Draw> = {
     g.beginPath();
     g.arc(w * 0.5, h * 0.16, w * 0.022, 0, Math.PI * 2);
     g.fill();
-    const v = ease((k - 0.15) / 0.2);
-    const copy = ease((k - 0.45) / 0.2);
-    person(g, w * 0.27, h * 0.8, w / 900, { coat: '#f0b429', hair: '#2a1d14', hat: '#d23a3a' });
-    person(g, w * 0.5, h * 0.78, w / 800, { coat: '#7a4ad0', hair: '#e6e6e6', armsUp: 0.75 * v, v: v > 0.5 });
-    person(g, w * (0.68 - 0.06 * copy), h * 0.8, w / 900, { coat: '#2f9a4a', hair: '#3a2418', armsUp: 0.75 * copy, v: copy > 0.5 });
-    person(g, w * 0.82, h * 0.8, w / 900, { coat: '#e07a9a', hair: '#1e1a18', hat: '#2f6fd0' });
+    const near = ease((k - 0.15) / 0.4); // 할머니 쪽으로 한 걸음씩 붙는다
+    person(g, w * (0.24 + 0.04 * near), h * 0.8, w / 880, { coat: '#2f9a4a', hair: '#2a1d14', hat: '#d23a3a' }); // 지우
+    person(g, w * (0.38 + 0.02 * near), h * 0.8, w / 920, { coat: '#f0b429', hair: '#6e4128' }); // 유나(노란 소매·갈색 머리)
+    person(g, w * 0.53, h * 0.78, w / 800, { coat: '#7a4ad0', hair: '#e6e6e6' }); // 할머니
+    person(g, w * (0.7 - 0.03 * near), h * 0.8, w / 880, { coat: '#2f6fd0', hair: '#2a1d14', hat: '#f0b429' }); // 민재(파란 패딩·노란 털모자)
   },
   // 콩이가 요정 장갑에 볼을 꾹 비비고 돌아와 민재 무릎에 턱을 괸다
   glove(g, w, h, k) {

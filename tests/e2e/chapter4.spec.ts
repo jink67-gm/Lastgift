@@ -163,7 +163,7 @@ test('4장 시작: 봉투를 펼치면(E) 사진 두 장 → 한 번 더 누르�
   expect(errors).toEqual([]);
 });
 
-test('4장 끝: 아이들·할머니가 트리 앞에서 브이 → 찰칵 → 올해 사진에 작년 사진이 포개진다(오류 없이)', async ({ page }) => {
+test('4장 끝: 지우·유나·민재와 할머니가 트리 앞에 나란히 → 찰칵 → 올해 사진에 작년 사진이 포개진다(오류 없이)', async ({ page }) => {
   test.setTimeout(60_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

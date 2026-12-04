@@ -102,6 +102,7 @@ function disc(g: CanvasRenderingContext2D, fill: string): void {
   g.stroke();
 }
 export function startChapter3(models: Models, opts?: StoryOptions): void {
+  if (opts?.story) void models.ensure(['jiwoo']); // 이야기 모드: 4장 끝 사진의 지우를 미리 받아 둔다
   const sto = storyFor(opts, 'dev-ch3');
   const net = opts?.net;
   const guest = net?.role === 'guest';

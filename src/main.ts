@@ -40,7 +40,7 @@ async function startPage(models: Models, page: number, opts?: Opts): Promise<voi
   else if (page === 1) (await import('./game/chapter1')).startChapter1(models, opts);
   else if (page === 2) (await import('./game/chapter2')).startChapter2(models, opts);
   else if (page === 3) (await import('./game/chapter3')).startChapter3(models, opts);
-  else if (page === 4) (await import('./game/chapter4')).startChapter4(models, opts);
+  else if (page === 4) await (await import('./game/chapter4')).startChapter4(models, opts);
   else (await import('./game/finale')).startFinale(models, page === 6 ? 6 : 5, opts);
 }
 
@@ -80,7 +80,7 @@ void Models.load().then(async (models) => {
   else if (chapter === '1') (await import('./game/chapter1')).startChapter1(models);
   else if (chapter === '2') (await import('./game/chapter2')).startChapter2(models);
   else if (chapter === '3') (await import('./game/chapter3')).startChapter3(models);
-  else if (chapter === '4') (await import('./game/chapter4')).startChapter4(models);
+  else if (chapter === '4') await (await import('./game/chapter4')).startChapter4(models);
   else if (chapter === '5' || chapter === '6') (await import('./game/finale')).startFinale(models, chapter === '5' ? 5 : 6);
   else if (storyMode) {
     // 링크를 열면 먼저 시작 화면(자동 시험 ?play&test는 &title일 때만)
