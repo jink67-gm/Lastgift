@@ -257,3 +257,20 @@ test('울타리문: 둘이 E로 나무 상자를 함께 밀고, 1P가 넘어가 
   await shot(page, 'ch2_1_gate_open');
   expect(errors).toEqual([]);
 });
+
+test('2장 시작 영상(그림 애니메이션): 그동안 놀이는 멈춰 있고, 건너뛰면 바로 플레이', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?chapter=2&local&test&intro&quality=low');
+  await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { sewing?: unknown } }).__lastgift?.sewing, null, { timeout: 30_000 });
+  await expect(page.locator('#storybook[data-kind="video"]')).toBeVisible();
+  const story = () => page.evaluate(() => (window as unknown as { __lastgift: { story(): number | null } }).__lastgift.story());
+  await expect.poll(story, { timeout: 15_000 }).toBeGreaterThan(0.5);
+  expect(await page.evaluate(() => (window as unknown as { __lastgift: { run(): { phase: string } } }).__lastgift.run().phase)).toBe('lobby');
+  await page.locator('#storybook button').click();
+  await expect.poll(story).toBeNull();
+  await expect(page.locator('#storybook')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __lastgift: { run(): { phase: string } } }).__lastgift.run().phase)).toBe('play');
+  expect(errors).toEqual([]);
+});

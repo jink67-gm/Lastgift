@@ -25,6 +25,8 @@ import { createChapter2Screen } from './chapter2Screen';
 import type { Models } from '../scene/models';
 import { storyFor, type StoryOptions } from './story';
 import { createClipView, type ClipView } from '../ui/memories';
+import { createCinemaPlayer } from '../ui/cinemaPlayer';
+import type { Storybook } from '../ui/storybook';
 import { createPlayMeter } from '../session/playMeter';
 import { sfxEvent } from '../audio/sfx';
 import { AutoQuality, effectiveQuality, type Quality } from '../core/quality';
@@ -107,6 +109,8 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   const hud = createHud(document);
 
   // 방이 따로라 0장 기록과 섞이지 않는다
+  const params = new URLSearchParams(location.search);
+  const hadSave = new CheckpointStore(browserStorage()).load(sto.roomId) !== null;
   const makeRun = () => new LocalRun(new CheckpointStore(browserStorage()), hud, sto.roomId, 'p0', sto.story ? undefined : chapter2Checkpoint(sto.roomId));
   const run: TeamRun = net ? net.bindRun(hud, makeRun) : makeRun();
   run.attachVisibility(document);
@@ -114,7 +118,17 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   run.onEffect((e) => {
     if (e.type === 'retry') sewing = createSewing(PLAYERS);
   });
-  run.dispatch({ type: 'start', at: performance.now() });
+  // 장 시작 영상(사용자가 준 그림 애니메이션: 수선집 할머니와 빨간 코트 소매 → 재봉틀 상자를 나르는 요정들).
+  // 이야기 모드는 이 시도에서 2장에 처음 들어올 때만, 시험은 &intro일 때만. 못 틀면 바로 놀이(2장은 대신할 그림책이 없다)
+  const wantStory = sto.story ? !sto.introSeen(run.state.runId, 2) && (!params.has('test') || params.has('intro')) : !hadSave && (!params.has('test') || params.has('intro'));
+  const noBook = (): Storybook => ({ update: () => true, t: 0, skip() {}, dispose() {} });
+  let story: Storybook | null = wantStory ? createCinemaPlayer(document, 'intro2', noBook) : null;
+  if (story) sto.markIntro(run.state.runId, 2);
+  const begin = () => {
+    run.dispatch({ type: 'start', at: performance.now() });
+    if (run.state.phase === 'cutscene') run.dispatch({ type: 'cutsceneDone', at: performance.now() });
+  };
+  if (!story) begin();
   // 여러 기기: 끊긴 요정은 손잡이를 놓는다 / 참가자는 방장 사건으로 끝 장면을 시작한다
   net?.onPresence((id, on) => (sewing = on ? playerBack(sewing, id) : playerGone(sewing, id)));
   // 그래픽 품질(자동·낮음·보통: 2장은 해상도만) · FPS 표시 · 플레이 기록
@@ -151,8 +165,18 @@ function startLocal(models: Models, opts?: StoryOptions): void {
     last = now;
     meter.frame(raw);
     if (auto.feed(raw)) applyQuality();
-    acc += frame;
     run.frame(now);
+    if (story) {
+      if (guest) net!.sendIntent(IDLE_INTENT);
+      if (story.update(raw)) {
+        story.dispose();
+        story = null;
+        begin();
+        last = performance.now();
+      }
+      return;
+    }
+    acc += frame;
     const live = run.canPlay && !sewing.delivered;
     // Sample action edges only when they can be sent or consumed by a simulation tick.
     const i1 = guest || acc >= SIM_DT ? mergeIntents(k1.sample(), controls.touch.sample()) : IDLE_INTENT;
@@ -212,6 +236,8 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   if (import.meta.env.DEV || new URLSearchParams(location.search).has('test') || isAdmin()) {
     (window as unknown as Record<string, unknown>).__lastgift = {
       sewing: () => JSON.parse(JSON.stringify(sewing)) as SewingState,
+      story: () => (story ? story.t : null),
+      skipStory: () => story?.skip(),
       /** 시험·화면 점검: 상태를 통째로 바꾼다(장면 촬영용) */
       setSewing: (next: SewingState) => {
         sewing = JSON.parse(JSON.stringify(next)) as SewingState;
