@@ -1,5 +1,5 @@
 // 루돌프(순록, 인트로·0장·5·6장): Quaternius Stag(CC0, Ultimate Animated Animal Pack). 뿔은 머리 뼈에 붙어 있다.
-// 코끝에 빨갛게 빛나는 코를 단다(눈보라·밤에도 어디 있는지 보인다).
+// 모델의 까만 코가 검정에서 붉게 숨 쉬듯 빛난다(눈보라·밤에도 어디 있는지 보인다).
 // 고삐를 매면(5·6장) 목에 빨간 띠와 금방울을 두르고, 썰매 앞코까지 빨간 고삐 두 줄을 그린다.
 // 인트로에서는 끈 대신 금빛 마법 빛 줄기(반짝이가 흐른다)로 썰매와 잇는다.
 // 모델을 못 불러오면 갈색 몸통 + 나뭇가지 뿔 기본 도형으로 대신 그린다(판정과 무관).
@@ -13,6 +13,8 @@ export interface ReindeerView {
   update(dt: number): void;
   /** 고삐 띠(목)·방울 보이기 */
   harness(on: boolean): void;
+  /** 마법 목걸이(금빛 고리) 보이기 */
+  magicRing(on: boolean): void;
   /** 고삐가 닿는 목 앞쪽(세계 좌표) */
   collarWorld(out: THREE.Vector3): THREE.Vector3;
 }
@@ -45,57 +47,60 @@ export function createReins(scene: THREE.Object3D, n: number): { set(i: number, 
 }
 
 /**
- * 마법 빛 줄기 n개(인트로: 루돌프와 썰매를 잇는다). 금빛 가는 심 + 부드러운 겉빛 + 줄기를 따라 흐르는 반짝이.
- * set(i, 목, 썰매, 시각)으로 잇고, hide로 숨긴다
+ * 마법 빛 마구(인트로): 두 마리 목의 금빛 고리를 늘어진 빛 멍에로 잇고, 두 마리 바깥 어깨에서 썰매 앞코 양쪽까지
+ * 빛 끈 두 줄이 몸 옆을 따라 살짝 처져 이어진다. 금빛 가는 심 + 부드러운 겉빛 + 끈을 따라 흐르는 반짝이.
  */
-export function createBeams(scene: THREE.Object3D, n: number): { set(i: number, a: THREE.Vector3, b: THREE.Vector3, t: number): void; hide(i?: number): void } {
-  const up = new THREE.Vector3(0, 1, 0);
-  const d = new THREE.Vector3();
+export function createMagicHarness(scene: THREE.Object3D): { set(path: THREE.Vector3[][], t: number): void; hide(): void } {
   const add = (color: string, opacity: number) =>
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
-  const SPARK = 7;
-  const beams = Array.from({ length: n }, () => {
-    const g = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6, 1, true), add('#fff3c4', 0.95));
-    const soft = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 10, 1, true), add('#ffc94a', 0.3));
-    const line = new THREE.Group();
-    line.add(core, soft);
+  const coreMat = add('#fff1bd', 0.95);
+  const softMat = add('#ffc94a', 0.28);
+  const g = new THREE.Group();
+  g.visible = false;
+  scene.add(g);
+  const SPARK = 8;
+  const strands = Array.from({ length: 3 }, () => {
+    const core = new THREE.Mesh(new THREE.BufferGeometry(), coreMat);
+    const soft = new THREE.Mesh(new THREE.BufferGeometry(), softMat);
     const sparks = Array.from({ length: SPARK }, () => {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffe48a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       g.add(sp);
       return sp;
     });
-    g.add(line);
-    g.visible = false;
-    g.traverse((o) => (o.frustumCulled = false));
-    scene.add(g);
-    return { g, line, soft, sparks };
+    g.add(core, soft);
+    return { core, soft, sparks };
   });
+  g.traverse((o) => (o.frustumCulled = false));
   const p = new THREE.Vector3();
   return {
-    set(i, a, b, t) {
-      const bm = beams[i]!;
-      bm.g.visible = true;
-      const len = a.distanceTo(b);
-      bm.line.position.copy(a).add(b).multiplyScalar(0.5);
-      bm.line.scale.set(1 + 0.25 * Math.sin(t * 9 + i), len, 1 + 0.25 * Math.sin(t * 9 + i));
-      bm.line.quaternion.setFromUnitVectors(up, d.copy(b).sub(a).normalize());
-      (bm.soft.material as THREE.MeshBasicMaterial).opacity = 0.24 + 0.12 * Math.sin(t * 5.3 + i * 2);
-      // 반짝이: 썰매 → 루돌프 쪽으로 흘러간다
-      bm.sparks.forEach((sp, k) => {
-        const u = (t * 0.9 + k / SPARK + i * 0.37) % 1;
-        p.copy(b).lerp(a, u);
-        p.y += Math.sin((u + k) * 9) * 0.03;
-        sp.position.copy(p);
-        const f = Math.sin(u * Math.PI);
-        sp.scale.setScalar(0.1 + 0.14 * f);
-        (sp.material as THREE.SpriteMaterial).opacity = 0.9 * f;
+    set(paths, t) {
+      g.visible = true;
+      softMat.opacity = 0.22 + 0.1 * Math.sin(t * 5.3);
+      strands.forEach((st, i) => {
+        const pts = paths[i];
+        const on = !!pts && pts.length >= 2;
+        st.core.visible = st.soft.visible = on;
+        st.sparks.forEach((sp) => (sp.visible = on));
+        if (!on) return;
+        const curve = new THREE.CatmullRomCurve3(pts!);
+        st.core.geometry.dispose();
+        st.soft.geometry.dispose();
+        st.core.geometry = new THREE.TubeGeometry(curve, 20, 0.014, 5);
+        st.soft.geometry = new THREE.TubeGeometry(curve, 20, 0.055, 8);
+        // 반짝이: 끈을 따라 흐른다(멍에는 가운데서 양쪽으로)
+        st.sparks.forEach((sp, k) => {
+          let u = (((t * 0.8 + k / SPARK + i * 0.31) % 1) + 1) % 1;
+          if (i === 2) u = k % 2 ? 0.5 + 0.5 * u : 0.5 - 0.5 * u;
+          curve.getPointAt(u, p);
+          sp.position.copy(p);
+          const f = i === 2 ? 1 - Math.abs(u - 0.5) * 1.6 : Math.sin(u * Math.PI);
+          sp.scale.setScalar(0.08 + 0.12 * Math.max(0, f));
+          (sp.material as THREE.SpriteMaterial).opacity = 0.9 * Math.max(0, f);
+        });
       });
     },
-    hide(i) {
-      beams.forEach((bm, k) => {
-        if (i === undefined || i === k) bm.g.visible = false;
-      });
+    hide() {
+      g.visible = false;
     },
   };
 }
@@ -154,6 +159,15 @@ export function createReindeer(models: Models): ReindeerView {
   bell.position.set(0, 0, 0.24);
   collar.add(bell);
   collar.visible = false;
+  // 마법 목걸이(인트로): 빨간 띠 대신 금빛 고리. 목 띠와 같은 자리에 붙는다
+  const glowRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.21, 0.03, 8, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  glowRing.rotation.x = Math.PI / 2;
+  glowRing.visible = false;
+  const rig = new THREE.Group();
+  rig.add(collar, glowRing);
 
   if (!model) {
     const brown = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.9 });
@@ -186,7 +200,8 @@ export function createReindeer(models: Models): ReindeerView {
       play: () => false,
       update() {},
       harness: (on) => void (collar.visible = on),
-      collarWorld: (out) => collar.getWorldPosition(out),
+      magicRing: (on) => void (glowRing.visible = on),
+      collarWorld: (out) => bell.getWorldPosition(out),
     };
   }
 
@@ -226,14 +241,14 @@ export function createReindeer(models: Models): ReindeerView {
   // 목 띠: 목 아래쪽 뼈에 붙인다(뼈는 자기 y축을 따라 뻗는다). 뼈 크기와 상관없이 세계 크기가 같도록 나눈다
   const neck = (model.getObjectByName('Neck1') ?? model.getObjectByName('Neck2')) as THREE.Bone | undefined;
   if (neck) {
-    neck.add(collar);
+    neck.add(rig);
     model.updateMatrixWorld(true);
     const ws = new THREE.Vector3();
     neck.getWorldScale(ws);
-    collar.scale.setScalar(1 / Math.max(1e-6, ws.x));
+    rig.scale.setScalar(1 / Math.max(1e-6, ws.x));
   } else {
-    collar.position.set(0, 1.3, 0.55);
-    root.add(collar);
+    rig.position.set(0, 1.3, 0.55);
+    root.add(rig);
   }
   // 빨간 코: 모델의 까만 코끝(발굽과 같은 재질 조각)을 쉬는 자세에서 찾는다 = 몸에서 가장 앞쪽 꼭짓점과 그 둘레.
   // 그 크기보다 조금 크게 둥근 빨간 코를 머리 뼈에 붙여 덮는다
@@ -255,29 +270,54 @@ export function createReindeer(models: Models): ReindeerView {
       }
     }
   });
-  let nose: ReturnType<typeof redNose> | null = null;
   let pulse = Math.random() * 3;
+  // 모델의 까만 코 그 자체를 빛나게 한다: 코끝 둘레 삼각형만 따로 떼어 「검은 바탕 + 붉은 빛(emissive)」 재질을 준다.
+  // 빛은 검정에서 붉게 천천히 숨 쉬듯 밝아졌다 어두워지고, 코끝 앞에 둥근 붉은 빛 번짐이 함께 커졌다 작아진다
+  let noseMat: THREE.MeshStandardMaterial | null = null;
+  let noseGlow: THREE.Sprite | null = null;
   if (head && dark && tipPt) {
     const sm = dark as THREE.SkinnedMesh;
     const tp = tipPt as THREE.Vector3;
-    const pos = sm.geometry.attributes.position!;
+    sm.geometry = sm.geometry.clone(); // 두 마리가 모델 꼭짓점을 함께 쓰므로 이 루돌프 것만 나눈다
+    const geo = sm.geometry;
+    const pos = geo.attributes.position!;
+    const inTip: boolean[] = [];
     const tip = new THREE.Box3();
     for (let i = 0; i < pos.count; i++) {
       const v = sm.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(sm.matrixWorld).applyMatrix4(toRoot);
-      if (v.distanceTo(tp) < 0.16) tip.expandByPoint(v);
+      inTip[i] = v.distanceTo(tp) < 0.16;
+      if (inTip[i]) tip.expandByPoint(v);
     }
+    // 삼각형 순서를 「코 아닌 것 → 코」로 다시 늘어놓고 재질 두 칸으로 나눈다
+    const idx = geo.index ? Array.from(geo.index.array) : Array.from({ length: pos.count }, (_, i) => i);
+    const rest: number[] = [], noseTri: number[] = [];
+    for (let i = 0; i < idx.length; i += 3) {
+      const tri = [idx[i]!, idx[i + 1]!, idx[i + 2]!];
+      (tri.every((k) => inTip[k]) ? noseTri : rest).push(...tri);
+    }
+    if (noseTri.length) {
+      geo.setIndex([...rest, ...noseTri]);
+      geo.clearGroups();
+      geo.addGroup(0, rest.length, 0);
+      geo.addGroup(rest.length, noseTri.length, 1);
+      noseMat = new THREE.MeshStandardMaterial({ color: '#0a0303', emissive: '#ff1a0a', emissiveIntensity: 0.3, roughness: 0.3, metalness: 0 });
+      sm.material = [sm.material as THREE.Material, noseMat];
+    }
+    // 코끝 앞 빛 번짐(머리 뼈에 붙어 따라간다)
     const size = tip.getSize(new THREE.Vector3());
-    const bz = tp.z;
-    const r = THREE.MathUtils.clamp(Math.max(size.x, size.y) * 0.52, 0.045, 0.08);
-    const c = tip.getCenter(new THREE.Vector3());
-    c.z = bz - r * 0.6; // 코끝보다 조금 앞으로 나와 동그랗게
-    nose = redNose(r);
-    head.add(nose);
+    const r = THREE.MathUtils.clamp(Math.max(size.x, size.y) * 0.5, 0.04, 0.08);
+    noseGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: glowTexture(), color: '#ff3018', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    noseGlow.userData.r = r;
+    head.add(noseGlow);
     head.updateMatrixWorld(true);
-    nose.position.copy(head.worldToLocal(c.applyMatrix4(root.matrixWorld)));
+    const c = tip.getCenter(new THREE.Vector3());
+    c.z = tp.z + r * 0.2;
+    noseGlow.position.copy(head.worldToLocal(c.applyMatrix4(root.matrixWorld)));
     const ws = new THREE.Vector3();
     head.getWorldScale(ws);
-    nose.scale.setScalar(1 / Math.max(1e-6, ws.x));
+    noseGlow.userData.k = 1 / Math.max(1e-6, ws.x);
     play('Idle');
     mixer.update(0.01);
   }
@@ -293,14 +333,17 @@ export function createReindeer(models: Models): ReindeerView {
       mixer.update(dt);
       // 코빛이 천천히 숨 쉬듯
       pulse += dt;
-      const n = nose;
-      if (n) {
-        const k = 0.5 + 0.5 * Math.sin(pulse * 2.6);
-        (n.userData.glow.material as THREE.SpriteMaterial).opacity = 0.4 + 0.3 * k;
-        (n.userData.ball.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.1 + 0.6 * k;
+      // 검정 → 붉은 빛: 천천히 밝아졌다(조금 머문다) 어두워진다
+      const w = 0.5 + 0.5 * Math.sin(pulse * 2.2);
+      const k = w * w * (3 - 2 * w);
+      if (noseMat) noseMat.emissiveIntensity = 0.03 + 2.4 * k;
+      if (noseGlow) {
+        (noseGlow.material as THREE.SpriteMaterial).opacity = 0.75 * k;
+        noseGlow.scale.setScalar(noseGlow.userData.r * (4 + 5 * k) * noseGlow.userData.k);
       }
     },
     harness: (on) => void (collar.visible = on),
+    magicRing: (on) => void (glowRing.visible = on),
     collarWorld: (out) => {
       root.updateMatrixWorld(true);
       return bell.getWorldPosition(out);
@@ -321,8 +364,10 @@ export interface Herd {
    * idle: 멈춰 있을 때 동작(없으면 Idle). 반환: 걷는 중인가
    */
   walk(id: HerdId, to: { x: number; z: number }, frame: number, o?: { speed?: number; facing?: number; face?: { x: number; z: number }; idle?: string; snap?: number }): boolean;
-  /** 고삐: 매였으면 목 띠 + 썰매 앞코(nose)까지 줄. magic이면 끈 대신 마법 빛 줄기(인트로, 목 띠 없음) */
-  tie(id: HerdId, on: boolean, nose?: THREE.Vector3, magic?: boolean): void;
+  /** 고삐: 매였으면 목 띠 + 썰매 앞코(nose)까지 줄 */
+  tie(id: HerdId, on: boolean, nose?: THREE.Vector3): void;
+  /** 인트로 마법 빛 마구: 두 마리를 금빛 멍에로 엮고 썰매 앞코 양쪽(ends)까지 빛 끈. ends 없으면 끈다 */
+  magic(ends?: Record<HerdId, THREE.Vector3>): void;
   update(frame: number): void;
 }
 
@@ -331,7 +376,7 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
   const views = { a: createReindeer(models), b: createReindeer(models) };
   const shown = { a: { x: at.a.x, z: at.a.z, yaw: at.a.facing }, b: { x: at.b.x, z: at.b.z, yaw: at.b.facing } };
   const reins = createReins(scene, 2);
-  const beams = createBeams(scene, 2);
+  const harness = createMagicHarness(scene);
   let clock = 0;
   const tmp = new THREE.Vector3();
   for (const id of ids) scene.add(views[id].root);
@@ -372,16 +417,42 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
       else views[id].play(o.idle ?? 'Idle');
       return moving;
     },
-    tie(id, on, nose, magic) {
+    tie(id, on, nose) {
       const v = views[id];
-      v.harness(on && !magic);
+      v.harness(on);
       const i = id === 'a' ? 0 : 1;
-      if (!on || !nose || magic) reins.meshes[i]!.visible = false;
-      if (!on || !nose || !magic) beams.hide(i);
-      if (!on || !nose) return;
+      if (!on || !nose) {
+        reins.meshes[i]!.visible = false;
+        return;
+      }
       v.collarWorld(tmp);
-      if (magic) beams.set(i, tmp, nose, clock);
-      else reins.set(i, tmp, nose);
+      reins.set(i, tmp, nose);
+    },
+    magic(ends) {
+      for (const id of ids) views[id].magicRing(!!ends);
+      if (!ends) {
+        harness.hide();
+        return;
+      }
+      const ca = views.a.collarWorld(new THREE.Vector3());
+      const cb = views.b.collarWorld(new THREE.Vector3());
+      const across = cb.clone().sub(ca);
+      const mid = ca.clone().add(cb).multiplyScalar(0.5);
+      // 멍에: 두 목걸이 사이로 살짝 처진 빛
+      const yoke = [ca, mid.clone().add(new THREE.Vector3(0, -0.14, 0)), cb];
+      // 끈: 목걸이 → 바깥 어깨(몸 옆) → 처지며 → 썰매 앞코 양쪽
+      const out = across.clone().setY(0).normalize();
+      const trace = (id: HerdId, c: THREE.Vector3, side: number) => {
+        const e = ends[id];
+        const back = e.clone().sub(c).setY(0);
+        const len = back.length();
+        back.normalize();
+        const sh = c.clone().addScaledVector(out, 0.34 * side).addScaledVector(back, 0.35).add(new THREE.Vector3(0, 0.05, 0));
+        const hip = c.clone().addScaledVector(out, 0.36 * side).addScaledVector(back, Math.min(1.3, len * 0.55)).add(new THREE.Vector3(0, -0.05, 0));
+        const sag = hip.clone().lerp(e, 0.5).add(new THREE.Vector3(0, -0.12, 0));
+        return [c, sh, hip, sag, e];
+      };
+      harness.set([trace('a', ca, -1), trace('b', cb, 1), yoke], clock);
     },
     update(frame) {
       clock += frame;

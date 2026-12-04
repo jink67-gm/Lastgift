@@ -158,7 +158,6 @@ export function createPrologue(cast: PrologueCast): Prologue {
     b: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, -0.95 / sleighBox.k),
   };
   const NOSE_LOCAL = { a: new THREE.Vector3(sleighBox.front - 0.05, 0.5, 0.42), b: new THREE.Vector3(sleighBox.front - 0.05, 0.5, -0.42) };
-  const noseW = new THREE.Vector3();
   /** 루돌프를 썰매 앞에 매어 함께 날게(썰매 기울기를 따른다) */
   const pullSleigh = (dt: number) => {
     const h = cast.herd;
@@ -169,8 +168,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
       v.root.position.copy(RD_LOCAL[id]).applyMatrix4(sleigh.matrixWorld);
       v.root.quaternion.copy(sleighQ).multiply(qFace);
       v.play('Gallop', { speed: 1.1 });
-      h.tie(id, true, noseW.copy(NOSE_LOCAL[id]).applyMatrix4(sleigh.matrixWorld), true);
     }
+    h.magic({ a: NOSE_LOCAL.a.clone().applyMatrix4(sleigh.matrixWorld), b: NOSE_LOCAL.b.clone().applyMatrix4(sleigh.matrixWorld) });
     h.update(dt);
   };
   const hideHerd = () => {
@@ -179,6 +178,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
       cast.herd.views[id].root.visible = false;
       cast.herd.tie(id, false);
     }
+    cast.herd.magic();
   };
   /** 불시착 뒤 달아나는 길(빛 줄기가 끊어진 자리 → 광장 둘레 숨는 곳) */
   let flee: Record<HerdId, THREE.CatmullRomCurve3> | null = null;
@@ -203,6 +203,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
       h.views[id].play(grazeClip(t, id));
       h.tie(id, false);
     }
+    h.magic();
     h.update(dt);
   };
 
@@ -641,6 +642,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
               burst(c.x, c.y, c.z, 10, 1.6, 0.4);
               cast.herd.tie(id, false);
             }
+            cast.herd.magic();
           }
           const k = seg(t, C.rudolphs);
           for (const id of HERD) {
