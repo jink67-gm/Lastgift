@@ -6,9 +6,14 @@ import type { Bounds, Collider } from '../core/collision';
 import { KENNEY_HOUSE_SCALE } from './townScale';
 
 /** 둥근 광장 반지름(돌 포장 끝). 둘레 벽 안쪽 면이 여기서 0.3 안쪽 */
-export const PLAZA_R = 16;
+/**
+ * 2026-12-04 사용자 결정: 「광장이 너무 작아 루돌프 끌기가 어렵다」 → 둘레를 PLAZA_K배로 넓혔다(16 → 20).
+ * 가운데(트리·썰매·산타·모으는 곳)는 그대로, 둘레 쪽(벽·골목·집·공방·노점·눈사람·소나무·시계탑)만 바깥으로 민다.
+ */
+export const PLAZA_K = 1.25;
+export const PLAZA_R = 16 * PLAZA_K;
 /** 판정 경계(사각형): 둥근 둘레 벽이 실제로 막고, 이것은 그 바깥을 한 번 더 막는다 */
-export const PLAZA_BOUNDS: Bounds = { minX: -16.5, maxX: 16.5, minZ: -16.5, maxZ: 16.5 };
+export const PLAZA_BOUNDS: Bounds = { minX: -PLAZA_R - 0.5, maxX: PLAZA_R + 0.5, minZ: -PLAZA_R - 0.5, maxZ: PLAZA_R + 0.5 };
 
 /** 시험 광장(?test) 요정 시작: 트리 화단 남동쪽, 화면 위·아래·좌·우로 몇 걸음 열려 있다 */
 export const ELF_SPAWN = { x: 6, z: 7 };
@@ -84,8 +89,8 @@ export const TREE_BED = { x: 0, z: 0, r: 3.2 };
  * 문 오른쪽 창 아래 낮은 작업대. 출발 기지.
  */
 export const WORKSHOP = {
-  x: -7.6,
-  z: -14.2,
+  x: -7.6 * PLAZA_K,
+  z: -14.2 * PLAZA_K,
   /** Kenney 배율: 문 열린 부분 0.8 × 3.5 = 2.8(요정 키의 약 2.1배) */
   scale: 3.5,
   /** 요정 손 높이의 문손잡이 */
@@ -111,7 +116,7 @@ function alleyCabins(): Prop[] {
     const side = { x: -d.z, z: d.x };
     // 카메라 쪽(동·남서) 골목은 사람 집이 광장을 가린다 → 집 없이 낮은 울타리만(꾸밈 fences)
     if (a.dest === 'minjae' || a.dest === 'tailor') continue;
-    const far = 21.5;
+    const far = 21.5 * PLAZA_K;
     for (const s of [-1, 1]) {
       const x = d.x * far + side.x * s * (a.width / 2 + HALF_HOUSE + 0.4);
       const z = d.z * far + side.z * s * (a.width / 2 + HALF_HOUSE + 0.4);
@@ -141,6 +146,11 @@ function ringLamps(): Prop[] {
   return out;
 }
 
+/** 북서쪽 눈사람(0장 눈뭉치 과녁) */
+export const SNOWMAN = { x: -9.4 * PLAZA_K, z: -7.9 * PLAZA_K };
+/** 닫힌 노점 자리 */
+const STALL_AT = { x: -12.6 * PLAZA_K, z: 3.6 * PLAZA_K };
+
 export const PLAZA_PROPS: readonly Prop[] = [
   // 가운데 큰 마을 트리 + 둘레 화단(판정은 화단 턱)
   { id: 'tree', kind: 'tree', x: TREE_BED.x, z: TREE_BED.z, r: 1.6, collider: null },
@@ -154,20 +164,20 @@ export const PLAZA_PROPS: readonly Prop[] = [
   { id: 'workshop', kind: 'workshop', x: WORKSHOP.x, z: WORKSHOP.z, w: 2 * WS_HALF, d: 2 * WS_HALF, collider: box(WORKSHOP.x, WORKSHOP.z, 2 * WS_HALF, 2 * WS_HALF) },
   { id: 'workbench', kind: 'workbench', x: WORKBENCH.x, z: WORKBENCH.z, w: WORKBENCH.w, d: WORKBENCH.d, collider: box(WORKBENCH.x, WORKBENCH.z, WORKBENCH.w + 0.1, WORKBENCH.d + 0.1) },
   // 시계탑: 광장 밖 북쪽, 공방과 유나네 골목 사이로 보인다
-  { id: 'clockTower', kind: 'clockTower', x: 1.5, z: -22.5, w: 5.6, d: 5.6, collider: null },
+  { id: 'clockTower', kind: 'clockTower', x: 1.5, z: -22.5 * PLAZA_K, w: 5.6, d: 5.6, collider: null },
   // 골목 양옆 사람 집
   ...alleyCabins(),
   // 소나무: 광장 밖 사이사이(카메라 쪽 남동은 비운다)
-  { id: 'pine1', kind: 'pine', x: -21, z: -15, r: 2.9, collider: null },
-  { id: 'pine2', kind: 'pine', x: 15, z: -21, r: 2.9, collider: null },
-  { id: 'pine3', kind: 'pine', x: -24, z: 6, r: 2.9, collider: null },
-  { id: 'pine4', kind: 'pine', x: 23, z: -10, r: 2.9, collider: null },
-  { id: 'pine5', kind: 'pine', x: -8, z: -27, r: 2.9, collider: null },
-  { id: 'pine6', kind: 'pine', x: -20, z: 20, r: 2.9, collider: null },
+  { id: 'pine1', kind: 'pine', x: -21 * PLAZA_K, z: -15 * PLAZA_K, r: 2.9, collider: null },
+  { id: 'pine2', kind: 'pine', x: 15 * PLAZA_K, z: -21 * PLAZA_K, r: 2.9, collider: null },
+  { id: 'pine3', kind: 'pine', x: -24 * PLAZA_K, z: 6 * PLAZA_K, r: 2.9, collider: null },
+  { id: 'pine4', kind: 'pine', x: 23 * PLAZA_K, z: -10 * PLAZA_K, r: 2.9, collider: null },
+  { id: 'pine5', kind: 'pine', x: -8 * PLAZA_K, z: -27 * PLAZA_K, r: 2.9, collider: null },
+  { id: 'pine6', kind: 'pine', x: -20 * PLAZA_K, z: 20 * PLAZA_K, r: 2.9, collider: null },
   // 둘레 가로등
   ...ringLamps(),
   // 작은 소품(Kenney CC0): 북서쪽 눈사람(공방과 할머니 댁 골목 사이), 유나네 골목 입구 양옆 지팡이 사탕(둘레 벽 위라 판정 없음)
-  { id: 'snowman', kind: 'snowman', x: -9.4, z: -7.9, r: 0.7, rotY: 0.75, collider: circle(-9.4, -7.9, 0.7) },
+  { id: 'snowman', kind: 'snowman', x: SNOWMAN.x, z: SNOWMAN.z, r: 0.7, rotY: 0.75, collider: circle(SNOWMAN.x, SNOWMAN.z, 0.7) },
   ...[-1, 1].map((s) => ({ id: `candyCane${s > 0 ? 'R' : 'L'}`, kind: 'candyCane' as const, ...polar(-62 + s * 9.5, PLAZA_R + 0.2), rotY: s * 0.6, collider: null })),
 ];
 
@@ -197,7 +207,7 @@ export const PLAZA_DRESSING = {
   /** 트리 둘레 원 길 + 골목 넷으로 가는 갈래 길 */
   paths: [
     { width: 1.9, points: ringPath(6.2) },
-    ...ALLEYS.map((a) => ({ width: 2.0, points: [polar(a.deg, 6.2), polar(a.deg, 11), polar(a.deg, PLAZA_R + 6)] })),
+    ...ALLEYS.map((a) => ({ width: 2.0, points: [polar(a.deg, 6.2), polar(a.deg, 11 * PLAZA_K), polar(a.deg, PLAZA_R + 6)] })),
   ],
   /** 발자국 줄(요정 발, 실제로 오가는 곳) */
   footprints: [
@@ -211,7 +221,7 @@ export const PLAZA_DRESSING = {
   /** 썰매가 들어온 방향(썰매 날 자국이 시작하는 쪽 끝)과 날 간격(썰매 1.8배) */
   sleighEntry: { length: 2.6, gauge: 2.0 },
   /** 닫힌 노점(서쪽 둘레 안쪽, 앞면이 광장 가운데를 본다 → 사진기에서 줄무늬 차양이 보인다). 판정은 PLAZA_COLLIDERS 끝의 원 */
-  stall: { x: -12.6, z: 3.6, rotY: Math.atan2(12.6, -3.6) },
+  stall: { x: STALL_AT.x, z: STALL_AT.z, rotY: Math.atan2(-STALL_AT.x, -STALL_AT.z) },
   /** 둥근 둘레(눈 둑·돌담을 그린다) */
   ring: { r: PLAZA_R, alleys: ALLEYS },
   /** 카메라 쪽 골목(수선집·민재네) 양옆 낮은 울타리(사람 집 대신, 광장을 가리지 않게) */
@@ -238,5 +248,5 @@ export const PLAZA_COLLIDERS: readonly Collider[] = [
   ...PLAZA_DRESSING.laneFences.flatMap((f) => fenceColliders(f.from, f.to)),
   ...ringWall(),
   // 닫힌 노점(꾸밈 PLAZA_DRESSING.stall과 같은 자리)
-  { kind: 'circle', x: -12.6, z: 3.6, r: 1.3 },
+  { kind: 'circle', x: STALL_AT.x, z: STALL_AT.z, r: 1.3 },
 ];

@@ -637,7 +637,7 @@ function pavingRings(): THREE.Group {
   const patches: [number, number, number][] = [];
   for (let k = 0; k < 14; k++) {
     const a = rand() * Math.PI * 2;
-    const r = 4.6 + rand() * 9.5;
+    const r = 4.6 + rand() * (PLAZA_DRESSING.ring.r - 6.5);
     patches.push([Math.cos(a) * r, Math.sin(a) * r, 1.1 + rand() * 1.4]);
   }
   for (const [cx, cz, pr] of patches) {
@@ -653,7 +653,7 @@ function pavingRings(): THREE.Group {
         const z = Math.sin(a) * rr;
         const d = Math.hypot(x - cx, z - cz) / pr;
         if (d > 1 || rand() < d * 0.75) continue; // 가장자리로 갈수록 눈에 덮여 듬성듬성
-        if (Math.hypot(x, z) < 3.5 || Math.hypot(x, z) > 15.2) continue;
+        if (Math.hypot(x, z) < 3.5 || Math.hypot(x, z) > PLAZA_DRESSING.ring.r - 0.8) continue;
         if (inCollect({ x, z }, -0.6)) continue; // 0장 모으는 곳 깔개 밑은 비운다(돌판이 비스듬한 사진기에서 깔개 위로 비친다)
         const sides = 6 + Math.floor(rand() * 3);
         const geo = new THREE.CircleGeometry(0.33 + rand() * 0.04, sides);

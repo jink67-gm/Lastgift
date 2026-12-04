@@ -4,7 +4,7 @@
 // 선물마다 받는 사람(dest)은 다음 장 연출용으로만 남긴다(판정 없음). 골목 입구 그림 표지판은 길 찾기 표시로만 남는다.
 import type { Collider } from '../core/collision';
 import type { GiftKind } from './gifts';
-import { PLAZA_BOUNDS, PLAZA_COLLIDERS, PLAZA_DRESSING, SLEIGH, TREE_BED } from './plaza';
+import { PLAZA_BOUNDS, PLAZA_COLLIDERS, PLAZA_DRESSING, PLAZA_K, SLEIGH, SNOWMAN, TREE_BED } from './plaza';
 
 export type Dest = 'yuna' | 'tailor' | 'minjae' | 'grandma';
 
@@ -52,7 +52,7 @@ export const SORT_GIFTS: readonly SortGiftDef[] = [
   // 눈더미 속(파낸다)
   { id: 'sketchbook', kind: 'sketchbook', dest: 'yuna', x: 10.2, z: 8.4, light: true },
   // 노점 차양 위(흔들어 떨어뜨린다). x·z는 차양 위 자리
-  { id: 'pencils', kind: 'pencils', dest: 'yuna', x: -12.6 + 12.6 / Math.hypot(12.6, 3.6) * 0.35, z: 3.6 - 3.6 / Math.hypot(12.6, 3.6) * 0.35, light: true },
+  { id: 'pencils', kind: 'pencils', dest: 'yuna', x: PLAZA_DRESSING.stall.x * (1 - 0.35 / Math.hypot(PLAZA_DRESSING.stall.x, PLAZA_DRESSING.stall.z)), z: PLAZA_DRESSING.stall.z * (1 - 0.35 / Math.hypot(PLAZA_DRESSING.stall.x, PLAZA_DRESSING.stall.z)), light: true },
   { id: 'ball', kind: 'ball', dest: 'minjae', x: 7, z: -1.5, light: true },
   // 수리 상자: 트리 뒤(사진기 반대쪽)에 있으면 트리에 가려 안 보였다 → 트리 서쪽 옆, 화면 왼쪽에 보이는 자리
   { id: 'repair', kind: 'repair', dest: 'grandma', x: -7, z: -1.5, light: true },
@@ -89,9 +89,9 @@ export const ROLL = { item: 'ball', fleeR: 1.7, corner: 2.6, dist: 3.4, sec: 0.8
 export type PartKind = 'bolt' | 'lantern' | 'runner';
 export interface PartDef { id: string; kind: PartKind; x: number; z: number; mount: { x: number; z: number; y: number } }
 export const PARTS: readonly PartDef[] = [
-  { id: 'bolt', kind: 'bolt', x: 11.2, z: 3.6, mount: { x: SLEIGH.x - 0.6, z: SLEIGH.z + 2.05, y: 0 } },
-  { id: 'lantern', kind: 'lantern', x: -11.2, z: -2.6, mount: { x: SLEIGH.x, z: SLEIGH.z + 2.05, y: 0 } },
-  { id: 'runner', kind: 'runner', x: -2.2, z: 12.2, mount: { x: SLEIGH.x + 0.6, z: SLEIGH.z + 2.05, y: 0 } },
+  { id: 'bolt', kind: 'bolt', x: 11.2 * PLAZA_K, z: 3.6 * PLAZA_K, mount: { x: SLEIGH.x - 0.6, z: SLEIGH.z + 2.05, y: 0 } },
+  { id: 'lantern', kind: 'lantern', x: -11.2 * PLAZA_K, z: -2.6 * PLAZA_K, mount: { x: SLEIGH.x, z: SLEIGH.z + 2.05, y: 0 } },
+  { id: 'runner', kind: 'runner', x: -2.2 * PLAZA_K, z: 12.2 * PLAZA_K, mount: { x: SLEIGH.x + 0.6, z: SLEIGH.z + 2.05, y: 0 } },
 ];
 
 /** 눈뭉치를 뭉치는 눈더미(썰매 앞 눈둑 + 트리 서남쪽 작은 더미). reach: 가장자리에서 */
@@ -109,7 +109,7 @@ export const THROW = { min: 2.2, range: 9, speed: 11, charge: 1.1 };
 export const HOLD = { sec: 1.8 };
 /** 맞힐 수 있는 것(원, 판정 벽보다 조금 크게: 벽에 먼저 닿지 않게). 트리는 화단 턱까지(가지가 화단 위로 뻗었다) */
 export const THROW_TARGETS: readonly { id: 'snowman' | 'tree'; x: number; z: number; r: number }[] = [
-  { id: 'snowman', x: -9.4, z: -7.9, r: 0.95 },
+  { id: 'snowman', x: SNOWMAN.x, z: SNOWMAN.z, r: 0.95 },
   { id: 'tree', x: TREE_BED.x, z: TREE_BED.z, r: TREE_BED.r + 0.2 },
 ];
 /** 트리 종: 화단 곁에서 행동하면 종이 울린다(다시 울리기까지 BELL.cool초) */

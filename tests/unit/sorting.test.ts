@@ -7,6 +7,7 @@ import { createSorting, fixAllParts, homeRudolphs, onIce, planAction, revealAll,
 import { overlaps } from '../../src/core/collision';
 import { RUDOLPH_FOLLOW, RUDOLPH_HITCH, RUDOLPH_LOST } from '../../src/data/rudolph';
 import { BELL, CH0, COLLECT, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, ROLL, RUG_CRATE, RUG_SLOTS, SHAKE, SNOW_SOURCES, SNOW_REACH, THROW } from '../../src/data/chapter0';
+import { PLAZA_R, SNOWMAN } from '../../src/data/plaza';
 
 const DT = 1 / 60;
 const near = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
@@ -276,7 +277,7 @@ describe('0장 놀거리: 도토 썰매 수리 돕기', () => {
   it('부품 셋은 길 위(벽과 겹치지 않음)에 흩어져 있고, 모으는 곳에 놓으면 모은 것이 아니다', () => {
     for (const q of PARTS) {
       expect(CH0.walls.some((w) => overlaps(q, 0.3, w)), q.id).toBe(false);
-      expect(Math.hypot(q.x, q.z), q.id).toBeLessThan(14);
+      expect(Math.hypot(q.x, q.z), q.id).toBeLessThan(PLAZA_R - 2);
     }
     const sim = new Sim();
     sim.deliver('a', 'bolt', 0.5);
@@ -366,6 +367,9 @@ describe('0장 놀거리: 달아난 루돌프 찾기', () => {
     sim.place('a', r.x - RUDOLPH_FOLLOW.lose - 1, r.z, -Math.PI / 2);
     sim.tick({ a: { actionHeld: true } });
     expect(sim.s.rudolphs[0]!.mode).toBe('lost');
+    // 멀어져 끊긴 것은 far로 알린다(화면: 빛 끈이 툭 끊긴다)
+    const lost = sim.events.filter((e) => e.type === 'rudolphLost') as Extract<SortEvent, { type: 'rudolphLost' }>[];
+    expect(lost.at(-1)!.far).toBe(true);
   });
   it('데려오던 요정이 나가면 루돌프는 그 자리에 다시 숨는다', async () => {
     const { dropAllOf } = await import('../../src/core/sorting');
@@ -388,8 +392,8 @@ describe('0장 놀거리: 광장 자유 놀이', () => {
     sim.hold('a', HOLD.sec + 0.05);
     expect(sim.s.snowballs).toEqual(['a']);
     expect(planAction(sim.s, 'a').kind).toBe('throw');
-    // 눈사람(-9.4, -7.9) 3 m 남쪽에서 북쪽(-z)을 본다: 누르는 동안은 아직 안 던진다, 떼면 던진다
-    sim.place('a', -9.4, -4.6, Math.PI);
+    // 눈사람 3.3 m 남쪽에서 북쪽(-z)을 본다: 누르는 동안은 아직 안 던진다, 떼면 던진다
+    sim.place('a', SNOWMAN.x, SNOWMAN.z + 3.3, Math.PI);
     sim.tick({ a: { actionDown: true, actionHeld: true } });
     for (let i = 0; i < 20; i++) sim.tick({ a: { actionHeld: true } });
     expect(sim.count('throw')).toBe(0);

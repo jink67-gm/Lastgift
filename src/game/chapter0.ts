@@ -61,6 +61,9 @@ const SIM_DT = 1 / 60;
  * 요정 크기: 0장 화면에서 1.2배(모자 제외 키 약 1.32). 문(2.8)·벤치 좌판(1.0)·재봉틀 상자(0.6)와 견줘 정했다.
  * 시험 모드에서만 ?elf=배율로 바꿔 비교할 수 있다. 판정(충돌 반지름·손잡이 거리)은 그대로다.
  */
+/** 빛 끈이 팽팽해질 때·끊길 때의 붉은빛 */
+const LEASH_RED = '#ff5a4a';
+const LEASH_RED_C = new THREE.Color(LEASH_RED);
 const ELF_SCALE = testParams.has('test') && testParams.get('elf') ? Number(testParams.get('elf')) : 1.2;
 /** 시험 모드 느리게(동작을 여러 장으로 찍어 확인할 때). 1 = 평소 */
 const TEST_SLOW = testParams.has('test') && testParams.get('slow') ? Number(testParams.get('slow')) : 1;
@@ -341,6 +344,18 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     scene.add(r);
     return r;
   });
+  // 이끄는 동안 요정 손 ↔ 루돌프 목을 잇는 가는 빛 끈(멀어질수록 붉고 가늘어지다 lose m에서 툭 끊긴다)
+  const leashes = RUDOLPH_IDS.map(() => {
+    const m = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 1, 6, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ffc94a', transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    m.visible = false;
+    m.renderOrder = 5;
+    scene.add(m);
+    return m;
+  });
+  const leashA = new THREE.Vector3(), leashB = new THREE.Vector3(), leashUp = new THREE.Vector3(0, 1, 0);
   const sleighObj = plaza.getObjectByName('sleigh')!;
   const sleighHeldTilt = 0.2;
   const placeCrew = () => {
@@ -570,6 +585,12 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       const r = herd.shown[e.id];
       fx.sparkle(r.x, 1.6, r.z, 14, 0.6, GOLD);
       react.set(`calm:${e.id}`, elapsed);
+    } else if (e.type === 'rudolphLost') {
+      // 너무 멀어져 빛 끈이 끊겼다: 가운데서 붉은 반짝이 흩어진다
+      if (e.far) {
+        fx.sparkle(e.x, 1.4, e.z, 12, 0.5, LEASH_RED);
+        playSfx('drop');
+      }
     } else if (e.type === 'rudolphHome') {
       const h = RUDOLPH_HITCH[e.id];
       later(1.2, () => fx.sparkle(h.x, 1.3, h.z, 16, 0.7, GOLD));
@@ -968,6 +989,23 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
           snap: 12,
         });
         herd.tie(r.id, home, home && !moving ? RD_NOSE[r.id] : undefined);
+        const leash = leashes[k]!;
+        leash.visible = r.mode === 'follow' && !!leader;
+        if (leash.visible && leader) {
+          const sh = herd.shown[r.id];
+          leashA.set(leader.x, 0.75 * ELF_SCALE, leader.z);
+          leashB.set(sh.x, 1.9, sh.z);
+          const len = leashA.distanceTo(leashB);
+          // 팽팽함 0(가까움)~1(곧 끊김)
+          const taut = Math.min(1, Math.max(0, (Math.hypot(r.x - leader.x, r.z - leader.z) - RUDOLPH_FOLLOW.gap - 1.2) / (RUDOLPH_FOLLOW.lose - RUDOLPH_FOLLOW.gap - 1.2)));
+          const w = (0.07 - 0.035 * taut) * (1 + 0.2 * Math.sin(elapsed * (8 + 20 * taut)));
+          leash.position.copy(leashA).add(leashB).multiplyScalar(0.5);
+          leash.scale.set(w, len, w);
+          leash.quaternion.setFromUnitVectors(leashUp, leashB.sub(leashA).normalize());
+          const mat = leash.material as THREE.MeshBasicMaterial;
+          mat.color.set(GOLD).lerp(LEASH_RED_C, taut);
+          mat.opacity = 0.95 - 0.4 * taut * (0.5 + 0.5 * Math.sin(elapsed * 25));
+        }
         const ring = rudolphRings[k]!;
         ring.visible = run.canPlay && onlyRudolph && r.mode === 'lost';
         if (ring.visible) {

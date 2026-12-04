@@ -46,7 +46,7 @@ const CSS = `
 #title button:focus-visible, #title input:focus-visible { outline: 4px solid #ffd84a; outline-offset: 3px; }
 #title input { border: 3px solid #fff; background: rgba(255,255,255,0.95); color: #1b2433; padding: 0 12px; text-transform: uppercase; letter-spacing: 6px; text-align: center; min-width: 0; }
 #title .row { display: flex; gap: 10px; }
-#title button.small { min-height: 40px; font-size: 15px; border-width: 2px; border-radius: 12px; background: rgba(27,36,51,0.35); justify-self: center; padding: 0 16px; opacity: 0.8; }
+#title button.small { min-height: 46px; font-size: 15px; border-width: 2px; border-radius: 12px; background: rgba(27,36,51,0.35); justify-self: center; padding: 0 16px; opacity: 0.8; }
 #title input.pin { letter-spacing: 10px; }
 #title .bad { animation: tl-shake 0.35s; }
 @keyframes tl-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }

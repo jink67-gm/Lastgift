@@ -32,4 +32,4 @@ export const RUDOLPH_REACH = 1.9;
  * 0장(2026-12-04 사용자 결정: E·손 단추를 계속 누르고 있어야 따라온다, 요정과 빠르기가 달라도 천천히 걷는다):
  * 달래기(꾹) 시간 · 따라오는 거리 · 걷는 빠르기 · 고삐 자리에 다 왔다고 보는 거리 · 이보다 멀어지면 놓친다
  */
-export const RUDOLPH_FOLLOW = { calm: 1.0, gap: 2.2, speed: 1.3, home: 3.0, lose: 7.0 };
+export const RUDOLPH_FOLLOW = { calm: 1.0, gap: 2.2, speed: 1.3, home: 3.0, lose: 6.0 };

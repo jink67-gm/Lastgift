@@ -88,7 +88,7 @@ export type SortEvent =
   | { type: 'bell'; playerId: string }
   | { type: 'calm'; playerId: string; id: RudolphId }
   | { type: 'rudolphHome'; id: RudolphId; playerId: string | null }
-  | { type: 'rudolphLost'; id: RudolphId };
+  | { type: 'rudolphLost'; id: RudolphId; far: boolean; x: number; z: number };
 
 /** 지금 행동하면 무엇을 하는지(미리보기와 실제 판정이 같이 쓴다) */
 export type SortAction =
@@ -468,7 +468,9 @@ function updateRudolphs(s: SortState, inputs: Record<string, SewingInput>, dt: n
     if (r.mode !== 'follow') return r;
     const p = s.sewing.players.find((q) => q.id === r.leader);
     if (!p || !p.connected || !inputs[p.id]?.actionHeld || dist(r, p) > F.lose) {
-      fx.push({ type: 'rudolphLost', id: r.id });
+      // far: 너무 멀어져 빛 끈이 끊겼다(화면에서 툭 끊기는 반짝)
+      const far = !!p && dist(r, p) > F.lose;
+      fx.push({ type: 'rudolphLost', id: r.id, far, x: p ? (r.x + p.x) / 2 : r.x, z: p ? (r.z + p.z) / 2 : r.z });
       return { ...r, mode: 'lost', leader: null, trail: [] };
     }
     let trail = r.trail;
