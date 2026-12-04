@@ -152,10 +152,10 @@ export function createPrologue(cast: PrologueCast): Prologue {
     return { front: b.max.x / k, bottom: b.min.y / k, k };
   })();
   const HERD: HerdId[] = ['a', 'b'];
-  /** 썰매 단위 자리: 루돌프 몸 가운데(앞코 앞 1.9 m, 좌우 0.95 m) · 마법 빛 줄기가 이어지는 앞코 양쪽 */
+  /** 썰매 단위 자리: 루돌프 몸 가운데(앞코 앞 2.5 m, 좌우 1.2 m) · 마법 빛 줄기가 이어지는 앞코 양쪽 */
   const RD_LOCAL = {
-    a: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, 0.95 / sleighBox.k),
-    b: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, -0.95 / sleighBox.k),
+    a: new THREE.Vector3(sleighBox.front + 2.5 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, 1.2 / sleighBox.k),
+    b: new THREE.Vector3(sleighBox.front + 2.5 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, -1.2 / sleighBox.k),
   };
   const NOSE_LOCAL = { a: new THREE.Vector3(sleighBox.front - 0.05, 0.5, 0.42), b: new THREE.Vector3(sleighBox.front - 0.05, 0.5, -0.42) };
   /** 루돌프를 썰매 앞에 매어 함께 날게(썰매 기울기를 따른다) */
@@ -188,8 +188,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
     const st = (id: HerdId) => cast.herd!.views[id].root.position.clone().setY(0);
     return {
       // 사진기(광장 남쪽) 앞, 트리 앞을 지나 화면을 가로지른다
-      a: new THREE.CatmullRomCurve3([st('a'), new THREE.Vector3(9.5, 0, 1.5), new THREE.Vector3(3.5, 0, 6.2), new THREE.Vector3(-4.0, 0, 6.8), new THREE.Vector3(-9.5, 0, 1.0), new THREE.Vector3(lost.a.x, 0, lost.a.z)]),
-      b: new THREE.CatmullRomCurve3([st('b'), new THREE.Vector3(10.5, 0, 0.2), new THREE.Vector3(4.5, 0, 4.4), new THREE.Vector3(-2.5, 0, 4.6), new THREE.Vector3(-6.5, 0, -3.5), new THREE.Vector3(lost.b.x, 0, lost.b.z)]),
+      a: new THREE.CatmullRomCurve3([st('a'), new THREE.Vector3(9.5, 0, 1.5), new THREE.Vector3(3.5, 0, 5.0), new THREE.Vector3(-4.0, 0, 5.4), new THREE.Vector3(-9.5, 0, 1.0), new THREE.Vector3(lost.a.x, 0, lost.a.z)]),
+      b: new THREE.CatmullRomCurve3([st('b'), new THREE.Vector3(10.5, 0, 0.2), new THREE.Vector3(4.5, 0, 3.4), new THREE.Vector3(-2.5, 0, 3.4), new THREE.Vector3(-6.5, 0, -3.5), new THREE.Vector3(lost.b.x, 0, lost.b.z)]),
     };
   };
   /** 숨는 곳에 세운다(풀 뜯기·두리번) */
@@ -475,8 +475,8 @@ export function createPrologue(cast: PrologueCast): Prologue {
       // 썰매 옆(바깥쪽)에서: 썰매 너머 아래로 마을. 조금씩 앞으로 밀며
       const k = ease(seg(t, F.ride));
       // 앞코 너머 루돌프 둘까지 한 화면에
-      yf(1.7 - 0.6 * k, 2.1, -4.8, camPos);
-      yf(1.2, 0.5, 0.2, camTgt);
+      yf(2.1 - 0.6 * k, 2.2, -5.6, camPos);
+      yf(1.7, 0.5, 0.2, camTgt);
       fov = 42;
     } else if (t < F.gust[1]) {
       // 눈보라: 마을 쪽 썰매 날 가까이 낮게(나사가 튀어 나가는 것이 보이게), 흔들린다

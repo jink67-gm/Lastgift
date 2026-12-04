@@ -145,8 +145,8 @@ function redNose(r = 0.075): THREE.Group & { userData: { glow: THREE.Sprite; bal
   return g;
 }
 
-/** 머리 꼭대기 약 2.1 m, 뿔 끝 약 2.8 m(요정 1.32의 두 배쯤, 산타와 비슷하다) */
-const SCALE = 0.5;
+/** 머리 꼭대기 약 2.85 m, 뿔 끝 약 3.8 m: 썰매(×1.8)를 끌기에 어울리는 크기(산타보다 크다) */
+const SCALE = 0.68;
 
 export function createReindeer(models: Models): ReindeerView {
   const root = new THREE.Group();
@@ -447,8 +447,8 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
         const back = e.clone().sub(c).setY(0);
         const len = back.length();
         back.normalize();
-        const sh = c.clone().addScaledVector(out, 0.34 * side).addScaledVector(back, 0.35).add(new THREE.Vector3(0, 0.05, 0));
-        const hip = c.clone().addScaledVector(out, 0.36 * side).addScaledVector(back, Math.min(1.3, len * 0.55)).add(new THREE.Vector3(0, -0.05, 0));
+        const sh = c.clone().addScaledVector(out, 0.46 * side).addScaledVector(back, 0.35).add(new THREE.Vector3(0, 0.05, 0));
+        const hip = c.clone().addScaledVector(out, 0.5 * side).addScaledVector(back, Math.min(1.8, len * 0.55)).add(new THREE.Vector3(0, -0.05, 0));
         const sag = hip.clone().lerp(e, 0.5).add(new THREE.Vector3(0, -0.12, 0));
         return [c, sh, hip, sag, e];
       };
