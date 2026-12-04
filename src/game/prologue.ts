@@ -152,7 +152,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
     return { front: b.max.x / k, bottom: b.min.y / k, k };
   })();
   const HERD: HerdId[] = ['a', 'b'];
-  /** 썰매 단위 자리: 루돌프 몸 가운데(앞코 앞 1.9 m, 좌우 0.95 m) · 고삐가 묶이는 앞코 양쪽 */
+  /** 썰매 단위 자리: 루돌프 몸 가운데(앞코 앞 1.9 m, 좌우 0.95 m) · 마법 빛 줄기가 이어지는 앞코 양쪽 */
   const RD_LOCAL = {
     a: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, 0.95 / sleighBox.k),
     b: new THREE.Vector3(sleighBox.front + 1.9 / sleighBox.k, sleighBox.bottom + 0.15 / sleighBox.k, -0.95 / sleighBox.k),
@@ -169,7 +169,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
       v.root.position.copy(RD_LOCAL[id]).applyMatrix4(sleigh.matrixWorld);
       v.root.quaternion.copy(sleighQ).multiply(qFace);
       v.play('Gallop', { speed: 1.1 });
-      h.tie(id, true, noseW.copy(NOSE_LOCAL[id]).applyMatrix4(sleigh.matrixWorld));
+      h.tie(id, true, noseW.copy(NOSE_LOCAL[id]).applyMatrix4(sleigh.matrixWorld), true);
     }
     h.update(dt);
   };
@@ -180,7 +180,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
       cast.herd.tie(id, false);
     }
   };
-  /** 불시착 뒤 달아나는 길(고삐가 풀린 자리 → 광장 둘레 숨는 곳) */
+  /** 불시착 뒤 달아나는 길(빛 줄기가 끊어진 자리 → 광장 둘레 숨는 곳) */
   let flee: Record<HerdId, THREE.CatmullRomCurve3> | null = null;
   const fleeFrom = () => {
     const lost = cast.rudolphLost;
@@ -621,7 +621,7 @@ export function createPrologue(cast: PrologueCast): Prologue {
         dotoAct('HitRecieve');
         cast.doto.animate(t, false);
       }
-      // 루돌프: 썰매를 끌고 낮게 → 부딪히는 순간 고삐가 풀려 화면을 가로질러 달아난다
+      // 루돌프: 썰매를 끌고 낮게 → 부딪히는 순간 빛 줄기가 반짝 흩어지며 끊어져 화면을 가로질러 달아난다
       if (cast.herd) {
         if (on && t < C.impact) pullSleigh(dt);
         else if (t >= C.impact) {
@@ -635,7 +635,12 @@ export function createPrologue(cast: PrologueCast): Prologue {
               pullSleigh(0);
             }
             flee = fleeFrom();
-            for (const id of HERD) cast.herd.tie(id, false);
+            for (const id of HERD) {
+              // 빛 줄기가 끊어지며 금빛 가루로 흩어진다
+              const c = cast.herd.views[id].collarWorld(tmpA);
+              burst(c.x, c.y, c.z, 10, 1.6, 0.4);
+              cast.herd.tie(id, false);
+            }
           }
           const k = seg(t, C.rudolphs);
           for (const id of HERD) {
