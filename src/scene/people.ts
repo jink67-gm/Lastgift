@@ -97,8 +97,7 @@ export function kidClip(p: PersonPose): string {
   return 'Idle';
 }
 
-/** 자세 → 할머니 에셋 동작(Idle·Walk·PressButton·VSign·PhotoPose). 손을 뻗으면 스위치·사진기 단추 누르기, photo = 사진 찍는 자세 */
-/** 할머니 에셋: 끝 사진은 브이 없이 서 있으므로 PhotoPose·VSign은 쓰지 않는다 */
+/** 자세 → 할머니 에셋 동작. 손을 뻗으면 스위치·사진기 단추 누르기(PressButton). 끝 사진은 브이 없이 서 있으므로 PhotoPose·VSign은 쓰지 않는다 */
 export function grandmaClip(p: PersonPose): string {
   if (p.walk > 0) return 'Walk';
   if (anyArm(p, 'reach')) return 'PressButton';
