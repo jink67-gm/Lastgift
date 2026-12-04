@@ -2,6 +2,7 @@
 // 포인터 ID별로 스틱과 행동 버튼을 따로 추적해 두 손가락을 동시에 쓸 수 있다.
 // 손가락을 떼거나(pointerup), 취소되거나(pointercancel), 화면이 바뀌면 그 입력만 해제한다.
 import type { Intent } from './intent';
+import { routeToP2, touchSeat } from './seat';
 
 export const STICK_RADIUS = 56; // px. 이만큼 끌면 최고 속도
 export const STICK_DEADZONE = 0.15;
@@ -95,6 +96,11 @@ export class TouchState {
     };
     this.actionDown = false;
     this.actionUp = false;
+    // 관리자 모드에서 2P를 골랐으면 이 입력은 2P 자리로 보낸다(1P 자리에는 가만히)
+    if (touchSeat() === 1) {
+      routeToP2(intent);
+      return { move: { x: 0, y: 0 }, action: { down: false, held: false, up: false }, crouch: false };
+    }
     return intent;
   }
 }

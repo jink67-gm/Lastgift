@@ -2,6 +2,8 @@
 // 키는 event.code(물리 키 위치)로 판정한다. 웨일북·크롬북에서 한글 입력 상태여도
 // W 자리 키는 code가 'KeyW'이므로 그대로 동작한다(event.key는 'ㅈ'이나 'Process'가 된다).
 import type { Intent } from './intent';
+import { mergeIntents } from './merge';
+import { takeP2Touch } from './seat';
 
 export interface KeyMap {
   up: readonly string[];
@@ -56,7 +58,11 @@ export class KeyState {
   private readonly ACTION: Set<string>;
   private readonly CROUCH: Set<string>;
 
+  /** 2P 배치: 관리자 모드에서 터치를 2P로 돌렸으면 그 입력도 합쳐 읽는다 */
+  private readonly p2: boolean;
+
   constructor(map: KeyMap = KEYMAP_ALL) {
+    this.p2 = map === KEYMAP_P2;
     this.keys = keysOf(map);
     this.UP = new Set(map.up);
     this.DOWN = new Set(map.down);
@@ -109,6 +115,10 @@ export class KeyState {
     };
     this.actionDown = false;
     this.actionUp = false;
+    if (this.p2) {
+      const t = takeP2Touch();
+      if (t) return mergeIntents(intent, t);
+    }
     return intent;
   }
 }

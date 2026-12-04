@@ -363,7 +363,7 @@ export interface Herd {
    * to까지 걸어간다(먼 곳은 snap 거리 넘으면 바로). 멈춰 있으면 face 쪽(점) 또는 facing(각)을 본다.
    * idle: 멈춰 있을 때 동작(없으면 Idle). 반환: 걷는 중인가
    */
-  walk(id: HerdId, to: { x: number; z: number }, frame: number, o?: { speed?: number; facing?: number; face?: { x: number; z: number }; idle?: string; snap?: number }): boolean;
+  walk(id: HerdId, to: { x: number; z: number }, frame: number, o?: { speed?: number; facing?: number; face?: { x: number; z: number }; idle?: string; snap?: number; anim?: number }): boolean;
   /** 고삐: 매였으면 목 띠 + 썰매 앞코(nose)까지 줄 */
   tie(id: HerdId, on: boolean, nose?: THREE.Vector3): void;
   /** 인트로 마법 빛 마구: 두 마리를 금빛 멍에로 엮고 썰매 앞코 양쪽(ends)까지 빛 끈. ends 없으면 끈다 */
@@ -375,6 +375,8 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
   const ids: HerdId[] = ['a', 'b'];
   const views = { a: createReindeer(models), b: createReindeer(models) };
   const shown = { a: { x: at.a.x, z: at.a.z, yaw: at.a.facing }, b: { x: at.b.x, z: at.b.z, yaw: at.b.facing } };
+  const moveT = { a: 0, b: 0 };
+  const heading = { a: at.a.facing, b: at.b.facing };
   const reins = createReins(scene, 2);
   const harness = createMagicHarness(scene);
   let clock = 0;
@@ -408,12 +410,17 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
         s.x += (dx / d) * k;
         s.z += (dz / d) * k;
       }
-      const moving = d > 0.05 && d <= (o.snap ?? 8);
-      const want = moving ? Math.atan2(dx, dz) : o.face ? Math.atan2(o.face.x - s.x, o.face.z - s.z) : (o.facing ?? s.yaw);
+      // 조금씩 끊겨 오는 목표를 따라갈 때 걷기·서기가 번갈아 깜박이지 않게: 한 번 걸으면 잠깐은 걷는 것으로 본다
+      const stepping = d > 0.05 && d <= (o.snap ?? 8);
+      if (stepping) moveT[id] = 0.35;
+      else moveT[id] = Math.max(0, moveT[id] - frame);
+      const moving = moveT[id] > 0;
+      if (stepping) heading[id] = Math.atan2(dx, dz);
+      const want = moving ? heading[id] : o.face ? Math.atan2(o.face.x - s.x, o.face.z - s.z) : (o.facing ?? s.yaw);
       const dy = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
-      s.yaw += dy * Math.min(1, frame * 3);
+      s.yaw += dy * Math.min(1, frame * (moving ? 2.2 : 3));
       apply(id);
-      if (moving) views[id].play(speed > 2.4 && d > 1.2 ? 'Gallop' : 'Walk', { speed: 0.9 });
+      if (moving) views[id].play(speed > 2.4 && d > 1.2 ? 'Gallop' : 'Walk', { speed: o.anim ?? 0.9 });
       else views[id].play(o.idle ?? 'Idle');
       return moving;
     },

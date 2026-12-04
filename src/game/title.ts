@@ -6,6 +6,7 @@
 // 버튼을 누르는 순간 소리도 켜진다(브라우저는 첫 누름 뒤에만 소리를 낸다).
 import * as THREE from 'three';
 import { attachSfx, playSfx } from '../audio/sfx';
+import { ADMIN_PIN, createAdminPanel, enableAdmin } from '../ui/admin';
 import { titleMenu } from '../core/titleMenu';
 import { ELF_LOOKS } from '../data/elves';
 import { ROOM_CODE_LEN } from '../net/signaling';
@@ -45,6 +46,10 @@ const CSS = `
 #title button:focus-visible, #title input:focus-visible { outline: 4px solid #ffd84a; outline-offset: 3px; }
 #title input { border: 3px solid #fff; background: rgba(255,255,255,0.95); color: #1b2433; padding: 0 12px; text-transform: uppercase; letter-spacing: 6px; text-align: center; min-width: 0; }
 #title .row { display: flex; gap: 10px; }
+#title button.small { min-height: 40px; font-size: 15px; border-width: 2px; border-radius: 12px; background: rgba(27,36,51,0.35); justify-self: center; padding: 0 16px; opacity: 0.8; }
+#title input.pin { letter-spacing: 10px; }
+#title .bad { animation: tl-shake 0.35s; }
+@keyframes tl-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
 #title .row > * { flex: 1; }
 #title .stars { display: flex; justify-content: center; gap: 10px; margin-bottom: 4px; }
 #title .stars svg { width: 26px; height: 26px; transition: color 0.5s, opacity 0.5s; }
@@ -111,9 +116,11 @@ export function showTitle(models: Models, opts: TitleOptions = {}): Promise<void
       panel.innerHTML = menu.canContinue
         ? `${starsHtml()}<button type="button" class="go" data-act="continue">이어 하기</button>
            <button type="button" data-act="restart">처음부터</button>
-           <button type="button" data-act="team">친구와 함께</button>`
+           <button type="button" data-act="team">친구와 함께</button>
+           <button type="button" class="small" data-act="admin">관리자</button>`
         : `<button type="button" class="go" data-act="start">시작</button>
-           <button type="button" data-act="team">친구와 함께</button>`;
+           <button type="button" data-act="team">친구와 함께</button>
+           <button type="button" class="small" data-act="admin">관리자</button>`;
       const on = (act: string, f: () => void) => {
         const b = panel.querySelector<HTMLButtonElement>(`[data-act=${act}]`);
         if (b) b.onclick = f;
@@ -122,7 +129,38 @@ export function showTitle(models: Models, opts: TitleOptions = {}): Promise<void
       on('continue', finish);
       on('restart', confirmRestart);
       on('team', team);
+      on('admin', admin);
       panel.querySelector<HTMLButtonElement>('.go')!.focus();
+    };
+
+    // 관리자(교사·개발자 혼자 점검): 번호를 맞히면 관리자 판(장 고르기·다음 장·1P/2P 바꾸기)이 열린다
+    const admin = () => {
+      playSfx('click');
+      panel.innerHTML = `<form class="row" data-act="pin"><input class="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="번호" aria-label="관리자 번호" autocomplete="off" /><button type="submit">확인</button></form>
+        <button type="button" data-act="back">뒤로</button>`;
+      const form = panel.querySelector<HTMLFormElement>('form')!;
+      const input = form.elements.namedItem('pin') as HTMLInputElement;
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        if (input.value.trim() === ADMIN_PIN) {
+          enableAdmin();
+          playSfx('chime');
+          createAdminPanel(document, null, { open: true });
+          main();
+          return;
+        }
+        playSfx('wrong');
+        input.value = '';
+        form.classList.remove('bad');
+        void form.offsetWidth;
+        form.classList.add('bad');
+        input.focus();
+      };
+      panel.querySelector<HTMLButtonElement>('[data-act=back]')!.onclick = () => {
+        playSfx('click');
+        main();
+      };
+      input.focus();
     };
 
     // 처음부터: 별이 모두 꺼지는 모습으로 「지금까지 한 것이 사라진다」를 보여 주고 한 번 더 누르게 한다

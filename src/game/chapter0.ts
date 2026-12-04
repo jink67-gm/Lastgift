@@ -949,7 +949,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       treeObj.rotation.z = wobble('tree', 0.035, 1.0, 18);
       treeObj.rotation.x = wobble('tree', 0.025, 1.0, 13);
     }
-    // 루돌프: 숨어 있으면 풀을 뜯다 두리번(달래는 요정이 있으면 그쪽을 본다), 따라오면 걷거나 달리고, 썰매 앞에 오면 고삐를 맨다(프롤로그 동안은 프롤로그가 움직인다)
+    // 루돌프: 서 있으면 풀을 뜯다 두리번(달래는 요정이 있으면 그쪽을 본다), 누르고 있는 요정을 천천히 따라 걷고, 썰매 앞에 오면 고삐를 맨다(프롤로그 동안은 프롤로그가 움직인다)
     if (!prologue || prologue.done) {
       const onlyRudolph = sort.crateSorted && sort.items.every((i) => i.sorted);
       sort.rudolphs.forEach((r, k) => {
@@ -957,9 +957,12 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         const cp = calmer ? sw.players.find((q) => q.id === calmer[0]) : undefined;
         const leader = r.leader ? sw.players.find((q) => q.id === r.leader) : undefined;
         const home = r.mode === 'home';
+        // 따라올 때는 판정과 같은 빠르기로 천천히 걷는다(요정보다 느려도 된다). 손을 놓아 선 곳에서는 보던 쪽 그대로
+        const atStart = Math.hypot(r.x - RUDOLPH_LOST[r.id].x, r.z - RUDOLPH_LOST[r.id].z) < 0.1;
         const moving = herd.walk(r.id, r, frame, {
-          speed: r.mode === 'follow' ? RUDOLPH_FOLLOW.speed * 1.15 : 1.6,
-          facing: home ? RUDOLPH_HITCH[r.id].facing : RUDOLPH_LOST[r.id].facing,
+          speed: r.mode === 'follow' ? RUDOLPH_FOLLOW.speed * 1.05 : 1.6,
+          anim: r.mode === 'follow' ? 0.75 : 0.9,
+          facing: home ? RUDOLPH_HITCH[r.id].facing : atStart ? RUDOLPH_LOST[r.id].facing : undefined,
           face: cp ?? leader,
           idle: cp || leader ? 'Idle' : home ? 'Idle' : grazeClip(elapsed, r.id),
           snap: 12,

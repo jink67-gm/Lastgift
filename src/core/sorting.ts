@@ -29,7 +29,7 @@ export interface SortItem extends Item {
 
 export type HoldKind = 'dig' | 'shake' | 'snowball' | 'calm';
 
-/** 루돌프: 숨어 있다(lost) → 달랜 요정을 따라온다(follow) → 썰매 앞 고삐 자리(home) */
+/** 루돌프: 서 있다(lost, 처음엔 달아난 자리, 손을 놓으면 그 자리) → 누르고 있는 요정을 따라온다(follow) → 썰매 앞 고삐 자리(home) */
 export interface Rudolph {
   id: RudolphId;
   x: number;
@@ -453,24 +453,27 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     }),
   };
   s = updateBall(s, dt, fx);
-  s = updateRudolphs(s, dt, fx);
+  s = updateRudolphs(s, inputs, dt, fx);
   return { state: checkComplete(s, fx), events: fx };
 }
 
-/** 루돌프: 달랜 요정이 지나온 자리를 따라 걷고(gap m 뒤에서), 썰매 앞 고삐 자리 가까이 오면 그 자리에 선다 */
-function updateRudolphs(s: SortState, dt: number, fx: SortEvent[]): SortState {
+/**
+ * 루돌프: 이끄는 요정이 E·손 단추를 누르고 있는 동안만, 그 요정이 지나온 자리를 따라 천천히 걷는다(gap m 뒤에서).
+ * 손을 떼거나 너무 멀어지면(lose m) 그 자리에 선다(다시 곁에서 꾹 누르면 또 따라온다). 썰매 앞 고삐 자리 가까이 오면 그 자리에 선다
+ */
+function updateRudolphs(s: SortState, inputs: Record<string, SewingInput>, dt: number, fx: SortEvent[]): SortState {
   if (!s.rudolphs.some((r) => r.mode === 'follow')) return s;
   const F = RUDOLPH_FOLLOW;
   const rudolphs = s.rudolphs.map((r): Rudolph => {
     if (r.mode !== 'follow') return r;
     const p = s.sewing.players.find((q) => q.id === r.leader);
-    if (!p || !p.connected) {
+    if (!p || !p.connected || !inputs[p.id]?.actionHeld || dist(r, p) > F.lose) {
       fx.push({ type: 'rudolphLost', id: r.id });
       return { ...r, mode: 'lost', leader: null, trail: [] };
     }
     let trail = r.trail;
     const last = trail[trail.length - 1];
-    if (!last || dist(last, p) > 0.4) trail = [...trail, { x: p.x, z: p.z }].slice(-24);
+    if (!last || dist(last, p) > 0.4) trail = [...trail, { x: p.x, z: p.z }].slice(-40);
     let x = r.x, z = r.z;
     if (dist(r, p) > F.gap) {
       let budget = F.speed * dt;
@@ -491,7 +494,7 @@ function updateRudolphs(s: SortState, dt: number, fx: SortEvent[]): SortState {
       }
     }
     const hitch = RUDOLPH_HITCH[r.id];
-    if (dist({ x, z }, hitch) <= F.home || dist(p, hitch) <= F.home) {
+    if (dist({ x, z }, hitch) <= F.home) {
       fx.push({ type: 'rudolphHome', id: r.id, playerId: p.id });
       return { ...r, mode: 'home', leader: null, trail: [], x: hitch.x, z: hitch.z };
     }
@@ -519,6 +522,6 @@ function pushOut<P extends { x: number; z: number }>(players: P[], crate: { x: n
 export function dropAllOf(s: SortState, playerId: string): SortState {
   const { [playerId]: _c, ...charge } = s.charge;
   const { [playerId]: _a, ...aim } = s.aim;
-  const rudolphs = s.rudolphs.map((r) => (r.leader === playerId ? { ...r, mode: 'lost' as const, leader: null, trail: [] } : r));
+  const rudolphs = s.rudolphs.map((r) => (r.leader === playerId ? { ...r, mode: 'lost' as const, leader: null, trail: [] } : r)); // 그 자리에 선다
   return { ...s, charge, aim, rudolphs, snowballs: s.snowballs.filter((id) => id !== playerId), items: s.items.map((i) => (i.carriedBy === playerId ? { ...i, carriedBy: null, x: i.homeX, z: i.homeZ } : i)) };
 }

@@ -1,6 +1,7 @@
 // 터치 조작 화면(왼쪽 가상 스틱 · 오른쪽 행동 버튼)과 키보드용 행동 안내.
 // 기기 이름이 아니라 실제 입력으로 터치 모드를 켠다. 터치 노트북은 키보드와 섞어 쓸 수 있다.
 import { STICK_RADIUS, TouchState } from '../input/touch';
+import { touchSeat } from '../input/seat';
 import { iconSvg, type ActionIcon } from './actionIcons';
 
 const CSS = `
@@ -162,6 +163,7 @@ export function createControls(doc: Document): Controls {
   doc.addEventListener('gesturestart', (e) => e.preventDefault());
 
   let lastIcon: ActionIcon | null = null;
+  let lastBtnIcon: ActionIcon | null = null;
   return {
     touch,
     get touchMode() {
@@ -202,9 +204,14 @@ export function createControls(doc: Document): Controls {
       }
       btn.classList.toggle('pressed', touch.actionHeld);
       if (icon !== lastIcon) {
-        btn.innerHTML = iconSvg(icon);
         hintPic.innerHTML = iconSvg(icon);
         lastIcon = icon;
+      }
+      // 터치 손 단추: 관리자 모드에서 2P를 움직이고 있으면 2P의 행동 그림
+      const btnIcon = touchSeat() === 1 && lastIcon2 !== null ? lastIcon2 : icon;
+      if (btnIcon !== lastBtnIcon) {
+        btn.innerHTML = iconSvg(btnIcon);
+        lastBtnIcon = btnIcon;
       }
       hint.classList.toggle('hidden', icon === 'none');
     },

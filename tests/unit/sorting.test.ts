@@ -305,35 +305,67 @@ describe('0장 놀거리: 도토 썰매 수리 돕기', () => {
 });
 
 describe('0장 놀거리: 달아난 루돌프 찾기', () => {
-  it('숨은 루돌프 곁에서 꾹(달래기) → 그 요정을 따라 걷고 → 썰매 앞 고삐 자리 가까이 오면 선다. 둘 다 와야 0장이 끝난다', () => {
+  it('루돌프 곁에서 꾹(달래기) → 누르고 있는 동안만 그 요정 뒤를 천천히 따라 걷고, 떼면 그 자리에 선다 → 썰매 앞 고삐 자리 가까이 오면 선다. 둘 다 와야 0장이 끝난다', () => {
     const sim = new Sim();
     sim.s = { ...fixAllParts(sim.s), crateSorted: true, items: fixAllParts(sim.s).items.map((i) => ({ ...i, sorted: true })) };
     const la = RUDOLPH_LOST.a;
     sim.place('a', la.x + 1.2, la.z, -Math.PI / 2);
     expect(planAction(sim.s, 'a')).toEqual({ kind: 'calm', id: 'a' });
     // 짧게 누르면 그대로
-    sim.hold('a', 0.5);
+    sim.hold('a', 0.4);
     expect(sim.s.rudolphs[0]!.mode).toBe('lost');
-    sim.hold('a', RUDOLPH_FOLLOW.calm + 0.1);
+    // 꾹 누른 채로(손을 떼지 않고) 걸으면 따라온다
+    sim.tick({ a: { actionDown: true, actionHeld: true } });
+    for (let i = 0; i < (RUDOLPH_FOLLOW.calm + 0.1) / DT; i++) sim.tick({ a: { actionHeld: true } });
     expect(sim.s.rudolphs[0]!.mode).toBe('follow');
     expect(sim.count('calm')).toBe(1);
-    // 몇 걸음 걸으면 따라온다(간격을 두고)
-    sim.walk('a', { x: la.x + 5, z: la.z + 3 });
-    for (let i = 0; i < 90; i++) sim.tick();
+    const heldWalk = (to: { x: number; z: number }, sec: number) => {
+      for (let i = 0; i < sec / DT; i++) {
+        const p = sim.s.sewing.players[0]!;
+        const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
+        const k = d < 0.05 ? 0 : Math.min(1, d / (3.6 * DT)) / d;
+        sim.tick({ a: { actionHeld: true, move: groundToScreen({ x: dx * k, z: dz * k }, YAW) } });
+      }
+    };
+    heldWalk({ x: la.x + 4, z: la.z + 2.5 }, 4);
     const r = sim.s.rudolphs[0]!;
     const p = sim.s.sewing.players[0]!;
-    expect(Math.hypot(r.x - la.x, r.z - la.z)).toBeGreaterThan(2);
+    expect(r.mode).toBe('follow');
+    expect(Math.hypot(r.x - la.x, r.z - la.z)).toBeGreaterThan(1.5);
     expect(Math.hypot(r.x - p.x, r.z - p.z)).toBeLessThan(RUDOLPH_FOLLOW.gap + 0.5);
-    // 썰매 앞 고삐 자리로 데려오면 선다
-    sim.place('a', RUDOLPH_HITCH.a.x + 1, RUDOLPH_HITCH.a.z + 1.2, 0);
+    // 손을 떼면 그 자리에 선다(처음 자리로 돌아가지 않는다)
+    const stopAt = { x: r.x, z: r.z };
     sim.tick();
+    expect(sim.s.rudolphs[0]).toMatchObject({ mode: 'lost', leader: null, x: stopAt.x, z: stopAt.z });
+    for (let i = 0; i < 30; i++) sim.tick();
+    expect(sim.s.rudolphs[0]).toMatchObject({ x: stopAt.x, z: stopAt.z });
+    // 다시 곁에서 꾹 → 계속 누른 채 고삐 자리로 데려오면 선다
+    sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a', x: RUDOLPH_HITCH.a.x - 3.5, z: RUDOLPH_HITCH.a.z } : q)) };
+    sim.place('a', RUDOLPH_HITCH.a.x + 0.5, RUDOLPH_HITCH.a.z + 1.5, 0);
+    heldWalk({ x: RUDOLPH_HITCH.a.x + 0.5, z: RUDOLPH_HITCH.a.z + 1.5 }, 1.5);
     expect(sim.s.rudolphs[0]!.mode).toBe('home');
     expect(sim.count('rudolphHome')).toBe(1);
     expect(sim.s.complete).toBe(false); // 한 마리 더
-    sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'b' ? { ...q, mode: 'follow', leader: 'b' } : q)) };
-    sim.place('b', RUDOLPH_HITCH.b.x + 1, RUDOLPH_HITCH.b.z - 1, 0);
+    sim.s = homeRudolphs(sim.s);
     sim.tick();
     expect(sim.s.complete).toBe(true);
+  });
+  it('따라오는 루돌프는 요정보다 천천히 걷고, 너무 멀어지면 그 자리에 선다', () => {
+    const sim = new Sim();
+    const la = RUDOLPH_LOST.a;
+    sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a' } : q)) };
+    sim.place('a', la.x - 2.5, la.z, -Math.PI / 2);
+    const x0 = sim.s.rudolphs[0]!.x;
+    for (let i = 0; i < 1 / DT; i++) sim.tick({ a: { actionHeld: true, move: groundToScreen({ x: -1, z: 0 }, YAW) } });
+    const r = sim.s.rudolphs[0]!;
+    const p = sim.s.sewing.players[0]!;
+    expect(x0 - r.x).toBeGreaterThan(0.3);
+    expect(x0 - r.x).toBeLessThanOrEqual(RUDOLPH_FOLLOW.speed + 0.05); // 1초에 이만큼만
+    expect(la.x - 2.5 - p.x).toBeGreaterThan(x0 - r.x); // 요정이 더 빨리 간다
+    // 멀리 떨어지면(놓치면) 그 자리에 선다
+    sim.place('a', r.x - RUDOLPH_FOLLOW.lose - 1, r.z, -Math.PI / 2);
+    sim.tick({ a: { actionHeld: true } });
+    expect(sim.s.rudolphs[0]!.mode).toBe('lost');
   });
   it('데려오던 요정이 나가면 루돌프는 그 자리에 다시 숨는다', async () => {
     const { dropAllOf } = await import('../../src/core/sorting');

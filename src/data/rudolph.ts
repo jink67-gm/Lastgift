@@ -1,6 +1,6 @@
 // 루돌프(순록 두 마리, 사용자가 붙인 이름). Quaternius Stag(CC0) 모델, 코가 빨갛게 빛난다.
 // 인트로: 마법 빛 줄기로 썰매에 이어져 날다가 불시착 때 줄기가 끊어져 광장 둘레로 달아난다.
-// 0장: 달아난 두 마리를 찾아 달래고(꾹) 썰매 앞까지 데려온다(요정 뒤를 따라 걷는다).
+// 0장: 달아난 두 마리 곁에서 꾹 누르면 달래지고, 계속 누르고 있는 동안 요정 뒤를 천천히 따라 걷는다(떼면 그 자리에 선다) → 썰매 앞까지.
 // 5장: 쉬는 동안 광장 동쪽 눈밭에서 풀을 뜯는다 → 고삐를 매면 썰매 앞에 선다. 6장·끝 장면엔 매인 채.
 import { SLEIGH } from './plaza';
 
@@ -13,10 +13,10 @@ export const RUDOLPH_HITCH: Record<RudolphId, { x: number; z: number; facing: nu
   b: { x: SLEIGH.x + 7.1, z: SLEIGH.z - 1.1, facing: Math.PI / 2 },
 };
 
-/** 0장: 불시착 때 달아나 숨은 곳(a = 서쪽 눈사람 너머, b = 북쪽 공방 옆) */
+/** 0장: 불시착 때 달아나 멈춘 곳(2026-12-04 사용자 결정: 썰매에서 떨어진 트리 왼쪽 옆 · 트리 앞) */
 export const RUDOLPH_LOST: Record<RudolphId, { x: number; z: number; facing: number }> = {
-  a: { x: -12.4, z: -5.6, facing: -2.2 },
-  b: { x: -1.2, z: -12.6, facing: 2.6 },
+  a: { x: -5.2, z: -0.6, facing: -2.0 },
+  b: { x: -2.0, z: 4.8, facing: -2.6 },
 };
 
 /** 5장: 쉬며 풀을 뜯는 곳(광장 동쪽 눈밭) */
@@ -28,5 +28,8 @@ export const RUDOLPH_GRAZE: Record<RudolphId, { x: number; z: number; facing: nu
 /** 판정 반지름 · 손 닿는 거리(몸 가운데에서) */
 export const RUDOLPH_R = 1.0;
 export const RUDOLPH_REACH = 1.9;
-/** 0장: 달래기(꾹) 시간 · 따라오는 거리 · 빠르기 · 고삐 자리에 다 왔다고 보는 거리 */
-export const RUDOLPH_FOLLOW = { calm: 1.8, gap: 2.2, speed: 3.4, home: 3.0 };
+/**
+ * 0장(2026-12-04 사용자 결정: E·손 단추를 계속 누르고 있어야 따라온다, 요정과 빠르기가 달라도 천천히 걷는다):
+ * 달래기(꾹) 시간 · 따라오는 거리 · 걷는 빠르기 · 고삐 자리에 다 왔다고 보는 거리 · 이보다 멀어지면 놓친다
+ */
+export const RUDOLPH_FOLLOW = { calm: 1.0, gap: 2.2, speed: 1.3, home: 3.0, lose: 7.0 };
