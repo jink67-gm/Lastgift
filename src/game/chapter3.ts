@@ -44,6 +44,8 @@ import { createOffscreenMarks } from '../ui/offscreen';
 import { createSettingsUi } from '../ui/settings';
 import { toSewingInput } from './chapter2';
 import { storyFor, type StoryOptions } from './story';
+import { createCinemaPlayer } from '../ui/cinemaPlayer';
+import type { Storybook } from '../ui/storybook';
 
 const testParams = new URLSearchParams(location.search);
 const CAMERA_PITCH = (testParams.has('test') && testParams.get('pitch') ? Number(testParams.get('pitch')) : 30) * (Math.PI / 180);
@@ -205,14 +207,24 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
   });
   const marks = createOffscreenMarks(document, PLAYERS.length);
 
+  const hadSave = new CheckpointStore(browserStorage()).load(sto.roomId) !== null;
   const makeRun = () => new LocalRun(new CheckpointStore(browserStorage()), hud, sto.roomId, 'p0', sto.story ? undefined : chapter3Checkpoint(sto.roomId));
   const run: TeamRun = net ? net.bindRun(hud, makeRun) : makeRun();
   run.attachVisibility(document);
   run.onEffect((e) => {
     if (e.type === 'retry') state = createChapter3(PLAYERS, run.state.seed);
   });
-  run.dispatch({ type: 'start', at: performance.now() });
-  if (run.state.phase === 'cutscene') run.dispatch({ type: 'cutsceneDone', at: performance.now() });
+  // 장 시작 영상(사용자가 준 그림 애니메이션: 민재가 바람 빠진 낡은 공을 차다 주저앉아 끌어안고 → 요정 둘이 리본 묶은 새 축구공을 든다).
+  // 이야기 모드는 이 시도에서 3장에 처음 들어올 때만, ?chapter=3은 저장이 없을 때만, 시험은 &intro일 때만. 못 틀면 바로 놀이
+  const wantStory = sto.story ? !sto.introSeen(run.state.runId, 3) && (!params.has('test') || params.has('intro')) : !hadSave && (!params.has('test') || params.has('intro'));
+  const noBook = (): Storybook => ({ update: () => true, t: 0, skip() {}, dispose() {} });
+  let story: Storybook | null = wantStory ? createCinemaPlayer(document, 'intro3', noBook) : null;
+  if (story) sto.markIntro(run.state.runId, 3);
+  const begin = () => {
+    run.dispatch({ type: 'start', at: performance.now() });
+    if (run.state.phase === 'cutscene') run.dispatch({ type: 'cutsceneDone', at: performance.now() });
+  };
+  if (!story) begin();
   state = createChapter3(PLAYERS, run.state.seed);
   // 여러 기기: 끊긴 요정은 멈추고 공을 그 자리에 놓는다 / 참가자는 방장 사건으로 소리·연출을 시작한다
   // 플레이 기록(장별 조작 시간·FPS·기기) + FPS 표시
@@ -324,6 +336,17 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
     const frame = Math.min(raw, 0.25);
     acc += frame;
     run.frame(now);
+    if (story) {
+      if (guest) net!.sendIntent(IDLE_INTENT);
+      if (story.update(raw)) {
+        story.dispose();
+        story = null;
+        begin();
+        last = performance.now();
+        acc = 0;
+      }
+      return;
+    }
     const live = run.canPlay;
     const i1 = mergeIntents(k1.sample(), controls.touch.sample());
     if (guest) {
@@ -913,6 +936,8 @@ export function startChapter3(models: Models, opts?: StoryOptions): void {
       run: () => ({ ...run.state }),
       playLog: () => meter.current(),
       ending: () => ending,
+      story: () => (story ? story.t : null),
+      skipStory: () => story?.skip(),
       /** 시험(여러 기기 이어 붙이기): 방장이 이 장을 바로 마친 것으로(사건을 참가자에게도 보낸다) */
       debugWin: () => {
         const e = { type: 'complete' } as Ch3Event;

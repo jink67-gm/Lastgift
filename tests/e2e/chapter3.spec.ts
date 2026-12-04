@@ -119,3 +119,21 @@ test('3장 끝 장면: 민재가 나와 콩이를 맞고, 장갑에 볼을 비�
   await expect(page.locator('body')).toHaveClass(/cutscene/);
   expect(errors).toEqual([]);
 });
+
+test('3장 시작 영상(그림 애니메이션): 그동안 놀이는 멈춰 있고, 건너뛰면 바로 플레이', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?chapter=3&test&intro&quality=low&noshadow');
+  await page.waitForFunction(() => !!(window as unknown as { __lastgift?: { ch3?: unknown } }).__lastgift?.ch3, null, { timeout: 30_000 });
+  await expect(page.locator('#storybook[data-kind="video"]')).toBeVisible();
+  const story = () => page.evaluate(() => (window as unknown as { __lastgift: { story(): number | null } }).__lastgift.story());
+  await expect.poll(story, { timeout: 15_000 }).toBeGreaterThan(0.5);
+  const phase = () => page.evaluate(() => (window as unknown as { __lastgift: { run(): { phase: string } } }).__lastgift.run().phase);
+  expect(await phase()).toBe('lobby');
+  await page.locator('#storybook button').click();
+  await expect.poll(story).toBeNull();
+  await expect(page.locator('#storybook')).toHaveCount(0);
+  expect(await phase()).toBe('play');
+  expect(errors).toEqual([]);
+});
