@@ -19,71 +19,125 @@ export interface GrandTree {
 /** 가지 줄기 모양(길이 1): 밑동에서 조금 올라가다 끝이 처진다 */
 const stemY = (u: number, droop: number) => 0.16 * u - droop * u * u;
 
-/** 솔잎 다발 하나(+y 방향으로 뻗은 납작한 뿔, 밑동 어둡고 끝은 밝다) */
-function sprig(len: number, r: number, dark: THREE.Color, light: THREE.Color): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(r, len, 3, 1, true);
-  g.translate(0, len / 2, 0);
-  g.scale(1, 1, 0.45); // 납작하게(가지는 평평하게 펼쳐진다)
-  const p = g.attributes.position!;
-  const c = new Float32Array(p.count * 3), col = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const k = p.getY(i) / len;
-    col.copy(dark).lerp(light, Math.pow(k, 1.4));
-    c.set([col.r, col.g, col.b], i * 3);
+/**
+ * 전나무 가지 그림(투명 바탕): 가운데 잔가지에서 양옆으로 작은 가지가 앞으로 비스듬히 뻗고, 가지마다 짧은 솔잎이 촘촘히 난다.
+ * 안쪽은 짙은 초록, 끝은 연둣빛 새순. 왼쪽(u=0)이 줄기 쪽, 오른쪽(u=1)이 가지 끝.
+ */
+let sprayTex: THREE.Texture | null = null;
+function sprayTexture(): THREE.Texture | null {
+  if (sprayTex || typeof document === 'undefined') return sprayTex;
+  const W = 512, H = 256;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d')!;
+  const r = rng(4242);
+  const cy = H / 2;
+  const greens = (k: number) => {
+    // k: 0 = 안쪽(짙게) → 1 = 끝(연둣빛)
+    const h = 140 - k * 30 + (r() - 0.5) * 10, s = 38 + k * 14, l = 16 + k * 24 + (r() - 0.5) * 6;
+    return `hsl(${h},${s}%,${l}%)`;
+  };
+  const needles = (x0: number, y0: number, ang: number, len: number, k0: number, dens: number, nl: number) => {
+    // 가지 한 줄을 따라 양옆 솔잎
+    const n = Math.round(len / dens);
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const x = x0 + Math.cos(ang) * len * t, y = y0 + Math.sin(ang) * len * t;
+      const k = Math.min(1, k0 + t * (1 - k0) * 0.9);
+      const L = nl * (1 - t * 0.35) * (0.8 + r() * 0.4);
+      for (const sd of [-1, 1]) {
+        const a = ang + sd * (0.75 + r() * 0.35);
+        g.strokeStyle = greens(k);
+        g.lineWidth = 3.2 - t * 1.2;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L);
+        g.stroke();
+      }
+    }
+    // 끝 새순 다발
+    const ex = x0 + Math.cos(ang) * len, ey = y0 + Math.sin(ang) * len;
+    for (let j = 0; j < 5; j++) {
+      const a = ang + (j - 2) * 0.28;
+      g.strokeStyle = greens(1);
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.moveTo(ex, ey);
+      g.lineTo(ex + Math.cos(a) * nl * 0.8, ey + Math.sin(a) * nl * 0.8);
+      g.stroke();
+    }
+  };
+  g.lineCap = 'round';
+  // 옆 가지(앞으로 비스듬히, 끝으로 갈수록 짧게): 먼저 그려 뒤에 깔린다
+  for (let x = 30; x < W - 70; x += 26 + r() * 8) {
+    const u = x / W;
+    const len = (H * 0.46) * (1 - u * 0.55) * (0.8 + r() * 0.25);
+    for (const sd of [-1, 1]) {
+      const ang = sd * (0.85 + r() * 0.25);
+      g.strokeStyle = '#4a3524';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(x, cy);
+      g.lineTo(x + Math.cos(ang) * len, cy + Math.sin(ang) * len);
+      g.stroke();
+      needles(x, cy, ang, len, 0.15 + u * 0.4, 6.5, 17);
+    }
   }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  g.deleteAttribute('uv');
-  return g;
+  // 가운데 잔가지 + 솔잎
+  g.strokeStyle = '#4a3524';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(0, cy);
+  g.lineTo(W - 10, cy);
+  g.stroke();
+  needles(0, cy, 0, W - 24, 0.1, 6, 20);
+  sprayTex = new THREE.CanvasTexture(cv);
+  sprayTex.colorSpace = THREE.SRGBColorSpace;
+  sprayTex.anisotropy = 4;
+  return sprayTex;
 }
 
-/** 가지 하나의 모양(+x로 길이 1). 가운데 줄기 + 양옆 솔잎 다발 + 끝 다발. 위아래 두 겹으로 풍성하게 */
+/**
+ * 가지 하나의 모양(+x로 길이 1): 가지 그림을 붙인 판 몇 장이 줄기 모양(위로 뻗다 처짐)을 따라 휘고, 서로 비스듬히 겹쳐 풍성하다.
+ * 줄기 쪽은 어둡게(정점 색), 끝은 밝게.
+ */
 function boughGeometry(droop: number, seed: number, low = false): THREE.BufferGeometry {
   const r = rng(seed);
   const parts: THREE.BufferGeometry[] = [];
-  const dark = new THREE.Color('#1f4d33'), mid = new THREE.Color('#337f52'), tip = new THREE.Color('#78b86c');
-  // 줄기
-  const stemPts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 4; i++) stemPts.push(new THREE.Vector3(i / 4, stemY(i / 4, droop), 0));
-  const stem = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(stemPts), 4, 0.025, 3, false);
-  {
-    const p = stem.attributes.position!, c = new Float32Array(p.count * 3);
-    const brown = new THREE.Color('#4a3524');
-    for (let i = 0; i < p.count; i++) c.set([brown.r, brown.g, brown.b], i * 3);
-    stem.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    stem.deleteAttribute('uv');
-  }
-  parts.push(stem);
-  const q = new THREE.Quaternion(), m = new THREE.Matrix4(), e = new THREE.Euler();
-  const n = low ? 7 : 10;
-  for (let j = 0; j < n; j++) {
-    const u = 0.1 + (j / (n - 1)) * 0.84;
-    const y = stemY(u, droop);
-    const slope = Math.atan(0.16 - 2 * droop * u);
-    const len = 0.32 * (1 - u * 0.4) + r() * 0.05;
-    const rad = 0.065 * (1 - u * 0.3);
-    for (const side of [-1, 1]) {
-      for (const layer of low ? [0] : [0, 1]) {
-        const g = sprig(len * (layer ? 0.8 : 1), rad, dark, layer ? tip : mid);
-        // +y를 앞(+x)·옆(±z)으로 눕히고 조금 아래로
-        e.set(side * (0.55 + r() * 0.25) * (layer ? 0.8 : 1), 0, -Math.PI / 2 + slope * 0.8 + 0.5 - (layer ? 0.15 : 0.35) - r() * 0.15, 'YXZ');
-        q.setFromEuler(e);
-        // 옆으로 벌리기: z축 쪽으로 기울인다
-        const spread = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), side * (0.9 + r() * 0.35) * (layer ? 0.75 : 1));
-        q.premultiply(spread);
-        m.compose(new THREE.Vector3(u, y + (layer ? 0.035 : -0.01), 0), q, new THREE.Vector3(1, 1, 1));
-        g.applyMatrix4(m);
-        parts.push(g);
-      }
+  // [폭, 비틀기(x축), 위아래, 시작 u, 길이 배율]
+  const cards: [number, number, number, number, number][] = low
+    ? [[0.62, 0, 0, 0, 1], [0.5, 1.1, 0.02, 0.18, 0.82]]
+    : [[0.62, 0, 0, 0, 1], [0.5, 0.95, 0.025, 0.15, 0.85], [0.5, -0.95, 0.02, 0.22, 0.8], [0.42, 0.25, 0.06, 0.4, 0.62]];
+  const col = new THREE.Color();
+  for (const [w, roll, dy, u0, k] of cards) {
+    const seg = 8;
+    const geo = new THREE.PlaneGeometry(1, w, seg, 2);
+    geo.rotateX(-Math.PI / 2); // 눕힌 판(y가 위)
+    geo.rotateX(roll + (r() - 0.5) * 0.2);
+    const p = geo.attributes.position!;
+    const c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const u = u0 + (p.getX(i) + 0.5) * k; // 0..1 줄기를 따라
+      const z = p.getZ(i), y = p.getY(i);
+      // 가장자리는 조금 아래로 처진다(가지가 둥글게 덮는다)
+      const across = Math.abs(z) / (w / 2);
+      p.setXYZ(i, u, stemY(u, droop) + y + dy - across * across * 0.06 * (0.4 + u), z * (0.75 + 0.35 * u));
+      const shade = 0.55 + 0.45 * Math.min(1, u * 1.2);
+      col.setRGB(shade, shade, shade);
+      c.set([col.r, col.g, col.b], i * 3);
     }
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    geo.computeVertexNormals();
+    // 법선은 위쪽으로 기울여 판이 고르게 밝게(투명 판끼리 얼룩지지 않게)
+    const n = geo.attributes.normal!;
+    for (let i = 0; i < n.count; i++) {
+      const v = new THREE.Vector3(n.getX(i), Math.abs(n.getY(i)) + 1.2, n.getZ(i)).normalize();
+      n.setXYZ(i, v.x, v.y, v.z);
+    }
+    parts.push(geo);
   }
-  // 끝 다발(앞으로)
-  const end = sprig(0.3, 0.08, mid, tip);
-  e.set(0, 0, -Math.PI / 2 + Math.atan(0.16 - 2 * droop) * 0.9);
-  end.applyMatrix4(m.compose(new THREE.Vector3(0.94, stemY(0.94, droop), 0), q.setFromEuler(e), new THREE.Vector3(1, 1, 1)));
-  parts.push(end);
-  const geo = mergeGeometries(parts)!;
-  geo.computeVertexNormals();
-  return geo;
+  return mergeGeometries(parts)!;
 }
 
 /** 가지 윗면에 얹힌 눈(줄기를 따라 납작한 덩어리 몇 개) */
@@ -93,7 +147,7 @@ function boughSnowGeometry(droop: number): THREE.BufferGeometry {
     const u = 0.32 + j * 0.2;
     const s = new THREE.SphereGeometry(1, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2);
     const k = 1.15 - j * 0.15;
-    s.scale(0.13 * k, 0.045 * k, 0.17 * k);
+    s.scale(0.15 * k, 0.04 * k, 0.24 * k);
     s.translate(u, stemY(u, droop) + 0.045, 0);
     s.deleteAttribute('uv');
     parts.push(s);
@@ -222,15 +276,25 @@ export function createGrandTree(opts: { height: number; baseR: number; bottom: n
       boughs.push({ m, kind, y, yaw, len });
     }
   }
+  const spray = sprayTexture();
+  const foliage = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: spray,
+    color: spray ? '#ffffff' : '#2b6a45',
+    alphaTest: spray ? 0.42 : 0,
+    roughness: 0.85,
+    side: THREE.DoubleSide,
+    emissive: '#08160e',
+  });
   const tint = new THREE.Color();
   droops.forEach((_, kind) => {
     const list = boughs.filter((b) => b.kind === kind);
-    const im = new THREE.InstancedMesh(boughGeos[kind]!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, emissive: '#0b1d12' }), list.length);
+    const im = new THREE.InstancedMesh(boughGeos[kind]!, foliage, list.length);
     const sm = new THREE.InstancedMesh(snowGeos[kind]!, new THREE.MeshStandardMaterial({ color: '#f5f8fd', roughness: 1, emissive: '#151b27' }), list.length);
     let ns = 0;
     list.forEach((b, i) => {
       im.setMatrixAt(i, b.m);
-      im.setColorAt(i, tint.setHSL(0.36 + (rand() - 0.5) * 0.03, 0.9, 0.85 + rand() * 0.3));
+      { const v = 0.72 + rand() * 0.26; im.setColorAt(i, tint.setRGB(v * (0.95 + rand() * 0.08), v, v * (0.92 + rand() * 0.1))); }
       if (rand() < 0.62) sm.setMatrixAt(ns++, b.m);
     });
     sm.count = ns;
