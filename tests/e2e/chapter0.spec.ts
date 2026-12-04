@@ -328,13 +328,13 @@ test('0장 놀거리: 실제 키로 눈더미를 파고, 노점을 흔들고, �
   await page.waitForTimeout(300);
   await press(page, 'p1');
   expect(count(await evs(page), 'bell')).toBe(1);
-  // 축구공은 다가가면 달아난다
+  // 축구공은 달아나지 않는다: 곁에 가면 그대로 있고 바로 집힌다
   const ball0 = (await st2()).items.find((i) => i.id === 'ball')!;
   await place('p1', -8, 10, 0);
-  await place('p0', ball0.x - 1.2, ball0.z, Math.PI / 2);
-  await expect.poll(async () => count(await evs(page), 'roll')).toBe(1);
-  await page.waitForTimeout(1200);
-  const ball1 = (await st2()).items.find((i) => i.id === 'ball')!;
-  expect(Math.hypot(ball1.x - ball0.x, ball1.z - ball0.z)).toBeGreaterThan(2.5);
+  await place('p0', ball0.x - 0.8, ball0.z, Math.PI / 2);
+  await page.waitForTimeout(800);
+  expect(count(await evs(page), 'roll')).toBe(0);
+  await press(page, 'p0');
+  await expect.poll(async () => (await st2()).items.find((i) => i.id === 'ball')!.carriedBy).toBe('p0');
   expect(errors).toEqual([]);
 });

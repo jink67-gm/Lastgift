@@ -6,7 +6,7 @@ import { benchAlignment, gripPos, type SewingInput } from '../../src/core/sewing
 import { createSorting, fixAllParts, homeRudolphs, onIce, planAction, revealAll, step, type SortEvent, type SortState } from '../../src/core/sorting';
 import { overlaps } from '../../src/core/collision';
 import { RUDOLPH_FOLLOW, RUDOLPH_HITCH, RUDOLPH_LOST } from '../../src/data/rudolph';
-import { BELL, CH0, COLLECT, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, ROLL, RUG_CRATE, RUG_SLOTS, SHAKE, SNOW_SOURCES, SNOW_REACH, THROW } from '../../src/data/chapter0';
+import { BELL, CH0, COLLECT, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, RUG_CRATE, RUG_SLOTS, SHAKE, SNOW_SOURCES, SNOW_REACH, THROW } from '../../src/data/chapter0';
 import { PLAZA_R, SNOWMAN } from '../../src/data/plaza';
 
 const DT = 1 / 60;
@@ -240,25 +240,15 @@ describe('0장 놀거리: 찾기를 다양하게', () => {
     expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'pencils' });
   });
 
-  it('축구공은 다가가면 굴러 달아나고(두 번), 그 뒤에는 잡힌다. 굴러가는 중에는 집지 못한다', () => {
+  it('축구공은 달아나지 않고 다가가면 바로 집힌다(2026-12-04 사용자 결정)', () => {
     const sim = new Sim();
     sim.s = createSorting(['a', 'b']);
     sim.place('b', -8, 9, 0);
-    for (let n = 0; n < ROLL.flees; n++) {
-      const b = sim.item('ball');
-      sim.place('a', b.x - 1.2, b.z, Math.PI / 2);
-      sim.tick();
-      expect(sim.count('roll')).toBe(n + 1);
-      expect(planAction(sim.s, 'a').kind).not.toBe('pick');
-      for (let i = 0; i < 70; i++) sim.tick();
-      const after = sim.item('ball');
-      expect(near(after, b)).toBeGreaterThan(ROLL.dist * 0.9);
-      expect(Math.hypot(after.x, after.z)).toBeLessThan(14.5);
-    }
     const b = sim.item('ball');
     sim.place('a', b.x - 0.8, b.z, Math.PI / 2);
-    sim.tick();
-    expect(sim.count('roll')).toBe(ROLL.flees);
+    for (let i = 0; i < 30; i++) sim.tick();
+    expect(sim.count('roll')).toBe(0);
+    expect(near(sim.item('ball'), b)).toBeLessThan(0.01);
     expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'ball' });
   });
 

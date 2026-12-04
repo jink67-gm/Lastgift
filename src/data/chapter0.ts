@@ -80,7 +80,8 @@ export const SHAKE = {
   drop: { x: STALL.x + STALL_DIR.x * 2.3, z: STALL.z + STALL_DIR.z * 2.3 },
 };
 /** 축구공은 요정이 다가오면(FLEE_R) 데굴데굴 굴러 달아난다. ROLL.flees번 달아나면 지쳐 선다. 두 요정이 둘러싸면(다른 요정이 공 corner m 안) 안 달아난다 */
-export const ROLL = { item: 'ball', fleeR: 1.7, corner: 2.6, dist: 3.4, sec: 0.85, flees: 2 };
+// 2026-12-04 사용자: 「축구공이 눈에 파묻혀서 굴러다니고 난리야. 그냥 굴러다니지말고 바로 집을 수 있게」 → 달아나지 않는다(flees 0)
+export const ROLL = { item: 'ball', fleeR: 1.7, corner: 2.6, dist: 3.4, sec: 0.85, flees: 0 };
 
 /**
  * 썰매 부품(도토에게 가져다주면 마법으로 날아가 썰매 옆 눈밭에 나란히 놓인다, 2026-12-04 사용자 결정).

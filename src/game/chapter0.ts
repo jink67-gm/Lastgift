@@ -302,8 +302,6 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const slideFrom = new Map<string, { x: number; z: number; yaw?: number }>();
   /** 반응이 시작된 때(elapsed): 눈사람·트리·도토·산타·요정·노점 흔들림, 떨어지는 색연필, 튀어나온 스케치북, 고친 부품 */
   const react = new Map<string, number>();
-  const ballSpin = new THREE.Quaternion();
-  const ballLast = { x: NaN, z: NaN };
   // 도토 곁 고리(부품을 든 요정이 있을 때) · 남은 부품 고리(선물·재봉틀을 다 모으고 부품만 남으면)
   const dotoRing = createTargetRing();
   dotoRing.scale.setScalar(1.8);
@@ -711,14 +709,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         }
       }
     } else if (it.id === 'ball') {
-      // 굴러가면 구른 거리만큼 돈다
-      if (!Number.isNaN(ballLast.x)) {
-        const dx = it.x - ballLast.x, dz = it.z - ballLast.z, d = Math.hypot(dx, dz);
-        if (d > 1e-4 && d < 1) ballSpin.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(dz / d, 0, -dx / d), d / 0.2));
-      }
-      ballLast.x = it.x;
-      ballLast.z = it.z;
-      v.quaternion.copy(ballSpin);
+      // 공은 굴러다니지 않고 눈 위에 바로 놓인다(원점이 공 바닥이라 돌리면 땅속으로 파묻혔다) → 늘 바로 선 채
+      v.rotation.set(0, v.rotation.y, 0);
     } else if (it.part && it.sorted) {
       // 건넨 부품: 도토가 받아 마법으로 띄워 보내면 높이 날아가 썰매 옆 눈밭에 나란히 내려앉는다(1초)
       const q = PARTS.find((p) => p.id === it.id)!;
