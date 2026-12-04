@@ -9,7 +9,11 @@ import * as THREE from 'three';
 import type { GiftKind } from '../data/gifts';
 
 /** 선물 크기(배, 0장 요정 크기 1.2 기준) */
-const GIFT_SCALE: Record<GiftKind, number> = { sketchbook: 0.95, pencils: 0.9, ball: 0.8, repair: 0.9, sewing: 1 };
+/**
+ * 선물 배율. 축구공(2026-12-04 사용자: 「민재 크기랑 비율 맞춰서」): 게임 1단위 ≈ 41 cm, 민재 키 3.3단위 ≈ 1.35 m(8~9살).
+ * 어린이 축구공(4호) 지름 약 20.5 cm ≈ 0.50단위 → 모델 공 지름 0.4 × 1.25. (이전 0.8배는 지름 13 cm, 야구공만 했다)
+ */
+const GIFT_SCALE: Record<GiftKind, number> = { sketchbook: 0.95, pencils: 0.9, ball: 1.25, repair: 0.9, sewing: 1 };
 export function giftScale(kind: GiftKind, elfScale: number): number {
   return (GIFT_SCALE[kind] * elfScale) / 1.2;
 }

@@ -43,7 +43,7 @@ describe('손 위에 얹기', () => {
     expect(v.position.toArray()).toEqual([1, 1, 0]);
   });
   it('선물 크기는 요정 크기에 비례', () => {
-    expect(giftScale('ball', 1.2)).toBeCloseTo(0.8);
-    expect(giftScale('ball', 1)).toBeCloseTo(0.8 / 1.2);
+    expect(giftScale('ball', 1.2)).toBeCloseTo(1.25);
+    expect(giftScale('ball', 1)).toBeCloseTo(1.25 / 1.2);
   });
 });
