@@ -86,6 +86,14 @@ async function press(page: Page, pid: Pid) {
   await page.keyboard.press(KEYS[pid].act);
   await page.waitForTimeout(120);
 }
+/** 행동 키를 꾹 누른다(마법 동작은 HOLD.sec초를 채워야 한 번, 눈뭉치는 누른 만큼 멀리) */
+async function longPress(page: Page, pids: Pid[], until: () => Promise<boolean>, maxMs = 20_000) {
+  for (const pid of pids) await page.keyboard.down(KEYS[pid].act);
+  const t0 = Date.now();
+  while (!(await until()) && Date.now() - t0 < maxMs) await page.waitForTimeout(100);
+  for (const pid of pids) await page.keyboard.up(KEYS[pid].act);
+  await page.waitForTimeout(120);
+}
 /** 선물 옆까지 걸어가 집고, 경로를 따라가 마지막 지점에서 표식 쪽을 보고 놓는다 */
 async function bring(page: Page, pid: Pid, itemId: string, path: { x: number; z: number }[], mark: { x: number; z: number }, tol = 0.25) {
   const it = (await st(page)).items.find((i) => i.id === itemId)!;
@@ -277,21 +285,22 @@ test('0장 놀거리: 실제 키로 눈더미를 파고, 노점을 흔들고, �
     page.evaluate(([id, x, z, f]) => (window as unknown as { __lastgift: { debugPlace(i: string, x: number, z: number, f: number): void } }).__lastgift.debugPlace(id as string, x as number, z as number, f as number), [id, x, z, f] as const);
   type S2 = S & { dig: number; shake: number; snowballs: string[] };
   const st2 = () => st(page) as Promise<S2>;
-  // 눈더미 파기: 둘이 번갈아
+  // 눈더미 파기: 짧게 누르면 아무 일도 없다 → 둘이 함께 꾹 누른다
   await place('p0', 9.0, 8.4, Math.PI / 2);
   await place('p1', 11.3, 7.6, -Math.PI / 2);
   await page.waitForTimeout(300);
-  for (let k = 0; k < 2; k++) {
-    await press(page, 'p0');
-    await press(page, 'p1');
-  }
-  await expect.poll(async () => (await st2()).dig).toBe(0);
+  const dig0 = (await st2()).dig;
+  await press(page, 'p0');
+  await page.waitForTimeout(300);
+  expect((await st2()).dig).toBe(dig0);
+  await longPress(page, ['p0', 'p1'], async () => (await st2()).dig === 0);
+  expect((await st2()).dig).toBe(0);
   expect(count(await evs(page), 'revealed')).toBe(1);
   // 노점 흔들기 → 색연필 통이 떨어진다
   await place('p0', -11.0, 3.2, -Math.PI / 2);
   await page.waitForTimeout(300);
-  for (let k = 0; k < 3; k++) await press(page, 'p0');
-  await expect.poll(async () => (await st2()).shake).toBe(0);
+  await longPress(page, ['p0'], async () => (await st2()).shake === 0);
+  expect((await st2()).shake).toBe(0);
   // 부품(나사)을 들고 도토에게
   await place('p0', 10.5, 3.6, Math.PI / 2);
   await page.waitForTimeout(300);
@@ -304,11 +313,14 @@ test('0장 놀거리: 실제 키로 눈더미를 파고, 노점을 흔들고, �
   // 눈뭉치: 트리 서남쪽 눈더미에서 뭉쳐 눈사람에게
   await place('p0', -6.6, 6.0, 0);
   await page.waitForTimeout(300);
-  await press(page, 'p0');
+  await longPress(page, ['p0'], async () => (await st2()).snowballs.includes('p0'));
   expect((await st2()).snowballs).toEqual(['p0']);
   await place('p0', -9.4, -4.6, Math.PI);
   await page.waitForTimeout(300);
-  await press(page, 'p0');
+  // 꾹 눌러 힘을 모았다가 떼면 던진다(3 m 앞 눈사람)
+  await page.keyboard.down(KEYS.p0.act);
+  await page.waitForTimeout(500);
+  await page.keyboard.up(KEYS.p0.act);
   await expect.poll(async () => (await evs(page)).filter((e) => e.type === 'throw').map((e) => e.target)).toEqual(['snowman']);
   // 트리 종
   await place('p1', 0, 3.6, Math.PI);

@@ -23,6 +23,20 @@ export function inCollect(p: { x: number; z: number }, margin = 0): boolean {
   return Math.abs(a) <= COLLECT.ha - margin && Math.abs(b) <= COLLECT.hb - margin;
 }
 
+/** 깔개 좌표(a: 긴 쪽, b: 짧은 쪽, b<0이 사진기 쪽) → 광장 좌표 */
+export function onRug(a: number, b: number): { x: number; z: number } {
+  const sy = Math.sin(COLLECT.yaw), cy = Math.cos(COLLECT.yaw);
+  return { x: COLLECT.x + a * sy + b * cy, z: COLLECT.z + a * cy - b * sy };
+}
+/** 깔개 두께(화면): 깔개 위 물건은 이만큼 띄운다(얇은 스케치북이 깔개 밑으로 묻혔다) */
+export const RUG_Y = 0.045;
+/**
+ * 가지런히(2026-12-04 사용자 결정): 깔개에 놓은 선물은 앞줄(사진기 쪽) 네 자리에 한 줄로 선다.
+ * 재봉틀 상자는 뒷줄(트리 쪽) 가운데에 깔개와 나란히 놓인다.
+ */
+export const RUG_SLOTS: readonly { x: number; z: number }[] = [-1.6, -0.55, 0.55, 1.6].map((a) => onRug(a, -0.62));
+export const RUG_CRATE = { ...onRug(0, 0.45), yaw: COLLECT.yaw };
+
 export interface SortGiftDef {
   id: string;
   kind: GiftKind;
@@ -48,7 +62,7 @@ export const SORT_GIFTS: readonly SortGiftDef[] = [
  * 0장 놀거리(2026-12-03 사용자 결정: 선물만 모으고 바로 1장 가니 어색 → 찾기를 다양하게 · 광장 자유 놀이 · 도토 썰매 수리 돕기). 모두 글 없이.
  */
 /** 스케치북은 눈더미에 묻혔다: 곁에서 행동을 DIG.need번(둘이 파면 두 배 빠르다) → 드러난다 */
-export const DIG = { item: 'sketchbook', x: 10.2, z: 8.4, r: 0.75, reach: 1.5, need: 4, out: { x: 9.0, z: 9.3 } };
+export const DIG = { item: 'sketchbook', x: 10.2, z: 8.4, r: 0.75, reach: 1.5, need: 3, out: { x: 9.0, z: 9.3 } };
 /** 노점 앞면 방향(광장 가운데 쪽) */
 const STALL = PLAZA_DRESSING.stall;
 const STALL_DIR = { x: -STALL.x / Math.hypot(STALL.x, STALL.z), z: -STALL.z / Math.hypot(STALL.x, STALL.z) };
@@ -59,7 +73,7 @@ export const SHAKE = {
   x: STALL.x + STALL_DIR.x * 1.75,
   z: STALL.z + STALL_DIR.z * 1.75,
   reach: 1.2,
-  need: 3,
+  need: 2,
   /** 차양 위(화면용 높이 y) */
   top: { x: STALL.x + STALL_DIR.x * 0.35, z: STALL.z + STALL_DIR.z * 0.35, y: 2.08 },
   /** 떨어지는 곳 */
@@ -68,13 +82,16 @@ export const SHAKE = {
 /** 축구공은 요정이 다가오면(FLEE_R) 데굴데굴 굴러 달아난다. ROLL.flees번 달아나면 지쳐 선다. 두 요정이 둘러싸면(다른 요정이 공 corner m 안) 안 달아난다 */
 export const ROLL = { item: 'ball', fleeR: 1.7, corner: 2.6, dist: 3.4, sec: 0.85, flees: 2 };
 
-/** 썰매 부품(도토에게 가져다주면 고친다). mount: 고친 뒤 썰매에 붙는 자리(화면용, y 높이) */
+/**
+ * 썰매 부품(도토에게 가져다주면 마법으로 날아가 썰매 옆 눈밭에 나란히 놓인다, 2026-12-04 사용자 결정).
+ * mount: 놓이는 자리(썰매 앞쪽(사진기 쪽) 옆 눈밭, 도토와 산타 사이 한 줄, y 높이는 화면용)
+ */
 export type PartKind = 'bolt' | 'lantern' | 'runner';
 export interface PartDef { id: string; kind: PartKind; x: number; z: number; mount: { x: number; z: number; y: number } }
 export const PARTS: readonly PartDef[] = [
-  { id: 'bolt', kind: 'bolt', x: 11.2, z: 3.6, mount: { x: SLEIGH.x - 0.6, z: SLEIGH.z + 1.45, y: 0.55 } },
-  { id: 'lantern', kind: 'lantern', x: -11.2, z: -2.6, mount: { x: SLEIGH.x - 2.4, z: SLEIGH.z + 1.6, y: 1.35 } },
-  { id: 'runner', kind: 'runner', x: -2.2, z: 12.2, mount: { x: SLEIGH.x + 0.4, z: SLEIGH.z + 1.5, y: 0.12 } },
+  { id: 'bolt', kind: 'bolt', x: 11.2, z: 3.6, mount: { x: SLEIGH.x - 0.6, z: SLEIGH.z + 2.05, y: 0 } },
+  { id: 'lantern', kind: 'lantern', x: -11.2, z: -2.6, mount: { x: SLEIGH.x, z: SLEIGH.z + 2.05, y: 0 } },
+  { id: 'runner', kind: 'runner', x: -2.2, z: 12.2, mount: { x: SLEIGH.x + 0.6, z: SLEIGH.z + 2.05, y: 0 } },
 ];
 
 /** 눈뭉치를 뭉치는 눈더미(썰매 앞 눈둑 + 트리 서남쪽 작은 더미). reach: 가장자리에서 */
@@ -83,8 +100,13 @@ export const SNOW_SOURCES: readonly { x: number; z: number; r: number }[] = [
   { x: -7.2, z: 7.0, r: 0.8 },
 ];
 export const SNOW_REACH = 0.9;
-/** 눈뭉치가 날아가는 거리·빠르기 */
-export const THROW = { range: 7, speed: 11 };
+/** 눈뭉치: 꾹 누른 만큼(charge초에 가득) 멀리. 거리 min~range m, 빠르기 */
+export const THROW = { min: 2.2, range: 9, speed: 11, charge: 1.1 };
+/**
+ * 마법 동작(눈더미 파기·차양 흔들기·눈뭉치 만들기)은 꾹 눌러야 한 번 된다(2026-12-04 사용자 결정: 「2초 정도 꾹」).
+ * 누르는 동안 손끝 빛이 모이고, sec초가 차면 동작 한 번. 계속 누르고 있으면 다시 모인다
+ */
+export const HOLD = { sec: 1.8 };
 /** 맞힐 수 있는 것(원, 판정 벽보다 조금 크게: 벽에 먼저 닿지 않게). 트리는 화단 턱까지(가지가 화단 위로 뻗었다) */
 export const THROW_TARGETS: readonly { id: 'snowman' | 'tree'; x: number; z: number; r: number }[] = [
   { id: 'snowman', x: -9.4, z: -7.9, r: 0.95 },

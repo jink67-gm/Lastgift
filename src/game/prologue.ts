@@ -684,7 +684,12 @@ export function createPrologue(cast: PrologueCast): Prologue {
     ui.dim(1);
     afterDim = 1;
     done = true;
+    document.getElementById('pro-skip')?.remove(); // 끝났으면 건너뛰기 단추도 치운다
   }
+  // 건너뛰기 단추·Esc → 바로 끝(플레이 시작 자리로)
+  ui.onSkip(() => {
+    if (!done) finish();
+  });
 
   return {
     camera,

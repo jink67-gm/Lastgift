@@ -1,17 +1,22 @@
 // 명세서 §7 「재현 가능한 테스트」 표를 그대로 옮긴다. 시간은 모두 가짜(방장 시각 ms).
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createRun,
   fromCheckpoint,
   reduce,
   reduceAll,
   remainingAt,
+  timeLimit,
   toCheckpoint,
   type Checkpoint,
   type ClientMeta,
   type RunEffect,
   type RunState,
 } from '../../src/core/run';
+
+// 시간 제한은 수업판에서 꺼져 있다(?timelimit로만 켬). 이 예시들은 제한이 켜진 규칙을 검사한다.
+beforeAll(() => { timeLimit.on = true; });
+afterAll(() => { timeLimit.on = false; });
 import type { ChapterId, MemoryId } from '../../src/data/chapters';
 
 const S = 1000;

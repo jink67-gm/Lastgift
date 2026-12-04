@@ -8,6 +8,12 @@ import type { PhotoSetup } from './prologue';
 export const SCHEMA_VERSION = 1;
 const SEEN_LIMIT = 256;
 
+/**
+ * 시간 제한: 기본은 없다(시계는 기록용으로만 흐르고, 0초가 되어도 끝나지 않는다. 화면에도 안 보인다).
+ * 주소에 &timelimit을 붙이면 예전처럼 팀 시계가 보이고 0초에 시간 초과가 된다.
+ */
+export const timeLimit = { on: typeof location !== 'undefined' && new URLSearchParams(location.search).has('timelimit') };
+
 export type Phase = 'lobby' | 'cutscene' | 'play' | 'timeout' | 'ending';
 export type PauseReason = 'hostHidden' | 'alone';
 
@@ -145,7 +151,7 @@ function advanceTo(s: RunState, at: number, fx: RunEffect[]): RunState {
     s = maybeRun({ ...s, resumeAt: null }, resumeAt);
   }
   const end = deadline(s);
-  if (s.phase === 'play' && end !== null && at > end) {
+  if (timeLimit.on && s.phase === 'play' && end !== null && at > end) {
     s = { ...s, phase: 'timeout', remainingMs: 0, runningSince: null };
     fx.push({ type: 'timeout', chapterId: s.chapterId });
   }

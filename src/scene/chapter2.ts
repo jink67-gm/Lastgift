@@ -752,7 +752,7 @@ function pill(w: number, h: number): THREE.ShapeGeometry {
  * 체력 막대: 흰 테두리 + 짙은 바깥선 + 짙은 남색 속 → 눈밭·나무·지붕 어느 배경에서도 보인다.
  * 초록 → 절반 아래 노랑 → 25% 아래 주황빨강(깜빡임). 항상 카메라를 본다(호출 쪽에서 회전 복사).
  */
-export function createStaminaBar(): { group: THREE.Group; set(v: number, warn: boolean, visible: boolean): void } {
+export function createStaminaBar(): { group: THREE.Group; set(v: number, warn: boolean, visible: boolean, tint?: string): void } {
   const group = new THREE.Group();
   const W = 0.95, H = 0.2;
   const ui = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false });
@@ -769,11 +769,17 @@ export function createStaminaBar(): { group: THREE.Group; set(v: number, warn: b
   const fw = W - 0.06;
   return {
     group,
-    set(v, warn, visible) {
+    set(v, warn, visible, tint) {
       group.visible = visible;
       const k = Math.max(0.04, v / 100);
       fill.scale.x = k;
       fill.position.x = (-fw / 2) * (1 - k);
+      // 힘 모으기 막대(0장 꾹 누르기·눈뭉치 힘): 정한 색 그대로, 깜박이지 않는다
+      if (tint) {
+        fillMat.color.set(tint);
+        fillMat.opacity = 1;
+        return;
+      }
       const low = warn || v <= 25;
       fillMat.color.set(low ? '#ff6a3d' : v <= 50 ? '#ffd84a' : '#5fd36a');
       fillMat.opacity = low ? 0.65 + 0.35 * Math.abs(Math.sin(performance.now() / 160)) : 1;

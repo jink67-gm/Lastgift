@@ -10,7 +10,7 @@
 import { applyAction, chooseTarget, planAction as planCarry, PICK_RANGE, type Item } from './carry';
 import { overlaps, type Collider } from './collision';
 import { createSewing, crateObb, gripPos, layoutOf, planAction as planSewing, step as sewingStep, type SewingEvent, type SewingInput, type SewingState } from './sewing';
-import { BELL, CH0, DIG, GIVE_R, ICE, inCollect, PARTS, ROLL, SHAKE, SNOW_REACH, SNOW_SOURCES, SORT_GIFTS, THROW, THROW_TARGETS, type Dest, type PartKind } from '../data/chapter0';
+import { BELL, CH0, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, RUG_CRATE, RUG_SLOTS, ROLL, SHAKE, SNOW_REACH, SNOW_SOURCES, SORT_GIFTS, THROW, THROW_TARGETS, type Dest, type PartKind } from '../data/chapter0';
 import { PLAZA_R, TREE_BED } from '../data/plaza';
 
 export interface SortItem extends Item {
@@ -21,7 +21,11 @@ export interface SortItem extends Item {
   homeX: number;
   homeZ: number;
   sorted: boolean;
+  /** 깔개 앞줄 몇째 자리에 섰나(가지런히) */
+  slot?: number;
 }
+
+export type HoldKind = 'dig' | 'shake' | 'snowball';
 
 export interface SortState {
   sewing: SewingState;
@@ -40,6 +44,10 @@ export interface SortState {
   bellCool: number;
   /** 얼음판 위 미끄러지는 빠르기(요정별) */
   slide: Record<string, { vx: number; vz: number }>;
+  /** 꾹 누르는 중인 마법 동작(요정별, t초 모임) */
+  charge: Record<string, { kind: HoldKind; t: number }>;
+  /** 눈뭉치 힘 모으기(요정별 0~1, 누르는 동안 오르고 떼면 던진다) */
+  aim: Record<string, number>;
 }
 
 export type ThrowTarget = 'snowman' | 'tree' | 'doto' | 'santa' | 'wall' | `elf:${string}` | null;
@@ -47,7 +55,7 @@ export type ThrowTarget = 'snowman' | 'tree' | 'doto' | 'santa' | 'wall' | `elf:
 export type SortEvent =
   | { type: 'pick'; playerId: string; itemId: string }
   | { type: 'drop'; playerId: string; itemId: string }
-  | { type: 'sorted'; itemId: string; dest: Dest }
+  | { type: 'sorted'; itemId: string; dest: Dest; from?: { x: number; z: number; yaw?: number } }
   | { type: 'blocked'; playerId: string; itemId: string }
   | { type: 'complete' }
   | { type: 'sewing'; event: SewingEvent }
@@ -58,7 +66,10 @@ export type SortEvent =
   | { type: 'roll'; itemId: string }
   | { type: 'fixed'; playerId: string; itemId: string; part: PartKind; left: number }
   | { type: 'snowball'; playerId: string }
-  | { type: 'throw'; playerId: string; from: { x: number; z: number }; to: { x: number; z: number }; target: ThrowTarget }
+  | { type: 'throw'; playerId: string; from: { x: number; z: number }; to: { x: number; z: number }; target: ThrowTarget; power: number }
+  | { type: 'charge'; playerId: string; kind: HoldKind }
+  | { type: 'chargeStop'; playerId: string }
+  | { type: 'aim'; playerId: string }
   | { type: 'bell'; playerId: string };
 
 /** 지금 행동하면 무엇을 하는지(미리보기와 실제 판정이 같이 쓴다) */
@@ -90,6 +101,8 @@ export function createSorting(playerIds: readonly string[]): SortState {
     snowballs: [],
     bellCool: 0,
     slide: {},
+    charge: {},
+    aim: {},
   };
 }
 
@@ -164,13 +177,18 @@ export function planAction(s: SortState, playerId: string): SortAction {
 }
 
 /** 눈뭉치가 날아가 처음 닿는 것(없으면 사거리 끝 눈밭) */
-export function throwPath(s: SortState, playerId: string): { from: { x: number; z: number }; to: { x: number; z: number }; target: ThrowTarget } {
+export function throwRange(power: number): number {
+  return THROW.min + (THROW.range - THROW.min) * Math.max(0, Math.min(1, power));
+}
+
+export function throwPath(s: SortState, playerId: string, power = 1): { from: { x: number; z: number }; to: { x: number; z: number }; target: ThrowTarget } {
+  const range = throwRange(power);
   const p = s.sewing.players.find((q) => q.id === playerId)!;
   const fx = Math.sin(p.facing), fz = Math.cos(p.facing);
   const from = { x: p.x + fx * 0.45, z: p.z + fz * 0.45 };
   const walls = layoutOf(s.sewing).walls;
   const elves = s.sewing.players.filter((q) => q.connected && q.id !== playerId);
-  for (let d = 0.15; d <= THROW.range; d += 0.15) {
+  for (let d = 0.15; d <= range; d += 0.15) {
     const at = { x: from.x + fx * d, z: from.z + fz * d };
     for (const q of elves) if (near(at, q, 0.45)) return { from, to: { x: q.x, z: q.z }, target: `elf:${q.id}` };
     if (near(at, DOTO, 0.55)) return { from, to: { x: DOTO.x, z: DOTO.z }, target: 'doto' };
@@ -178,7 +196,7 @@ export function throwPath(s: SortState, playerId: string): { from: { x: number; 
     for (const t of THROW_TARGETS) if (near(at, t, t.r)) return { from, to: at, target: t.id };
     if (walls.some((w) => overlaps(at, 0.08, w))) return { from, to: at, target: 'wall' };
   }
-  return { from, to: { x: from.x + fx * THROW.range, z: from.z + fz * THROW.range }, target: null };
+  return { from, to: { x: from.x + fx * range, z: from.z + fz * range }, target: null };
 }
 
 /** 선물 하나를 놓은 뒤: 모으는 곳 안이면 그 자리에 둔다 */
@@ -186,8 +204,15 @@ function settleItem(s: SortState, itemId: string, fx: SortEvent[]): SortState {
   const it = s.items.find((i) => i.id === itemId)!;
   // 썰매 부품은 모으는 곳이 아니라 도토에게
   if (it.part || it.dest === 'sleigh' || !inCollect(it)) return s;
-  fx.push({ type: 'sorted', itemId, dest: it.dest });
-  return { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, sorted: true } : i)) };
+  // 가지런히: 비어 있는 앞줄 자리 중 놓은 곳에서 가장 가까운 자리로
+  const used = new Set(s.items.filter((i) => i.slot !== undefined).map((i) => i.slot));
+  let slot = -1;
+  RUG_SLOTS.forEach((q, k) => {
+    if (!used.has(k) && (slot < 0 || dist(q, it) < dist(RUG_SLOTS[slot]!, it))) slot = k;
+  });
+  const at = slot >= 0 ? RUG_SLOTS[slot]! : { x: it.x, z: it.z };
+  fx.push({ type: 'sorted', itemId, dest: it.dest, from: { x: it.x, z: it.z } });
+  return { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, sorted: true, x: at.x, z: at.z, homeX: at.x, homeZ: at.z, ...(slot >= 0 ? { slot } : {}) } : i)) };
 }
 
 /** 축구공: 다가오는 요정을 피해 굴러갈 곳(광장 안, 아무것도 지나지 않는 쪽) */
@@ -255,6 +280,31 @@ function checkComplete(s: SortState, fx: SortEvent[]): SortState {
   return { ...s, complete: true };
 }
 
+/** 꾹 누르기가 다 찼다: 마법 동작 한 번 */
+function applyHold(s: SortState, playerId: string, kind: HoldKind, fx: SortEvent[]): SortState {
+  if (kind === 'dig') {
+    const left = s.dig - 1;
+    s = { ...s, dig: left };
+    fx.push({ type: 'dig', playerId, left });
+    if (left === 0) {
+      s = { ...s, items: s.items.map((i) => (i.id === DIG.item ? { ...i, x: DIG.out.x, z: DIG.out.z, homeX: DIG.out.x, homeZ: DIG.out.z } : i)) };
+      fx.push({ type: 'revealed', itemId: DIG.item });
+    }
+  } else if (kind === 'shake') {
+    const left = s.shake - 1;
+    s = { ...s, shake: left };
+    fx.push({ type: 'shake', playerId, left });
+    if (left === 0) {
+      s = { ...s, items: s.items.map((i) => (i.id === SHAKE.item ? { ...i, x: SHAKE.drop.x, z: SHAKE.drop.z, homeX: SHAKE.drop.x, homeZ: SHAKE.drop.z } : i)) };
+      fx.push({ type: 'fell', itemId: SHAKE.item });
+    }
+  } else {
+    s = { ...s, snowballs: [...s.snowballs, playerId] };
+    fx.push({ type: 'snowball', playerId });
+  }
+  return s;
+}
+
 export function step(state: SortState, inputs: Record<string, SewingInput>, dt: number): { state: SortState; events: SortEvent[] } {
   const fx: SortEvent[] = [];
   let s = state;
@@ -264,6 +314,45 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
   for (const p of s.sewing.players) {
     const inp = inputs[p.id];
     sewInputs[p.id] = inp ? { ...inp, actionDown: false } : { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
+    // 눈뭉치 힘 모으기: 누르는 동안 힘이 오르고, 떼면 그 힘만큼 멀리 던진다
+    if (s.aim[p.id] !== undefined) {
+      if (inp?.actionHeld && s.snowballs.includes(p.id)) {
+        s = { ...s, aim: { ...s.aim, [p.id]: Math.min(1, s.aim[p.id]! + dt / THROW.charge) } };
+        continue;
+      }
+      const power = s.aim[p.id]!;
+      const { [p.id]: _gone, ...aim } = s.aim;
+      s = { ...s, aim };
+      if (!s.snowballs.includes(p.id)) continue;
+      const path = throwPath(s, p.id, power);
+      s = { ...s, snowballs: s.snowballs.filter((id) => id !== p.id) };
+      fx.push({ type: 'throw', playerId: p.id, ...path, power });
+      continue;
+    }
+    // 꾹 누르는 마법 동작: HOLD.sec초를 채우면 한 번. 떼거나 자리를 벗어나면 처음부터
+    const ch = s.charge[p.id];
+    if (ch && !inp?.actionDown) {
+      const still = inp?.actionHeld && planAction(s, p.id).kind === ch.kind;
+      if (!still) {
+        const { [p.id]: _gone, ...charge } = s.charge;
+        s = { ...s, charge };
+        fx.push({ type: 'chargeStop', playerId: p.id });
+        continue;
+      }
+      const t = ch.t + dt;
+      if (t < HOLD.sec) {
+        s = { ...s, charge: { ...s.charge, [p.id]: { kind: ch.kind, t } } };
+        continue;
+      }
+      // 다 모였다: 한 번 하고, 계속 누르면 다시 모은다(눈뭉치는 손에 쥐었으니 끝)
+      s = { ...s, charge: { ...s.charge, [p.id]: { kind: ch.kind, t: 0 } } };
+      s = applyHold(s, p.id, ch.kind, fx);
+      if (ch.kind === 'snowball' || (ch.kind === 'dig' && s.dig <= 0) || (ch.kind === 'shake' && s.shake <= 0)) {
+        const { [p.id]: _gone, ...charge } = s.charge;
+        s = { ...s, charge };
+      }
+      continue;
+    }
     if (!inp?.actionDown) continue;
     const a = planAction(s, p.id);
     if (a.kind === 'pick') {
@@ -285,29 +374,12 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
       s = { ...s, items: s.items.map((i) => (i.id === a.itemId ? { ...i, carriedBy: null, sorted: true, x: DOTO.x, z: DOTO.z } : i)) };
       const it = s.items.find((i) => i.id === a.itemId)!;
       fx.push({ type: 'fixed', playerId: p.id, itemId: a.itemId, part: it.part!, left: s.items.filter((i) => i.part && !i.sorted).length });
-    } else if (a.kind === 'dig') {
-      const left = s.dig - 1;
-      s = { ...s, dig: left };
-      fx.push({ type: 'dig', playerId: p.id, left });
-      if (left === 0) {
-        s = { ...s, items: s.items.map((i) => (i.id === DIG.item ? { ...i, x: DIG.out.x, z: DIG.out.z, homeX: DIG.out.x, homeZ: DIG.out.z } : i)) };
-        fx.push({ type: 'revealed', itemId: DIG.item });
-      }
-    } else if (a.kind === 'shake') {
-      const left = s.shake - 1;
-      s = { ...s, shake: left };
-      fx.push({ type: 'shake', playerId: p.id, left });
-      if (left === 0) {
-        s = { ...s, items: s.items.map((i) => (i.id === SHAKE.item ? { ...i, x: SHAKE.drop.x, z: SHAKE.drop.z, homeX: SHAKE.drop.x, homeZ: SHAKE.drop.z } : i)) };
-        fx.push({ type: 'fell', itemId: SHAKE.item });
-      }
-    } else if (a.kind === 'snowball') {
-      s = { ...s, snowballs: [...s.snowballs, p.id] };
-      fx.push({ type: 'snowball', playerId: p.id });
+    } else if (a.kind === 'dig' || a.kind === 'shake' || a.kind === 'snowball') {
+      s = { ...s, charge: { ...s.charge, [p.id]: { kind: a.kind, t: 0 } } };
+      fx.push({ type: 'charge', playerId: p.id, kind: a.kind });
     } else if (a.kind === 'throw') {
-      const path = throwPath(s, p.id);
-      s = { ...s, snowballs: s.snowballs.filter((id) => id !== p.id) };
-      fx.push({ type: 'throw', playerId: p.id, ...path });
+      s = { ...s, aim: { ...s.aim, [p.id]: 0 } };
+      fx.push({ type: 'aim', playerId: p.id });
     } else if (a.kind === 'bell') {
       if (s.bellCool <= 0) {
         s = { ...s, bellCool: BELL.cool };
@@ -326,8 +398,12 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
   for (const e of r.events) {
     fx.push({ type: 'sewing', event: e });
     if (e.type === 'delivered' && !s.crateSorted) {
-      s = { ...s, crateSorted: true };
-      fx.push({ type: 'sorted', itemId: 'sewing', dest: 'tailor' });
+      // 가지런히: 상자는 깔개 뒷줄 가운데에 깔개와 나란히(긴 쪽 방향은 놓은 방향에 가까운 쪽)
+      const c = s.sewing.crate;
+      const flip = Math.cos(c.yaw - RUG_CRATE.yaw) < 0 ? Math.PI : 0;
+      const crate = { ...c, x: RUG_CRATE.x, z: RUG_CRATE.z, yaw: RUG_CRATE.yaw + flip };
+      s = { ...s, crateSorted: true, sewing: { ...s.sewing, crate, players: pushOut(s.sewing.players, crate) } };
+      fx.push({ type: 'sorted', itemId: 'sewing', dest: 'tailor', from: { x: c.x, z: c.z, yaw: c.yaw } });
     }
   }
 
@@ -344,7 +420,24 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
   return { state: checkComplete(s, fx), events: fx };
 }
 
+/** 상자가 자리를 옮긴 뒤 상자 안에 들어간 요정은 바깥으로 밀어낸다 */
+function pushOut<P extends { x: number; z: number }>(players: P[], crate: { x: number; z: number; yaw: number }): P[] {
+  const box = crateObb(crate);
+  return players.map((p) => {
+    if (!overlaps(p, 0.36, box)) return p;
+    const ax = { x: Math.sin(crate.yaw), z: Math.cos(crate.yaw) }, bx = { x: ax.z, z: -ax.x };
+    const dx = p.x - crate.x, dz = p.z - crate.z;
+    const a = dx * ax.x + dz * ax.z, b = dx * bx.x + dz * bx.z;
+    // 가까운 변 바깥으로
+    const outA = box.ha + 0.4 - Math.abs(a), outB = box.hb + 0.4 - Math.abs(b);
+    const q = outA < outB ? { a: Math.sign(a || 1) * (box.ha + 0.4), b } : { a, b: Math.sign(b || 1) * (box.hb + 0.4) };
+    return { ...p, x: crate.x + ax.x * q.a + bx.x * q.b, z: crate.z + ax.z * q.a + bx.z * q.b };
+  });
+}
+
 /** 연결이 끊긴 요정: 들고 있던 선물은 원래 자리로 */
 export function dropAllOf(s: SortState, playerId: string): SortState {
-  return { ...s, snowballs: s.snowballs.filter((id) => id !== playerId), items: s.items.map((i) => (i.carriedBy === playerId ? { ...i, carriedBy: null, x: i.homeX, z: i.homeZ } : i)) };
+  const { [playerId]: _c, ...charge } = s.charge;
+  const { [playerId]: _a, ...aim } = s.aim;
+  return { ...s, charge, aim, snowballs: s.snowballs.filter((id) => id !== playerId), items: s.items.map((i) => (i.carriedBy === playerId ? { ...i, carriedBy: null, x: i.homeX, z: i.homeZ } : i)) };
 }

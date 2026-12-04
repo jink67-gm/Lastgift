@@ -7,10 +7,10 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { gripPos, needsSwap, type SewingInput } from '../core/sewing';
-import { createSorting, fixAllParts, onIce, planAction, revealAll, step, type SortAction, type SortEvent, type SortState } from '../core/sorting';
+import { createSorting, fixAllParts, onIce, planAction, revealAll, step, throwPath, type SortAction, type SortEvent, type SortState } from '../core/sorting';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
 import { PLAZA_BOUNDS, PLAZA_DRESSING, PLAZA_PROPS } from '../data/plaza';
-import { CH0, COLLECT, DIG, ICE, PARTS, SHAKE, SNOW_SOURCES, SORT_GIFTS, THROW } from '../data/chapter0';
+import { CH0, COLLECT, DIG, HOLD, ICE, inCollect, PARTS, RUG_Y, SHAKE, SNOW_SOURCES, SORT_GIFTS, THROW } from '../data/chapter0';
 import { createDigMound, createIcePatch, createPart, createPlayFx, createSnowball, createSnowHeap } from '../scene/ch0Play';
 import { playSfx } from '../audio/sfx';
 import { ELF_LOOKS } from '../data/elves';
@@ -282,6 +282,18 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     scene.add(b);
     return b;
   });
+  // 눈뭉치 힘 모으는 동안: 떨어질 자리 고리(힘만큼 멀어진다)
+  const aimRings = PLAYERS.map(() => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.6, 28), new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: 0.85, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 6;
+    m.visible = false;
+    m.name = 'aimRing';
+    scene.add(m);
+    return m;
+  });
+  /** 깔개 자리로 미끄러져 가는 선물·재봉틀(놓은 자리에서) */
+  const slideFrom = new Map<string, { x: number; z: number; yaw?: number }>();
   /** 반응이 시작된 때(elapsed): 눈사람·트리·도토·산타·요정·노점 흔들림, 떨어지는 색연필, 튀어나온 스케치북, 고친 부품 */
   const react = new Map<string, number>();
   const ballSpin = new THREE.Quaternion();
@@ -429,6 +441,8 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         return;
       }
     } else if (prologue) {
+      // 건너뛰기(단추·Esc)는 그림 틀 밖에서 바로 끝낸다: 끝난 것을 여기서 처음 보면 놀이를 연다
+      if (!playStarted) startPlay();
       prologue.update(frame, aspect);
       if (prologue.closed) {
         prologue.dispose();
@@ -450,7 +464,13 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     }
     if (e.type === 'sewing' && (e.event.type === 'grab' || e.event.type === 'release')) actAt.set(e.event.playerId, elapsed);
     if (e.type === 'sewing' && e.event.type === 'lift') for (const q of sort.sewing.players) if (q.holding !== null) actAt.set(q.id, elapsed);
-    if (e.type === 'sorted') markers.flash();
+    if (e.type === 'sorted') {
+      markers.flash();
+      if (e.from) {
+        slideFrom.set(e.itemId, e.from);
+        react.set(`sorted:${e.itemId}`, elapsed);
+      }
+    }
     playEvent(e);
     // 다섯 물건이 모두 제자리 → 0장 완료(1장 최초 체크포인트 저장)
     if (e.type === 'complete') {
@@ -463,24 +483,33 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   /** 놀거리 사건 → 화면 반응(소리는 sfxEvent가 낸다) */
   function playEvent(e: SortEvent): void {
     const Y = ELF_SCALE;
-    if (e.type === 'dig') {
-      // 마법: 손끝에서 서리빛 줄기 → 눈더미에서 눈이 빙글 솟구친다
-      motion(e.playerId, 'HandDig', { x: DIG.x, y: 0.35, z: DIG.z }, FROST);
-      later(0.3, () => {
-        fx.puff(DIG.x, 0.5, DIG.z, 14, 2.0);
-        fx.sparkle(DIG.x, 0.4, DIG.z, 4, 0.25, FROST);
-      });
+    if (e.type === 'charge') {
+      // 꾹 누르는 동안: 동작을 천천히(HOLD.sec초에 한 번) 하며 손끝 빛줄기가 대상으로 이어진다
+      const me = pos(e.playerId);
+      const src = nearestSnow(me);
+      if (e.kind === 'dig') motion(e.playerId, 'HandDig', { x: DIG.x, y: 0.35, z: DIG.z }, FROST, undefined, { dur: HOLD.sec, hold: true });
+      else if (e.kind === 'shake') motion(e.playerId, 'ShakePole', SHAKE.top, FROST, undefined, { dur: HOLD.sec, hold: true });
+      else motion(e.playerId, 'Cast', { x: src.x, y: 0.3, z: src.z }, FROST, undefined, { dur: HOLD.sec, hold: true });
+    } else if (e.type === 'chargeStop') {
+      const mo = motions.get(e.playerId);
+      if (mo?.hold) {
+        motions.delete(e.playerId);
+        const i = sort.sewing.players.findIndex((q) => q.id === e.playerId);
+        elves[i]?.act?.(null, { fade: 0.2 });
+      }
+    } else if (e.type === 'dig') {
+      // 다 모였다: 눈더미에서 눈이 빙글 솟구친다
+      fx.puff(DIG.x, 0.5, DIG.z, 16, 2.0);
+      fx.sparkle(DIG.x, 0.4, DIG.z, 6, 0.3, FROST);
+      react.set('digHit', elapsed);
     } else if (e.type === 'revealed') {
       react.set('revealed', elapsed);
       fx.sparkle(DIG.out.x, 0.4, DIG.out.z, 14);
     } else if (e.type === 'shake') {
-      // 마법: 두 손에서 빛줄기가 차양으로 → 차양이 들썩이며 눈이 털린다
-      motion(e.playerId, 'ShakePole', SHAKE.top, FROST);
-      later(0.3, () => {
-        react.set('stall', elapsed);
-        fx.puff(SHAKE.top.x, SHAKE.top.y + 0.1, SHAKE.top.z, 8, 1.0);
-        fx.sparkle(SHAKE.top.x, SHAKE.top.y - 0.2, SHAKE.top.z, 4, 0.25, FROST);
-      });
+      // 다 모였다: 차양이 들썩이며 눈이 털린다
+      react.set('stall', elapsed);
+      fx.puff(SHAKE.top.x, SHAKE.top.y + 0.1, SHAKE.top.z, 10, 1.0);
+      fx.sparkle(SHAKE.top.x, SHAKE.top.y - 0.2, SHAKE.top.z, 5, 0.25, FROST);
     } else if (e.type === 'fell') {
       react.set('fell', elapsed);
     } else if (e.type === 'roll') {
@@ -490,19 +519,21 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       react.set('doto', elapsed);
       motion(e.playerId, 'Cast', { x: CH0.dotoFix.x, y: 0.8, z: CH0.dotoFix.z }, GOLD);
     } else if (e.type === 'snowball') {
-      const src = SNOW_SOURCES.reduce((a, b) => (Math.hypot(b.x - pos(e.playerId).x, b.z - pos(e.playerId).z) < Math.hypot(a.x - pos(e.playerId).x, a.z - pos(e.playerId).z) ? b : a));
-      // 마법: 눈더미에서 눈가루가 빙글빙글 떠올라 요정 앞 한 점에 모여 눈뭉치가 되고, 손으로 둥실 날아온다
       const me = pos(e.playerId);
+      const src = nearestSnow(me);
+      // 다 모였다: 눈가루가 빙글빙글 떠올라 요정 앞 한 점에 모여 눈뭉치가 되고, 손으로 둥실 날아온다
       const g = new THREE.Vector3(me.x + (src.x - me.x) * 0.45, 1.0 * Y, me.z + (src.z - me.z) * 0.45);
       motion(e.playerId, 'MakeSnowball', { x: src.x, y: 0.3, z: src.z }, FROST, g);
-      later(0.1, () => fx.gather(src, () => g, 0.5, 18));
+      later(0.05, () => fx.gather(src, () => g, 0.4, 18));
     } else if (e.type === 'throw') {
       actAt.set(e.playerId, elapsed);
       const t = e.target;
       const y = t === null ? 0.06 : t === 'tree' ? 2.4 : t === 'santa' ? 1.9 : t === 'snowman' ? 1.2 : t === 'doto' ? 0.85 * Y : t === 'wall' ? 0.8 : 0.9 * Y;
-      const from = new THREE.Vector3(e.from.x, 0.95 * Y, e.from.z);
+      // 오른손에서 떠난다(손 뼈가 없으면 어깨 높이). 세게 던질수록 빠르다
+      const i = sort.sewing.players.findIndex((q) => q.id === e.playerId);
+      const from = elves[i]?.hands?.(hl, hr) ? hr.clone() : new THREE.Vector3(e.from.x, 0.95 * Y, e.from.z);
       const to = new THREE.Vector3(e.to.x, y, e.to.z);
-      fx.throwBall(from, to, from.distanceTo(to) / THROW.speed, () => {
+      fx.throwBall(from, to, from.distanceTo(to) / (THROW.speed * (0.75 + 0.45 * (e.power ?? 1))), () => {
         fx.puff(to.x, to.y, to.z, 12, 1.4);
         playSfx('drop');
         if (t === 'tree') {
@@ -531,13 +562,18 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const MOTION_SEC: Record<string, number> = { HandDig: 0.85, ShakePole: 0.85, MakeSnowball: 1.0, Cast: 0.8 };
   const FROST = '#6cc8ff';
   const GOLD = '#ffc94a';
-  const motions = new Map<string, { clip: string; at: number; face: { x: number; y: number; z: number }; color: string; gather?: THREE.Vector3 }>();
-  /** 요정 마법: 손을 뻗는 자세 + 손끝에서 대상으로 빛줄기(동작 0.22~0.6 구간) */
-  function motion(id: string, clip: string, face: { x: number; y: number; z: number }, color: string, gather?: THREE.Vector3): void {
+  const motions = new Map<string, { clip: string; at: number; dur: number; hold: boolean; face: { x: number; y: number; z: number }; color: string; gather?: THREE.Vector3 }>();
+  /**
+   * 요정 마법: 손을 뻗는 자세 + 손끝에서 대상으로 빛줄기(동작 0.22~0.6 구간).
+   * hold: 꾹 누르는 동안(dur초에 걸쳐 천천히, 빛줄기는 내내 점점 굵게)
+   */
+  function motion(id: string, clip: string, face: { x: number; y: number; z: number }, color: string, gather?: THREE.Vector3, o: { dur?: number; hold?: boolean } = {}): void {
     const i = sort.sewing.players.findIndex((q) => q.id === id);
-    elves[i]?.act?.(clip, { once: true, fade: 0.15 }) || actAt.set(id, elapsed);
-    motions.set(id, { clip, at: elapsed, face, color, gather });
+    const dur = o.dur ?? MOTION_SEC[clip]!;
+    elves[i]?.act?.(clip, { once: true, fade: 0.15, speed: MOTION_SEC[clip]! / dur }) || actAt.set(id, elapsed);
+    motions.set(id, { clip, at: elapsed, dur, hold: !!o.hold, face, color, gather });
   }
+  const nearestSnow = (me: { x: number; z: number }) => SNOW_SOURCES.reduce((a, b) => (Math.hypot(b.x - me.x, b.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? b : a));
   let frameDt = 1 / 60; // 이번 화면 프레임 시간(반짝이 개수를 시간에 맞춘다)
   const laters: { at: number; fn: () => void }[] = [];
   const later = (sec: number, fn: () => void) => laters.push({ at: elapsed + sec, fn });
@@ -560,7 +596,10 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const stallYaw = stallObj?.rotation.y ?? 0;
 
   /** 프롤로그가 끝났다(또는 건너뛰었다): 산타·도토는 제자리, 팀 시계가 흐르고 광장 전체 구도부터 */
+  let playStarted = false;
   function startPlay(): void {
+    if (playStarted) return;
+    playStarted = true;
     placeCrew();
     playOnly(true);
     if (run.state.phase === 'cutscene') run.dispatch({ type: 'cutsceneDone', at: performance.now() });
@@ -630,16 +669,19 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       ballLast.z = it.z;
       v.quaternion.copy(ballSpin);
     } else if (it.part && it.sorted) {
-      // 고친 부품: 도토 손에서 썰매의 제자리로(0.7초), 그 뒤 거기 붙어 있다
+      // 건넨 부품: 도토가 받아 마법으로 띄워 보내면 높이 날아가 썰매 옆 눈밭에 나란히 내려앉는다(1초)
       const q = PARTS.find((p) => p.id === it.id)!;
       const t = since(`fixed:${it.id}`);
-      const k = Math.min(1, Math.max(0, t / 0.7));
+      const k = Math.min(1, Math.max(0, t / 1.0));
+      const e2 = k * k * (3 - 2 * k);
       const from = { x: CH0.dotoFix.x, y: 0.7, z: CH0.dotoFix.z };
-      v.position.set(from.x + (q.mount.x - from.x) * k, from.y + (q.mount.y - from.y) * k + Math.sin(k * Math.PI) * 0.6, from.z + (q.mount.z - from.z) * k);
+      v.position.set(from.x + (q.mount.x - from.x) * e2, from.y + (q.mount.y - from.y) * k + Math.sin(k * Math.PI) * 1.3, from.z + (q.mount.z - from.z) * e2);
+      v.rotation.y = k * Math.PI * 2;
       if (k > 0 && k < 1 && Math.random() < frameDt * 12) fx.sparkle(v.position.x, v.position.y, v.position.z, 1, 0.2, GOLD); // 마법으로 날아가 붙는다
-      if (t >= 0.7 && t < 0.7 + 1 / 60 + 0.05 && !react.has(`mounted:${it.id}`)) {
+      if (t >= 1.0 && t < 1.0 + 1 / 60 + 0.05 && !react.has(`mounted:${it.id}`)) {
         react.set(`mounted:${it.id}`, elapsed);
-        fx.sparkle(q.mount.x, q.mount.y, q.mount.z, 16, 0.6);
+        fx.sparkle(q.mount.x, q.mount.y + 0.2, q.mount.z, 16, 0.6);
+        fx.puff(q.mount.x, 0.1, q.mount.z, 8, 0.9);
       }
       if (q.kind === 'lantern') {
         const glass = v.getObjectByName('glass') as THREE.Mesh | undefined;
@@ -686,15 +728,16 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       const mo = motions.get(p.id);
       if (mo && !ending) {
         const t = elapsed - mo.at;
-        if (t > MOTION_SEC[mo.clip]! || (p.moving && t > 0.15)) {
+        if (t > mo.dur || (p.moving && t > 0.15 && !mo.hold)) {
           motions.delete(p.id);
           if (p.moving) e.act?.(null, { fade: 0.15 });
         } else {
           // 손끝에서 대상으로 빛줄기
-          const u = t / MOTION_SEC[mo.clip]!;
-          if (u > 0.22 && u < 0.6 && e.hands?.(hl, hr)) {
+          const u = t / mo.dur;
+          const rate = mo.hold ? 6 + 22 * u : 22; // 꾹 누를수록 빛줄기가 굵어진다
+          if ((mo.hold ? u > 0.08 : u > 0.22 && u < 0.6) && e.hands?.(hl, hr)) {
             _aim.set(mo.face.x, mo.face.y, mo.face.z);
-            const n = Math.random() < frame * 22 - Math.floor(frame * 22) ? Math.ceil(frame * 22) : Math.floor(frame * 22);
+            const n = Math.random() < frame * rate - Math.floor(frame * rate) ? Math.ceil(frame * rate) : Math.floor(frame * rate);
             for (let k = 0; k < n; k++) {
               fx.dart(hr, _aim, mo.color);
               if (mo.clip === 'ShakePole') fx.dart(hl, _aim, mo.color);
@@ -703,7 +746,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
           // 대상 쪽으로 돌아선다(보이는 몸만; 판정 방향은 그대로)
           const want = Math.atan2(mo.face.x - ps.x, mo.face.z - ps.z);
           const d = Math.atan2(Math.sin(want - ps.yaw), Math.cos(want - ps.yaw));
-          e.root.rotation.y = ps.yaw + d * Math.min(1, t / 0.12) * (1 - Math.max(0, (t - MOTION_SEC[mo.clip]! + 0.12) / 0.12));
+          e.root.rotation.y = ps.yaw + d * Math.min(1, t / 0.12) * (1 - Math.max(0, (t - mo.dur + 0.12) / 0.12));
         }
       }
       if (ending) {
@@ -787,7 +830,20 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       }
       bars[i]!.group.position.set(ps.x, 2.2 * ELF_SCALE, ps.z);
       bars[i]!.group.quaternion.copy(camera.quaternion);
-      bars[i]!.set(p.stamina, needsSwap(sw, p), p.holding !== null || p.stamina < 100);
+      // 꾹 누르는 중이면 막대가 힘 모으기를 보여 준다(마법: 하늘색, 눈뭉치 힘: 노랑)
+      const ch = sort.charge?.[p.id];
+      const am = sort.aim?.[p.id];
+      if (ch) bars[i]!.set((ch.t / HOLD.sec) * 100, false, true, FROST);
+      else if (am !== undefined) bars[i]!.set(am * 100, false, true, '#ffd84a');
+      else bars[i]!.set(p.stamina, needsSwap(sw, p), p.holding !== null || p.stamina < 100);
+      const ar = aimRings[i]!;
+      ar.visible = am !== undefined && sort.snowballs.includes(p.id) && (!net || p.id === ME);
+      if (ar.visible) {
+        const path = throwPath(sort, p.id, am!);
+        ar.position.set(path.to.x, 0.06, path.to.z);
+        ar.scale.setScalar(0.9 + Math.sin(elapsed * 10) * 0.08);
+        (ar.material as THREE.MeshBasicMaterial).color.set(path.target && path.target !== 'wall' ? '#7ee08a' : '#ffd84a');
+      }
       swaps[i]!.visible = needsSwap(sw, p);
       if (p.holding !== null) {
         const g = gripPos({ ...c, x: cs.x, z: cs.z, yaw: cs.yaw }, p.holding);
@@ -809,6 +865,19 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     const lift = c.lifted ? (handN ? Math.min(0.6, Math.max(0.12, handY / handN - 0.38)) : 0.35) : 0;
     crate.position.set(cs.x, lift, cs.z);
     crate.rotation.y = cs.yaw - Math.PI / 2;
+    if (!c.lifted && inCollect(cs, -0.3)) crate.position.y = RUG_Y;
+    {
+      // 모은 재봉틀: 놓은 자리에서 깔개 뒷줄 가운데로 미끄러져 바르게 선다
+      const f = slideFrom.get('sewing');
+      const t = since('sorted:sewing');
+      if (f && t >= 0 && t < 0.55) {
+        const k = t / 0.55, e2 = k * k * (3 - 2 * k);
+        let dy = cs.yaw - (f.yaw ?? cs.yaw);
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        crate.position.set(f.x + (cs.x - f.x) * e2, RUG_Y + Math.sin(k * Math.PI) * 0.12, f.z + (cs.z - f.z) * e2);
+        crate.rotation.y = (f.yaw ?? cs.yaw) + dy * e2 - Math.PI / 2;
+      }
+    }
 
     // 가벼운 선물: 든 요정의 두 손 위에 얹는다. 손·몸통과 한 덩어리로 움직인다(`scene/hold.ts`)
     for (const it of sort.items) {
@@ -822,7 +891,20 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         const ps = shown.get(sw.players[hi]!.id)!;
         e.root.updateMatrixWorld(true);
         placeOnHands(g.v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, endHolder >= 0 ? { x: e.root.position.x, z: e.root.position.z, yaw: e.root.rotation.y } : ps, ELF_SCALE);
-      } else placeOnGround(g.v, it.x, it.z);
+      } else {
+        placeOnGround(g.v, it.x, it.z);
+        // 깔개 위: 깔개 두께만큼 띄우고(얇은 물건이 깔개 밑으로 묻혔다), 모은 선물은 깔개와 나란히 선다
+        if (inCollect(it, -0.3)) g.v.position.y = RUG_Y;
+        if (it.sorted && !it.part) {
+          g.v.rotation.y = COLLECT.yaw;
+          const f = slideFrom.get(it.id);
+          const t = since(`sorted:${it.id}`);
+          if (f && t >= 0 && t < 0.45) {
+            const k = t / 0.45, e2 = k * k * (3 - 2 * k);
+            g.v.position.set(f.x + (it.x - f.x) * e2, RUG_Y + Math.sin(k * Math.PI) * 0.25, f.z + (it.z - f.z) * e2);
+          }
+        }
+      }
       g.v.visible = true;
       if (hi < 0) placeSpecial(it, g.v);
       holdTween.apply(it.id, g.v, hi >= 0, elapsed);

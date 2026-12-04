@@ -5,7 +5,7 @@ import './hook';
 async function open(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto('/?test');
+  await page.goto('/?test&timelimit');
   await page.waitForFunction(() => !!window.__lastgift);
   return errors;
 }

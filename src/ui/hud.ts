@@ -1,6 +1,7 @@
 // 화면 상단 HUD: 팀 시간, 일시중지·재개 카운트다운, 저장 실패 표시, 시간 초과 화면.
 // 만화 대사는 띄우지 않는다. 숫자와 그림, 기능 버튼의 짧은 한국어만 쓴다.
 import { playSfx } from '../audio/sfx';
+import { timeLimit } from '../core/run';
 
 const CSS = `
 #hud { position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: calc(env(safe-area-inset-left) + 12px);
@@ -68,6 +69,7 @@ export function createHud(doc: Document): Hud {
     <div class="chip team" aria-label="팀원 연결 상태"></div>`;
   doc.body.appendChild(hud);
   const timer = hud.querySelector<HTMLDivElement>('.timer')!;
+  if (!timeLimit.on) timer.style.display = 'none'; // 시간 제한이 없으면 팀 시계도 보이지 않는다
   const t = timer.querySelector<HTMLSpanElement>('.t')!;
   const saveErr = hud.querySelector<HTMLDivElement>('.save-error')!;
   const teamEl = hud.querySelector<HTMLDivElement>('.team')!;

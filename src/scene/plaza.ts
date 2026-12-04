@@ -13,7 +13,8 @@ import { Models } from './models';
 import { applySnowSurface, createPlazaDressing, type Detail } from './plazaDressing';
 import { warmPool } from './winterLight';
 import { createSleigh } from './sleigh';
-import { createVillageTree } from './villageTree';
+import { createGrandTree } from './grandTree';
+import { VILLAGE_TREE } from './villageTree';
 
 const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
@@ -221,13 +222,39 @@ export function townLamp(): THREE.Group {
   return g;
 }
 
-function build(p: Prop, models: Models, lampLights: { n: number; max: number }): THREE.Object3D {
+/**
+ * 가운데 큰 마을 트리: 4장 할머니네 트리와 같은 방식(scene/grandTree.ts)으로 다시 지었다(2026-12-04 사용자 결정) —
+ * 돌려난 가지·솔잎 다발·가지 위 눈·유리 공·사탕 지팡이·리본·금 구슬 줄·전구 줄 셋·입체 별. 광장 트리는 처음부터 불이 켜져 있다.
+ */
+function plazaTree(detail: Detail): THREE.Object3D {
+  const t = createGrandTree({
+    low: detail === 'low',
+    height: VILLAGE_TREE.height,
+    baseR: VILLAGE_TREE.baseR,
+    bottom: 1.2,
+    wires: [
+      { color: 'yellow', off: '#4a3d1e' },
+      { color: 'red', off: '#4a1f1c' },
+      { color: 'blue', off: '#1f3347' },
+    ],
+  });
+  t.setLit(1);
+  // 광장은 가로등·창 불빛이 이미 밝다: 트리 앞 따뜻한 빛은 은은하게
+  t.group.traverse((o) => {
+    const l = o as THREE.PointLight;
+    if (l.isPointLight) l.intensity = detail === 'low' ? 0 : 10;
+  });
+  t.group.name = 'villageTree';
+  return t.group;
+}
+
+function build(p: Prop, models: Models, lampLights: { n: number; max: number }, detail: Detail): THREE.Object3D {
   switch (p.kind) {
     case 'sleigh': return scaled(sleigh(), 1.8); // 산타 썰매: 산타(사람 어른)가 앉을 크기
     case 'snowPile': return scaled(snowPile(2.2), ((p.r ?? 2.2) / 2.2) * 1.25); // 썰매 앞이 처박힌 눈둑
     case 'santa': return scaled(santa(), 2.05); // 사람 어른: 요정 키의 약 4배
     case 'clockTower': return scaled(clockTower(), 2.5); // 집(약 12)보다 높은 랜드마크
-    case 'tree': return createVillageTree(); // 가운데 큰 마을 트리 약 9.6(공방 지붕보다 높게, scene/villageTree.ts)
+    case 'tree': return plazaTree(detail); // 가운데 큰 마을 트리 약 9.6(공방 지붕보다 높게, 4장 트리와 같은 방식)
     case 'treeBed': return treeBed(p.r ?? 3.2, models); // 트리 둘레 돌 턱 화단
     case 'pine': return kenneyProp(models, p.x + p.z > 0 ? 'treeSnowB' : 'treeSnowA', 5.4) ?? scaled(pine(), 3.4);
     case 'cabin': {
@@ -304,7 +331,7 @@ export function createPlaza(models: Models = Models.none(), detail: Detail = 'no
 
   const lampLights = { n: 0, max: detail === 'low' ? 0 : 3 };
   for (const p of PLAZA_PROPS) {
-    const o = build(p, models, lampLights);
+    const o = build(p, models, lampLights, detail);
     o.position.x = p.x;
     o.position.z = p.z;
     if (p.rotY) o.rotation.y += p.rotY;
