@@ -183,9 +183,13 @@ test('4장 끝: 지우·유나·민재와 할머니가 트리 앞에 나란히 �
   const beats: string[] = [];
   const seen: string[] = [];
   for (const t of [2, 3.6, 4.6, 6, 7, 8.8, 10, 11, 12.4, 13.05, 13.5, 16]) {
-    await page.evaluate((t) => (window as unknown as { __lastgift: Hook }).__lastgift.seekEnding(t), t);
+    // 장면 단계는 옮긴 바로 그 시각으로 읽는다(느린 그림 틀에서 짧은 단계를 지나쳐 버리지 않게)
+    beats.push((await page.evaluate((t) => {
+      const h = (window as unknown as { __lastgift: Hook }).__lastgift;
+      h.seekEnding(t);
+      return h.endBeat();
+    }, t))!);
     await page.waitForTimeout(200);
-    beats.push((await H(page, (h) => h.endBeat()))!);
     // 들키지 않기: 아이들·할머니가 들어온 뒤로는 누구 눈에도, 할머니 사진기에도 요정이 보이지 않는다
     const r = await H(page, (h) => ({ f: h.seenByFamily(), c: h.seenByCamera() }));
     if (r.f.some(Boolean)) seen.push(`${t}: 사람 ${JSON.stringify(r.f)}`);

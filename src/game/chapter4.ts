@@ -779,7 +779,7 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
     for (const p of state.players) if (p.connected) pts.push(new THREE.Vector3(p.x, 0.5 * ELF_SCALE, p.z), new THREE.Vector3(p.x, 1.05 * ELF_SCALE, p.z));
     fader.update(pts, frame);
     elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
-    renderer.render(scene, camera);
+    renderer.render(scene, freeCam ?? camera);
   }
 
   /**
@@ -878,8 +878,30 @@ export async function startChapter4(models: Models, opts?: StoryOptions): Promis
     return W(TREE.s - 2, TREE.t);
   }
 
+  /** 개발용 자유 사진기(배경 확인): debugCam([눈], [보는 곳]) / debugCam(null) */
+  let freeCam: THREE.PerspectiveCamera | null = null;
   if (import.meta.env.DEV || params.has('test') || isAdmin()) {
     (window as unknown as Record<string, unknown>).__lastgift = {
+      debugCam: (eye: [number, number, number] | null, look: [number, number, number] = [0, 0, 0], fov = 40) => {
+        if (!eye) return void (freeCam = null);
+        freeCam = new THREE.PerspectiveCamera(fov, host.clientWidth / host.clientHeight, 0.1, 400);
+        freeCam.position.set(...eye);
+        freeCam.lookAt(...look);
+      },
+      debugLit: (k: number) => space.tree.setLit(k),
+      /** 이름 붙은 묶음별 삼각형 수(무게 점검) */
+      trisOf: (name: string) => {
+        let n = 0;
+        scene.getObjectByName(name)?.traverse((o) => {
+          const m = o as THREE.InstancedMesh;
+          if (!m.isMesh || !m.geometry) return;
+          const g = m.geometry;
+          const t = (g.index ? g.index.count : g.attributes.position!.count) / 3;
+          n += t * (m.isInstancedMesh ? m.count : 1);
+        });
+        return Math.round(n);
+      },
+      renderInfo: () => ({ ...renderer.info.render, geometries: renderer.info.memory.geometries }),
       ch4: () => JSON.parse(JSON.stringify(state)) as Ch4State,
       ch4Events: () => events.map((e) => ({ ...e })),
       run: () => ({ ...run.state }),
