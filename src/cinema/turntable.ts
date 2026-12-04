@@ -17,22 +17,36 @@ export function startTurntable(models: Models): void {
   const sun = new THREE.DirectionalLight('#fff3e2', 2.2);
   sun.position.set(2, 5, 6);
   scene.add(sun);
-  // ?who=jiwoo: 지우 장갑 확인(정면·옆·손 흔들기·걷기, 손 가까이)
+  // ?who=jiwoo: 지우 장갑을 민재 장갑과 견주기. &side=0~3(정면·왼옆·뒤·오른옆), &hand=L|R(그 손 가까이), &bare(장갑 없이)
   if (new URLSearchParams(location.search).get('who') === 'jiwoo') {
-    const poses: [PersonPose, number][] = [[STAND, 0], [STAND, Math.PI / 2], [STAND, -Math.PI / 2], [{ ...STAND, armR: 'wave' }, 0], [{ ...STAND, walk: 1 }, 0.4]];
-    const ps = poses.map(([p, rot], i) => {
-      const v = createPerson(models, 'jiwoo');
-      v.root.position.x = (i - 2) * 1.9;
+    const q = new URLSearchParams(location.search);
+    const rot = (Number(q.get('side') ?? 0) * Math.PI) / 2;
+    const pose: PersonPose = q.get('pose') === 'wave' ? { ...STAND, armR: 'wave' } : STAND;
+    const ps = (['jiwoo', 'minjae'] as const).map((role, i) => {
+      const v = createPerson(models, role);
+      v.root.position.x = (i - 0.5) * 2.4;
       v.root.rotation.y = rot;
       scene.add(v.root);
-      return { v, p };
+      if (q.has('bare')) v.root.traverse((o) => o.name.startsWith('mitten') && (o.visible = false));
+      return v;
     });
+    const T = Number(q.get('t') ?? 1.2);
+    for (let i = 0; i <= Math.round(T * 30); i++) for (const v of ps) v.pose(pose, i / 30);
     const cam = new THREE.PerspectiveCamera(30, 1.5, 0.1, 100);
-    const zoom = new URLSearchParams(location.search).has('hands');
-    cam.position.set(0, zoom ? 1.5 : 2.2, zoom ? 9 : 16);
-    cam.lookAt(0, zoom ? 1.3 : 1.6, 0);
-    const T = Number(new URLSearchParams(location.search).get('t') ?? 1.2);
-    for (let i = 0; i <= Math.round(T * 30); i++) for (const { v, p } of ps) v.pose({ ...p, walk: p.walk ? i / 30 : 0 }, i / 30);
+    const hs = q.get('hand') as 'L' | 'R' | null;
+    if (hs) {
+      // 두 사람의 같은 손을 나란히: 두 손 사이 가운데를 가까이서
+      // &of=minjae면 민재 손, 아니면 지우 손을 가까이(&d=거리)
+      const who = ps[q.get('of') === 'minjae' ? 1 : 0]!.root;
+      who.updateMatrixWorld(true);
+      const c = (who.getObjectByName(`Hand${hs}`) ?? who).getWorldPosition(new THREE.Vector3());
+      const d = Number(q.get('d') ?? 1.6);
+      cam.position.set(c.x, c.y + 0.15, c.z + d);
+      cam.lookAt(c);
+    } else {
+      cam.position.set(0, 2.2, 11);
+      cam.lookAt(0, 1.6, 0);
+    }
     renderer.render(scene, cam);
     (window as unknown as Record<string, unknown>).__cinemaReady = true;
     return;

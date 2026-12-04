@@ -1,60 +1,125 @@
 // 벙어리장갑 씌우기: 손 모양이 어색한 인물 에셋(지우)에 민재 에셋의 벙어리장갑(장갑·엄지·소맷부리)을 본떠 씌운다.
-// 민재 장갑 그물을 손 뼈 기준 자리로 옮겨 한 번만 만들고(색만 바꿔), 씌울 인물의 손 크기에 맞춰 손 뼈에 단다.
+// 민재 장갑 그물(뜨개 무늬·고무단 그대로)을 키에 비례한 같은 크기·같은 방향으로 손 뼈에 달고, 무늬 그림은 색만 바꿔 칠한다.
 // 원래 손(손 뼈에 주로 붙은 정점)은 손 가운데로 조금 오므려 장갑 밖으로 삐져나오지 않게 한다.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Models } from './models';
 
 type Side = 'L' | 'R';
-const donorCache = new Map<Side, { glove: THREE.BufferGeometry; mitt: THREE.Box3 } | null>();
+type Part = { geo: THREE.BufferGeometry; mat: THREE.Material; cuff: boolean };
+/** 민재 장갑 조각(모델 높이를 1로 맞춘, 손목을 원점에 둔 몸 기준 좌표)과 팔뚝 방향 */
+type Donor = { parts: Part[]; dir: THREE.Vector3 };
+const donorCache = new Map<Side, Donor | null>();
 
-/** 민재 장갑(손 뼈 기준 좌표). glove = 장갑+엄지+소맷부리, mitt = 소맷부리를 뺀 장갑 부분의 상자 */
-function donorGlove(models: Models, side: Side): { glove: THREE.BufferGeometry; mitt: THREE.Box3 } | null {
+/** 팔뚝 방향(아래팔 뼈 → 손 뼈, 모델 기준) */
+function forearmDir(root: THREE.Object3D, hand: THREE.Object3D): THREE.Vector3 {
+  const inv = root.matrixWorld.clone().invert();
+  const h = hand.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+  const e = (hand.parent ?? hand).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+  return h.sub(e).normalize();
+}
+
+function modelHeight(root: THREE.Object3D): number {
+  return new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
+}
+
+function donorGlove(models: Models, side: Side): Donor | null {
   if (donorCache.has(side)) return donorCache.get(side)!;
   const donor = models.clone('minjae');
-  let out: { glove: THREE.BufferGeometry; mitt: THREE.Box3 } | null = null;
-  if (donor) {
+  let out: Donor | null = null;
+  const hand = donor?.getObjectByName(`Hand${side}`);
+  if (donor && hand) {
     donor.updateMatrixWorld(true);
-    const hand = donor.getObjectByName(`Hand${side}`);
-    if (hand) {
-      const inv = hand.matrixWorld.clone().invert();
-      const parts: THREE.BufferGeometry[] = [];
-      const mitt = new THREE.Box3();
-      const v = new THREE.Vector3();
-      donor.traverse((o) => {
-        const m = o as THREE.SkinnedMesh;
-        if (!m.isSkinnedMesh) return;
-        const name = (m.material as THREE.Material).name;
-        const kind = [`Mitten${side} pigment`, `Thumb${side} pigment`, `Cuff${side} pigment`].indexOf(name);
-        if (kind < 0) return;
-        const src = m.geometry;
-        const pos = new Float32Array(src.attributes.position!.count * 3);
-        for (let i = 0; i < src.attributes.position!.count; i++) {
-          m.getVertexPosition(i, v); // 쉬는 자세 그대로(뼈 변형 포함)
-          v.applyMatrix4(m.matrixWorld).applyMatrix4(inv);
-          pos.set([v.x, v.y, v.z], i * 3);
-          if (kind < 2) mitt.expandByPoint(v);
+    const H = modelHeight(donor);
+    const inv = donor.matrixWorld.clone().invert();
+    const wrist = hand.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const parts: Part[] = [];
+    const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+    donor.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isSkinnedMesh) return;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      const kind = [`Mitten${side} pigment`, `Thumb${side} pigment`, `Cuff${side} pigment`].indexOf(mat.name);
+      if (kind < 0) return;
+      const src = m.geometry, cnt = src.attributes.position!.count;
+      const toRoot = inv.clone().multiply(m.matrixWorld);
+      nm.getNormalMatrix(toRoot);
+      const pos = new Float32Array(cnt * 3), nor = new Float32Array(cnt * 3);
+      for (let i = 0; i < cnt; i++) {
+        m.getVertexPosition(i, v); // 쉬는 자세 그대로(뼈 변형 포함)
+        v.applyMatrix4(toRoot).sub(wrist).divideScalar(H);
+        pos.set([v.x, v.y, v.z], i * 3);
+        if (src.attributes.normal) {
+          n.fromBufferAttribute(src.attributes.normal as THREE.BufferAttribute, i).applyMatrix3(nm).normalize();
+          nor.set([n.x, n.y, n.z], i * 3);
         }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        if (src.index) g.setIndex(src.index.clone());
-        parts.push(g);
-      });
-      if (parts.length) {
-        const glove = mergeGeometries(parts)!;
-        glove.computeVertexNormals();
-        out = { glove, mitt };
       }
-    }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      if (src.attributes.normal) g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      else g.computeVertexNormals();
+      for (const a of ['uv', 'color'] as const) if (src.attributes[a]) g.setAttribute(a, src.attributes[a]!.clone());
+      if (src.index) g.setIndex(src.index.clone());
+      parts.push({ geo: g, mat, cuff: kind === 2 });
+    });
+    if (parts.length) out = { parts, dir: forearmDir(donor, hand) };
   }
   donorCache.set(side, out);
   return out;
 }
 
-/** 손 뼈에 주로 붙은 정점들(손 뼈 기준 좌표의 상자). 그리고 그 정점들을 손 가운데로 오므린다(한 번만) */
-function handBoxAndTuck(model: THREE.Object3D, hand: THREE.Object3D, tuck: number): THREE.Box3 {
-  const box = new THREE.Box3();
-  const inv = hand.matrixWorld.clone().invert();
+/** 뜨개 무늬 그림의 밝기만 살려 새 색으로 칠한다(무늬 결은 그대로, 색만 바뀐다) */
+const tintCache = new Map<string, THREE.Texture>();
+function tintMap(map: THREE.Texture | null, color: string): THREE.Texture | null {
+  const img = map?.image as CanvasImageSource & { width: number; height: number } | undefined;
+  if (!map || !img || typeof document === 'undefined') return null;
+  const key = `${map.uuid}|${color}`;
+  if (tintCache.has(key)) return tintCache.get(key)!;
+  const w = Math.min(img.width, 1024), h = Math.min(img.height, 1024);
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const cx = cv.getContext('2d');
+  if (!cx) return null;
+  cx.drawImage(img, 0, 0, w, h);
+  const d = cx.getImageData(0, 0, w, h), px = d.data;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) sum += 0.3 * px[i]! + 0.59 * px[i + 1]! + 0.11 * px[i + 2]!;
+  const mean = sum / (px.length / 4) || 1;
+  const c = new THREE.Color(color).convertLinearToSRGB();
+  for (let i = 0; i < px.length; i += 4) {
+    const l = (0.3 * px[i]! + 0.59 * px[i + 1]! + 0.11 * px[i + 2]!) / mean;
+    const f = Math.min(1.25, 0.35 + 0.65 * l); // 무늬 대비를 조금 눌러 밝은 색에서도 얼룩지지 않게
+    px[i] = Math.min(255, c.r * 255 * f);
+    px[i + 1] = Math.min(255, c.g * 255 * f);
+    px[i + 2] = Math.min(255, c.b * 255 * f);
+  }
+  cx.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = map.flipY;
+  t.wrapS = map.wrapS;
+  t.wrapT = map.wrapT;
+  t.anisotropy = 4;
+  tintCache.set(key, t);
+  return t;
+}
+
+function tinted(src: THREE.Material, color: string): THREE.Material {
+  const m = (src as THREE.MeshStandardMaterial).clone();
+  const t = tintMap(m.map, color);
+  if (t) {
+    m.map = t;
+    m.color.set('#ffffff');
+  } else {
+    m.map = null;
+    m.color.set(color);
+  }
+  m.vertexColors = false;
+  return m;
+}
+
+/** 손 뼈에 주로 붙은 정점들을 손 가운데로 오므린다(복제본끼리 그물을 함께 쓰므로 한 번만) */
+function tuckHand(model: THREE.Object3D, hand: THREE.Object3D, tuck: number): void {
   const v = new THREE.Vector3();
   model.traverse((o) => {
     const m = o as THREE.SkinnedMesh;
@@ -62,6 +127,9 @@ function handBoxAndTuck(model: THREE.Object3D, hand: THREE.Object3D, tuck: numbe
     const bi = m.skeleton.bones.indexOf(hand as THREE.Bone);
     if (bi < 0) return;
     const g = m.geometry;
+    const done = (g.userData.tucked ??= {}) as Record<string, boolean>;
+    if (done[hand.name]) return;
+    done[hand.name] = true;
     const si = g.attributes.skinIndex!, sw = g.attributes.skinWeight!, pos = g.attributes.position!;
     const ids: number[] = [];
     for (let i = 0; i < pos.count; i++) {
@@ -70,19 +138,6 @@ function handBoxAndTuck(model: THREE.Object3D, hand: THREE.Object3D, tuck: numbe
       if (w > 0.5) ids.push(i);
     }
     if (!ids.length) return;
-    // 복제본끼리 그물을 함께 쓴다: 오므리기 전 상자를 기억해 두고, 오므리기는 한 번만
-    const done = (g.userData.tucked ??= {}) as Record<string, THREE.Box3>;
-    if (done[hand.name]) {
-      box.union(done[hand.name]!);
-      return;
-    }
-    const own = new THREE.Box3();
-    for (const i of ids) {
-      m.getVertexPosition(i, v);
-      own.expandByPoint(v.applyMatrix4(m.matrixWorld).applyMatrix4(inv));
-    }
-    box.union(own);
-    done[hand.name] = own;
     const c = new THREE.Vector3();
     for (const i of ids) c.add(v.fromBufferAttribute(pos, i));
     c.divideScalar(ids.length);
@@ -92,27 +147,40 @@ function handBoxAndTuck(model: THREE.Object3D, hand: THREE.Object3D, tuck: numbe
     }
     pos.needsUpdate = true;
   });
-  return box;
 }
 
-/** 인물 모델 두 손에 벙어리장갑을 씌운다(모델은 쉬는 자세일 때 부른다) */
-export function addMittens(models: Models, model: THREE.Object3D, color: string, o: { tuck?: number; fit?: number } = {}): void {
+/**
+ * 인물 모델 두 손에 민재 벙어리장갑(장갑·엄지·고무단 소맷부리)을 씌운다(모델은 쉬는 자세일 때 부른다).
+ * 크기는 키에 비례해 민재 것과 같게, 방향은 팔뚝 방향을 맞춰 민재가 낀 모양 그대로.
+ * 장갑·엄지는 color, 소맷부리는 cuff 색으로 뜨개 무늬를 살려 다시 칠한다.
+ */
+export function addMittens(models: Models, model: THREE.Object3D, color: string, o: { cuff?: string; tuck?: number; size?: number } = {}): void {
   model.updateMatrixWorld(true);
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
+  const H = modelHeight(model) * (o.size ?? 1);
+  const inv = model.matrixWorld.clone().invert();
   for (const side of ['L', 'R'] as const) {
     const hand = model.getObjectByName(`Hand${side}`);
     const d = donorGlove(models, side);
     if (!hand || !d) continue;
-    const hb = handBoxAndTuck(model, hand, o.tuck ?? 0.72);
-    if (hb.isEmpty()) continue;
-    const hs = hb.getSize(new THREE.Vector3()), ms = d.mitt.getSize(new THREE.Vector3());
-    // 손을 다 덮도록 가장 많이 늘려야 하는 축에 맞춘 고른 배율
-    const k = Math.max(hs.x / ms.x, hs.y / ms.y, hs.z / ms.z) * (o.fit ?? 1.08);
-    const mesh = new THREE.Mesh(d.glove, mat);
-    mesh.name = `mitten${side}`;
-    mesh.scale.setScalar(k);
-    mesh.position.copy(hb.getCenter(new THREE.Vector3())).sub(d.mitt.getCenter(new THREE.Vector3()).multiplyScalar(k));
-    mesh.castShadow = true;
-    hand.add(mesh);
+    tuckHand(model, hand, o.tuck ?? 0.6);
+    // 몸 기준 좌표의 장갑(민재 팔뚝 방향 → 이 인물 팔뚝 방향으로 돌려, 손목에 놓는다)
+    const turn = new THREE.Quaternion().setFromUnitVectors(d.dir, forearmDir(model, hand));
+    const wrist = hand.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const place = new THREE.Matrix4().compose(wrist, turn, new THREE.Vector3(H, H, H));
+    // 모델 기준 → 손 뼈 기준(손 뼈에 달아 함께 움직이게)
+    const toHand = hand.matrixWorld.clone().invert().multiply(model.matrixWorld).multiply(place);
+    const glove = new THREE.Group();
+    glove.name = `mitten${side}`;
+    toHand.decompose(glove.position, glove.quaternion, glove.scale);
+    for (const p of d.parts) {
+      const mesh = new THREE.Mesh(p.geo, tinted(p.mat, p.cuff ? (o.cuff ?? shade(color, 0.62)) : color));
+      mesh.castShadow = true;
+      glove.add(mesh);
+    }
+    hand.add(glove);
   }
+}
+
+function shade(color: string, k: number): string {
+  return '#' + new THREE.Color(color).multiplyScalar(k).getHexString();
 }
