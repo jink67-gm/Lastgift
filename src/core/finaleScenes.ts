@@ -1,39 +1,43 @@
-// 5장 연출 시간표(명세서 §4 5장). 대사·글 없이 행동과 소품으로만. three.js 없음.
+// 5장 연출 시간표(명세서 §4 5장, 2026-12-04 다시 짬). 대사·글 없이 행동과 소품으로만. three.js 없음.
 //
-// ① 단체사진(5장 시작): 마지막 배달을 마치고 광장으로 돌아오니 산타가 썰매 옆에서 손을 흔든다 → 산타가 사진기 타이머를
-//    맞추고 요정들 옆에 선다 → 불빛이 두 번, 세 번 깜박 → 장화 앞을 스치는 꼬리 하나 → 다 같이 고개를 숙이는 순간 찰칵
-//    (프롤로그 첫 사진과 같은 구도·같은 순간) → 산타가 사진을 한 장씩 나눠 준다(모두 발끝을 보고 있다) → 썰매로 돌아간다.
-// ② 가방 열기(5장 끝): 한 요정이 산타 쪽을 살피는 동안 다른 요정이 배달 가방을 끌어당겨 연다 → 스케치북 한 권이 빛으로
-//    그려지고 책장이 팔랑 → 작은 재봉틀, 축구공, 꼭대기에 별을 단 트리 모양의 빛이 차례로 → 네 빛이 손 위에서 둥글게 포개짐 →
-//    손바닥에 작은 스노글로브(유리 안에 눈, 눈발 사이로 유나가 스케치북을 펴는 모습) → 한 요정이 두 손으로 받쳐 들고, 친구가
-//    빨간 양말을 살짝 들어 보인다 → 나란히 산타에게 다가간다(6장: 건네기는 직접).
+// ① 돌아오기(5장 시작): 마지막 배달을 마치고 골목에서 광장으로 돌아오니 산타가 썰매 옆에서 빈 자루를 혼자 들어 올리려다
+//    못 들고 내려놓는다 → 허리를 펴며 썰매를 둘러본다(방울은 떨어져 있고 날에는 눈이 얼어붙었다) → 요정들을 보고 손을 흔든다.
+// ② 가방 열기(빈 양말을 본 뒤 산타가 썰매 뒤로 간 사이): 한 요정이 썰매 쪽을 살피는 동안 다른 요정이 배달 가방을 연다 →
+//    스케치북 한 권이 빛으로 그려지고 책장이 팔랑 → 작은 재봉틀, 축구공, 꼭대기에 별을 단 트리 모양의 빛이 차례로 →
+//    네 빛이 손 위에서 둥글게 포개짐 → 손바닥에 작은 스노글로브(유리 안 눈발 사이로 유나가 스케치북을 펴는 모습) →
+//    친구가 빨간 양말을 살짝 들어 보이고, 연 요정은 스노글로브를 등 뒤로 숨긴다(→ 단체사진 놀이).
+// ③ 찰칵(단체사진 놀이 끝): 사진 카드가 화면에 → 산타가 요정마다 한 장씩 나눠 준다 → 썰매로 돌아간다(→ 6장: 건네기는 직접).
 // 선물 모양의 빛은 여기서 처음 보인다(명세서 §2). 뼈다귀는 보이지 않는다(6장 끝).
 import type { Span } from './prologue';
 
-export const CH5_PHOTO = {
-  /** 요정들이 광장으로 돌아와 사진 자리로, 산타가 썰매 옆에서 손을 흔든다 */
-  arrive: [0, 3.2] as Span,
-  wave: [0.6, 3.0] as Span,
-  /** 산타가 사진기로 가서 타이머를 맞춘다 */
-  toCamera: [3.2, 5.0] as Span,
-  setTimer: [5.0, 5.6] as Span,
-  /** 요정들 옆 자기 자리로 */
-  back: [5.6, 7.4] as Span,
-  /** 예약 셔터 깜박임(두 번, 세 번) */
-  blinks: [7.8, 8.5, 9.0] as const,
-  /** 장화 앞을 스치는 꼬리 */
-  tail: [8.9, 9.65] as Span,
-  /** 다 같이 고개를 숙인다 */
-  lookDown: [9.05, 9.45] as Span,
-  shutter: 9.85,
-  /** 사진 카드(모두 발끝을 보고 있다) */
-  card: [10.3, 13.2] as Span,
-  /** 산타가 한 장씩 나눠 준다 */
-  handout: [10.4, 14.2] as Span,
-  /** 썰매로 돌아간다 */
-  toSleigh: [14.2, 16.0] as Span,
-  end: 16.4,
+export const CH5_ARRIVE = {
+  /** 산타가 빈 자루를 들어 올리려다 → 못 들고 내려놓는다 */
+  tug: [0, 2.6] as Span,
+  drop: 2.6,
+  /** 허리를 펴고 썰매를 둘러본다 */
+  look: [3.0, 5.4] as Span,
+  /** 요정들이 골목에서 돌아온다 */
+  arrive: [2.2, 6.4] as Span,
+  /** 요정들을 보고 손을 흔든다 */
+  wave: [5.6, 7.4] as Span,
+  end: 8.0,
 } as const;
+
+export const CH5_SNAP = {
+  /** 사진 카드(지금 화면) */
+  card: [0.2, 3.2] as Span,
+  /** 산타가 한 장씩 나눠 준다 */
+  handout: [0.6, 4.4] as Span,
+  /** 썰매로 돌아간다 */
+  toSleigh: [4.4, 6.4] as Span,
+  end: 6.6,
+} as const;
+
+/** 단체사진 예약 불빛이 켜져 있는가: 남은 시간이 줄수록 빨리 깜박인다 */
+export function timerBlinkOn(left: number): boolean {
+  const rate = left > 3 ? 1.2 : left > 1.5 ? 2.4 : 5;
+  return (left * rate) % 1 < 0.35;
+}
 
 export const CH5_LIGHTS = {
   /** 한 요정은 산타 쪽을 살피고, 다른 요정은 가방을 끌어당긴다 */
@@ -51,19 +55,15 @@ export const CH5_LIGHTS = {
   globe: [12.6, 13.6] as Span,
   /** 유리 안 눈발 사이로 유나가 스케치북을 편다 */
   glimpse: [13.8, 16.2] as Span,
-  /** 한 요정은 스노글로브를 받쳐 들고, 친구는 빨간 양말을 살짝 들어 보인다 */
+  /** 친구는 빨간 양말을 살짝 들어 보이고, 연 요정은 스노글로브를 받쳐 든다 */
   stocking: [16.2, 17.8] as Span,
-  /** 나란히 산타에게 다가간다 */
-  approach: [17.8, 20.0] as Span,
-  end: 20.4,
+  /** 연 요정이 스노글로브를 등 뒤로 숨기고 둘이 고개를 끄덕인다 */
+  hide: [17.8, 19.2] as Span,
+  end: 19.6,
 } as const;
 
-/** 예약 셔터 불빛이 켜져 있는가(깜박임마다 0.2초) */
-export function ch5BlinkOn(t: number): boolean {
-  return CH5_PHOTO.blinks.some((b) => t >= b && t < b + 0.2);
-}
 
-export type LightsBeat = 'pull' | 'open' | 'gifts' | 'merge' | 'globe' | 'glimpse' | 'stocking' | 'approach' | 'done';
+export type LightsBeat = 'pull' | 'open' | 'gifts' | 'merge' | 'globe' | 'glimpse' | 'stocking' | 'hide' | 'done';
 export function lightsBeat(t: number): LightsBeat {
   const L = CH5_LIGHTS;
   if (t >= L.end) return 'done';
@@ -73,8 +73,8 @@ export function lightsBeat(t: number): LightsBeat {
   if (t < L.globe[0]) return 'merge';
   if (t < L.glimpse[0]) return 'globe';
   if (t < L.stocking[0]) return 'glimpse';
-  if (t < L.approach[0]) return 'stocking';
-  return 'approach';
+  if (t < L.hide[0]) return 'stocking';
+  return 'hide';
 }
 
 // ③ 6장 끝(명세서 §4 6장): 요정들이 스노글로브를 산타 손에 직접 건넨다 → 산타가 유리 안을 들여다보면 기억이 차례로 비친다

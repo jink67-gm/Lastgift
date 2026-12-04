@@ -340,3 +340,114 @@ export function drawYunaGlimpse(g: CanvasRenderingContext2D, w: number, h: numbe
   g.fillRect(w * 0.5, h * 0.6, bw, h * 0.14);
   g.strokeRect(w * 0.5 - bw * open, h * 0.6, bw * (1 + open), h * 0.14);
 }
+
+// ── 5장 출발 준비 소품(2026-12-04) ──────────────────────────────────────────
+/**
+ * 썰매 방울 꾸러미: 붉은 가죽 띠에 금방울 다섯. 바닥에 둘 때는 둥글게 말려 있고, 걸면 띠가 펴져 늘어진다.
+ * 원점 = 띠 가운데. setHung(k): 0 말림(바닥) → 1 펴짐(고리에 걸림), ring(t): 흔들림
+ */
+export function createBells(): { group: THREE.Group; setHung(k: number): void; ring(t: number, amp: number): void } {
+  const g = new THREE.Group();
+  const leather = std('#8e2a2a', { roughness: 0.7 });
+  const gold = std('#e2b83a', { metalness: 0.75, roughness: 0.28 });
+  const dark = new THREE.MeshBasicMaterial({ color: '#3a2a10' });
+  const n = 5;
+  const parts: { strap: THREE.Mesh; bell: THREE.Group }[] = [];
+  for (let i = 0; i < n; i++) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.07), leather);
+    g.add(strap);
+    const bell = new THREE.Group();
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), gold);
+    bell.add(ball);
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.02), dark);
+    slit.position.set(0, -0.03, 0.068);
+    bell.add(slit);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.03, 8), gold);
+    cap.position.y = 0.08;
+    bell.add(cap);
+    g.add(bell);
+    parts.push({ strap, bell });
+  }
+  let hungK = 0;
+  const place = (t: number, amp: number) => {
+    parts.forEach(({ strap, bell }, i) => {
+      const u = i / (n - 1) - 0.5;
+      // 말림: 바닥에 둥글게 / 걸림: 고리 양쪽으로 살짝 늘어진 줄
+      const a = u * Math.PI * 1.6;
+      const coil = new THREE.Vector3(Math.sin(a) * 0.22, 0.04, Math.cos(a) * 0.22 - 0.1);
+      const hang = new THREE.Vector3(u * 0.95, -0.18 * (1 - 4 * u * u) - 0.02, 0);
+      const p = coil.lerp(hang, hungK);
+      const sw = Math.sin(t * 9 + i * 1.3) * amp;
+      strap.position.copy(p);
+      strap.rotation.set(0, (1 - hungK) * (a + Math.PI / 2), hungK * (-u * 0.6));
+      bell.position.set(p.x + sw * 0.03, p.y - 0.06 * hungK - 0.03 * (1 - hungK), p.z + 0.04 * hungK);
+      bell.rotation.z = sw * 0.5;
+    });
+  };
+  place(0, 0);
+  return {
+    group: g,
+    setHung(k) {
+      hungK = k;
+      place(0, 0);
+    },
+    ring(t, amp) {
+      place(t, amp);
+    },
+  };
+}
+
+/**
+ * 빈 자루(산타의 큰 배달 자루, 비어서 납작하게 주저앉았다): 원점 = 바닥 가운데.
+ * set(lift, sag): lift 0~1 들어 올려지며 흔들림(함께 싣기 진행), sag 0 주저앉음 → 1 실려서 둥글게
+ */
+export function createSack(): { group: THREE.Group; set(lift: number, full: number): void } {
+  const g = new THREE.Group();
+  const cloth = std('#8a6440', { roughness: 1, flatShading: true });
+  const inner = new THREE.Group();
+  g.add(inner);
+  // 몸통: 울퉁불퉁한 큰 공(천 주름) → 비면 옆으로 퍼져 주저앉는다
+  const geo = new THREE.SphereGeometry(0.62, 18, 12);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n = 1 + 0.06 * Math.sin(x * 9 + z * 5) + 0.05 * Math.cos(y * 11 + x * 3);
+    pos.setXYZ(i, x * n, y * n, z * n);
+  }
+  geo.computeVertexNormals();
+  const body = new THREE.Mesh(geo, cloth);
+  inner.add(body);
+  // 묶은 목: 끈 위로 천이 접혀 나온다
+  const top = new THREE.Group();
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 0.26, 10), cloth);
+  neck.position.y = 0.13;
+  top.add(neck);
+  const frill = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.22, 9, 1, true), std('#7a5636', { roughness: 1, side: THREE.DoubleSide, flatShading: true }));
+  frill.rotation.x = Math.PI;
+  frill.position.y = 0.33;
+  top.add(frill);
+  const tie = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 6, 14), std('#c9a35a'));
+  tie.rotation.x = Math.PI / 2;
+  tie.position.y = 0.22;
+  top.add(tie);
+  inner.add(top);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 18), new THREE.MeshBasicMaterial({ color: '#1b2433', transparent: true, opacity: 0.2, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.01;
+  g.add(shadow);
+  return {
+    group: g,
+    set(lift, full) {
+      const sy = 0.62 + 0.38 * full; // 빈 자루는 낮고 넓다
+      const sx = 1.25 - 0.3 * full;
+      body.scale.set(sx, sy, sx * 0.9);
+      body.position.y = 0.62 * sy;
+      top.position.set(0.18 * (1 - full), 1.2 * sy - 0.02, 0);
+      top.rotation.z = -0.9 * (1 - full);
+      // 함께 들면 들썩
+      inner.position.y = Math.max(0, Math.sin(lift * 30)) * 0.08 * lift;
+      inner.rotation.z = Math.sin(lift * 40) * 0.05 * lift;
+      shadow.visible = lift < 0.99;
+    },
+  };
+}

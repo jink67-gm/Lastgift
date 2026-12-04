@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createFinale, leave, planAction, step, stockingChecked, type FinaleEvent, type FinaleState } from '../../src/core/finale';
-import { BAG, GLOBE_SAFE, SANTA_SPOT, STOCKING } from '../../src/data/finale';
+import { createFinale, leave, planAction, prepDone, santaAt, stageOf, step, type FinaleEvent, type FinaleState } from '../../src/core/finale';
+import { BAG, BELLS_AT, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../../src/data/finale';
 
 const DT = 1 / 60;
 const idle = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
@@ -9,46 +9,142 @@ const at = (st: FinaleState, id: string, x: number, z: number): FinaleState => (
 function act(st: FinaleState, ids: string[]): { state: FinaleState; events: FinaleEvent[] } {
   return step(st, Object.fromEntries(ids.map((i) => [i, press])), DT);
 }
-const two = () => createFinale(5, [{ id: 'p0', x: 0, z: 0, facing: 0 }, { id: 'p1', x: 1, z: 0, facing: 0 }]);
+const SETUP = { spots: [{ x: 1, z: 8 }, { x: 3, z: 8 }], santa: { x: 2, z: 7.6 }, tripod: { x: 1, z: 15 } };
+const two = () => createFinale(5, [{ id: 'p0', x: 0, z: 0, facing: 0 }, { id: 'p1', x: 1, z: 0, facing: 0 }], null, SETUP);
+const hold = { ...idle, actionHeld: true };
+/** 꾹 누르기: 첫 틱 누름 → sec초 동안 계속 누름 */
+function holdFor(st: FinaleState, ids: string[], sec: number): { state: FinaleState; events: FinaleEvent[] } {
+  const all: FinaleEvent[] = [];
+  let r = step(st, Object.fromEntries(ids.map((i) => [i, { ...press, actionHeld: true }])), DT);
+  all.push(...r.events);
+  for (let t = 0; t < sec; t += DT) {
+    r = step(r.state, Object.fromEntries(ids.map((i) => [i, hold])), DT);
+    all.push(...r.events);
+  }
+  return { state: r.state, events: all };
+}
+/** 출발 준비를 끝낸 상태(방울·눈덩이 둘·자루) */
+function prepared(st: FinaleState): FinaleState {
+  st = at(st, 'p0', BELLS_AT.x, BELLS_AT.z + 0.6);
+  st = act(st, ['p0']).state;
+  st = at(st, 'p0', HOOK.x, HOOK.z + 0.7);
+  st = holdFor(st, ['p0'], PREP_HOLD.hang + 0.1).state;
+  for (const r of RUNNER_SNOW) {
+    st = at(st, 'p0', r.x - 0.6, r.z + 0.5);
+    st = holdFor(st, ['p0'], PREP_HOLD.brush + 0.1).state;
+  }
+  st = at(st, 'p0', SACK.x - 0.4, SACK.z + 0.9);
+  st = at(st, 'p1', SACK.x + 0.5, SACK.z + 0.9);
+  return holdFor(st, ['p0', 'p1'], PREP_HOLD.lift + 0.1).state;
+}
+
+describe('5장 출발 준비', () => {
+  it('방울을 주워 고리 앞에서 꾹(1초) 누르면 걸린다. 눈덩이 둘은 꾹 눌러 턴다', () => {
+    let st = at(two(), 'p0', BELLS_AT.x, BELLS_AT.z + 0.6);
+    expect(planAction(st, 'p0').kind).toBe('pick');
+    st = act(st, ['p0']).state;
+    expect(st.items[0]!.carriedBy).toBe('p0');
+    // 고리에서 멀면 내려놓기
+    expect(planAction(st, 'p0').kind).toBe('drop');
+    st = at(st, 'p0', HOOK.x, HOOK.z + 0.7);
+    expect(planAction(st, 'p0')).toMatchObject({ kind: 'hold', hold: 'hang' });
+    // 짧게 누르면 안 걸린다
+    let r = holdFor(st, ['p0'], 0.4);
+    r = step(r.state, { p0: idle }, DT);
+    expect(r.state.bellsHung).toBe(false);
+    r = holdFor(r.state, ['p0'], PREP_HOLD.hang + 0.1);
+    expect(r.events).toContainEqual({ type: 'hung', playerId: 'p0' });
+    expect(r.state.bellsHung).toBe(true);
+    expect(r.state.items).toEqual([]);
+    st = r.state;
+    const ra = RUNNER_SNOW[0]!;
+    st = at(st, 'p0', ra.x - 0.6, ra.z + 0.5);
+    expect(planAction(st, 'p0')).toMatchObject({ kind: 'hold', hold: 'brush', key: ra.id });
+    r = holdFor(st, ['p0'], PREP_HOLD.brush + 0.1);
+    expect(r.state.brushed).toEqual([ra.id]);
+  });
+  it('빈 자루는 둘이 함께 꾹 눌러야 실린다(혼자 누르면 안 찬다). 실으면 양말이 보이고 들여다볼 수 있다', () => {
+    let st = at(two(), 'p0', SACK.x - 0.4, SACK.z + 0.9);
+    expect(planAction(st, 'p0')).toMatchObject({ kind: 'hold', hold: 'lift' });
+    // 자루가 양말을 가리고 있다: 양말 앞에서도 들여다보기 없음
+    expect(planAction(at(st, 'p1', STOCKING.x, STOCKING.z + 0.7), 'p1').kind).not.toBe('peek');
+    let r = holdFor(st, ['p0'], 3);
+    expect(r.state.sackLoaded).toBe(false);
+    st = at(r.state, 'p1', SACK.x + 0.5, SACK.z + 0.9);
+    r = holdFor(st, ['p0', 'p1'], PREP_HOLD.lift + 0.1);
+    expect(r.events.map((e) => e.type)).toContain('loaded');
+    st = at(r.state, 'p1', STOCKING.x + 0.2, STOCKING.z + 0.8);
+    expect(planAction(st, 'p1').kind).toBe('peek');
+  });
+  it('혼자면 자루도 혼자 싣는다', () => {
+    let st = createFinale(5, [{ id: 'p0', x: SACK.x - 0.4, z: SACK.z + 0.9, facing: 0 }], null, SETUP);
+    st = holdFor(st, ['p0'], PREP_HOLD.lift + 0.1).state;
+    expect(st.sackLoaded).toBe(true);
+  });
+});
 
 describe('5장 빈 양말·가방', () => {
-  it('둘이면 서로 다른 두 요정이 양말을 들여다봐야 가방을 열 수 있다(같은 요정 두 번은 안 된다)', () => {
-    let st = at(two(), 'p0', STOCKING.x, STOCKING.z + 0.9);
-    expect(planAction(st, 'p0').kind).toBe('peek');
+  it('준비를 다 하고, 서로 다른 두 요정이 양말을 들여다봐야 가방을 열 수 있다. 연 요정이 스노글로브를 든다', () => {
+    let st = two();
+    st = at(st, 'p0', BAG.x, BAG.z + 0.8);
+    expect(planAction(st, 'p0').kind).toBe('notYet');
+    st = prepared(st);
+    expect(prepDone(st)).toBe(true);
+    expect(stageOf(st)).toBe('prep'); // 양말을 아직 안 봤다
+    expect(santaAt(st)).toEqual(SANTA_SPOT);
+    st = at(st, 'p0', STOCKING.x + 0.2, STOCKING.z + 0.8);
     let r = act(st, ['p0']);
     expect(r.events).toContainEqual({ type: 'peek', playerId: 'p0', first: true });
     st = r.state;
-    expect(planAction(st, 'p0').kind).toBe('none'); // 이미 들여다봤다
-    expect(stockingChecked(st)).toBe(false);
-    // 가방 앞: 아직
-    st = at(st, 'p0', BAG.x, BAG.z + 0.8);
-    expect(planAction(st, 'p0').kind).toBe('notYet');
-    // 친구도 들여다본다
-    st = at(st, 'p1', STOCKING.x + 0.3, STOCKING.z + 0.9);
+    expect(planAction(st, 'p0').kind).not.toBe('peek'); // 이미 들여다봤다
+    st = at(st, 'p1', STOCKING.x + 0.5, STOCKING.z + 0.8);
     r = act(st, ['p1']);
-    expect(r.events.map((e) => e.type)).toEqual(['peek', 'stockingChecked']);
+    expect(r.events.map((e) => e.type)).toContain('stockingChecked');
     st = r.state;
+    expect(stageOf(st)).toBe('bag');
+    expect(santaAt(st)).toEqual(SANTA_AWAY); // 산타는 썰매 뒤로
+    st = at(st, 'p0', BAG.x, BAG.z + 0.8);
     expect(planAction(st, 'p0').kind).toBe('openBag');
     r = act(st, ['p0']);
     expect(r.events).toContainEqual({ type: 'opened', playerId: 'p0' });
-    // 한 번만 연다
-    expect(planAction(r.state, 'p0').kind).toBe('none');
-    expect(act(r.state, ['p0']).events.filter((e) => e.type === 'opened').length).toBe(0);
+    expect(r.state.globe?.holder).toBe('p0');
+    expect(stageOf(r.state)).toBe('photo');
   });
-  it('혼자면 한 번 들여다보면 된다', () => {
-    let st = createFinale(5, [{ id: 'p0', x: STOCKING.x, z: STOCKING.z + 0.9, facing: 0 }]);
+});
+
+describe('5장 단체사진', () => {
+  const ready = () => {
+    let st = prepared(two());
+    st = { ...st, peeked: ['p0', 'p1'], opened: true, opener: 'p0', globe: { holder: 'p0', x: 0, z: 0 } };
+    return st;
+  };
+  it('삼각대 단추를 누르면 예약 → 시간이 다 됐을 때 모두 제자리면 찰칵', () => {
+    let st = at(ready(), 'p0', SETUP.tripod.x, SETUP.tripod.z - 0.8);
+    expect(planAction(st, 'p0').kind).toBe('timer');
     st = act(st, ['p0']).state;
-    expect(stockingChecked(st)).toBe(true);
+    expect(st.timer).toBeCloseTo(PHOTO_PLAY.timer, 1);
+    expect(planAction(st, 'p0').kind).toBe('none'); // 예약 중엔 다시 못 누른다
+    st = at(st, 'p0', SETUP.spots[0]!.x, SETUP.spots[0]!.z);
+    st = at(st, 'p1', SETUP.spots[1]!.x + 0.3, SETUP.spots[1]!.z);
+    const r = step(st, {}, PHOTO_PLAY.timer + 0.1);
+    expect(r.events).toContainEqual({ type: 'shot' });
+    expect(r.state.shot).toBe(true);
+    expect(stageOf(r.state)).toBe('done');
   });
-  it('가방을 연 뒤에는 움직이지 않는다(연출)', () => {
-    let st = at(two(), 'p0', STOCKING.x, STOCKING.z + 0.9);
+  it('한 명이라도 자리에 없으면 찰칵 없이 다시(놓친 횟수만 는다)', () => {
+    let st = at(ready(), 'p0', SETUP.tripod.x, SETUP.tripod.z - 0.8);
     st = act(st, ['p0']).state;
-    st = at(st, 'p1', STOCKING.x + 0.3, STOCKING.z + 0.9);
-    st = act(st, ['p1']).state;
-    st = at(st, 'p0', BAG.x, BAG.z + 0.8);
+    st = at(st, 'p1', SETUP.spots[1]!.x, SETUP.spots[1]!.z);
+    const r = step(st, {}, PHOTO_PLAY.timer + 0.1);
+    expect(r.events).toContainEqual({ type: 'miss' });
+    expect(r.state).toMatchObject({ shot: false, timer: null, misses: 1 });
+  });
+  it('나간 요정은 자리 판정에서 빠진다', () => {
+    let st = at(ready(), 'p0', SETUP.tripod.x, SETUP.tripod.z - 0.8);
     st = act(st, ['p0']).state;
-    const r = step(st, { p0: { ...idle, move: { x: 1, y: 0 } } }, DT);
-    expect(r.state.players[0]!.x).toBe(st.players[0]!.x);
+    st = at(st, 'p0', SETUP.spots[0]!.x, SETUP.spots[0]!.z);
+    st = leave(st, 'p1');
+    expect(step(st, {}, PHOTO_PLAY.timer + 0.1).state.shot).toBe(true);
   });
 });
 

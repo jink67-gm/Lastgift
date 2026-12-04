@@ -1,6 +1,7 @@
 // 5장 · 빈 양말 하나 / 6장 · 마지막 배달 — 처음의 광장(명세서 §4 5·6장, §5 5·6장).
-//   ?chapter=5  광장 복귀 → 산타와 단체사진(프롤로그와 같은 구도, 시계 정지) → 빈 양말 들여다보기(둘 다) → 배달 가방 열기
-//               → 네 빛 → 스노글로브(5장 완료) → 6장: 스노글로브를 든 요정이 산타 앞에서 E로 직접 건넨다
+//   ?chapter=5  돌아오기(산타가 빈 자루를 혼자 못 싣는다) → 출발 준비(방울 걸기·썰매 날 눈 털기·자루 함께 싣기) → 자루 뒤 빈 양말
+//               들여다보기(둘 다) → 산타가 썰매 뒤로 간 사이 배달 가방 열기 → 네 빛 → 스노글로브(등 뒤에 숨김)
+//               → 단체사진 놀이(삼각대 예약, 모두 제자리면 찰칵) → 사진 나눠 주기(5장 완료) → 6장: 스노글로브를 든 요정이 산타 앞에서 E로 직접 건넨다
 //   ?chapter=6  6장부터(스노글로브는 안전 지점에, 가까이에서 E로 든다)
 //   한 기기에서 둘이(1P WASD+E·터치, 2P 방향키+Enter). 6장 끝(스노글로브 속 네 기억·뼈다귀)은 06b.
 import { createSnowTracks } from '../scene/snowTracks';
@@ -8,13 +9,13 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { createFinale, planAction, step, stockingChecked, CAMERA_YAW, type FinaleAction, type FinaleEvent, type FinaleState } from '../core/finale';
-import { CH5_LIGHTS, CH5_PHOTO, CH6_END, ch5BlinkOn, endingBeat, lightsBeat } from '../core/finaleScenes';
+import { createFinale, holdProgress, planAction, santaAt, stageOf, step, timerLeft, CAMERA_YAW, type FinaleAction, type FinaleEvent, type FinaleSetup, type FinaleState, type PrepHold } from '../core/finale';
+import { CH5_ARRIVE, CH5_LIGHTS, CH5_SNAP, CH6_END, endingBeat, lightsBeat, timerBlinkOn } from '../core/finaleScenes';
 import { photoLineup, seg, type PhotoSetup } from '../core/prologue';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter, type ChapterId, type MemoryId } from '../data/chapters';
-import { BAG, FINALE_BOUNDS, SANTA_SPOT, STOCKING } from '../data/finale';
+import { BAG, FINALE_BOUNDS, HOOK, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../data/finale';
 import { SLEIGH } from '../data/plaza';
 import { ELF_LOOKS } from '../data/elves';
 import { createOutline } from '../scene/outline';
@@ -24,7 +25,9 @@ import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../
 import { createKongi, createSanta } from '../scene/characters';
 import { tripodCamera } from '../scene/chapter4';
 import { createElfAvatar } from '../scene/elfAvatar';
-import { createBag, createGiftLight, createSnowglobe, createStocking, drawYunaGlimpse, type GiftLightKind } from '../scene/finale';
+import { createBag, createBells, createGiftLight, createSack, createSnowglobe, createStocking, drawYunaGlimpse, type GiftLightKind } from '../scene/finale';
+import { snowMound } from '../scene/ch4Props';
+import { createStaminaBar } from '../scene/chapter2';
 import { createTargetRing } from '../scene/gifts';
 import { placeOnHands } from '../scene/hold';
 import type { Models } from '../scene/models';
@@ -69,8 +72,31 @@ export function finaleCheckpoint(roomId: string, chapterId: 5 | 6) {
   });
 }
 
+const HOLD_ICON: Record<PrepHold, ActionIcon> = { hang: 'bell', brush: 'brush', lift: 'grip' };
+const HOLD_CLIP: Record<PrepHold, { clip: string; speed: number }> = { hang: { clip: 'Interact', speed: 1 }, brush: { clip: 'HandDig', speed: 1.2 }, lift: { clip: 'Push', speed: 0.8 } };
+
 function iconOf(a: FinaleAction): ActionIcon {
-  return a.kind === 'peek' ? 'peek' : a.kind === 'openBag' ? 'bag' : a.kind === 'take' ? 'pick' : a.kind === 'deliver' ? 'give' : a.kind === 'notYet' ? 'blocked' : 'none';
+  switch (a.kind) {
+    case 'pick':
+    case 'take':
+      return 'pick';
+    case 'drop':
+      return 'drop';
+    case 'hold':
+      return HOLD_ICON[a.hold];
+    case 'peek':
+      return 'peek';
+    case 'openBag':
+      return 'bag';
+    case 'timer':
+      return 'switch';
+    case 'deliver':
+      return 'give';
+    case 'notYet':
+      return 'blocked';
+    default:
+      return 'none';
+  }
 }
 
 export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOptions): void {
@@ -232,40 +258,84 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   });
   const fader = createOcclusionFader(scene, camera);
   const cf = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  // 출발 준비 소품: 방울 꾸러미·고리, 썰매 날 눈덩이 둘, 빈 자루(양말 앞)
+  const bells = createBells();
+  bells.group.scale.setScalar(1.3);
+  setShadows(bells.group, true);
+  scene.add(bells.group);
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 8, 16), new THREE.MeshStandardMaterial({ color: '#e2b83a', metalness: 0.7, roughness: 0.3 }));
+  hook.position.set(HOOK.x, 1.3, SLEIGH.z + 1.2);
+  scene.add(hook);
+  const runnerSnow = RUNNER_SNOW.map((r, i) => {
+    const m = snowMound(0.42, 3 + i * 5);
+    m.group.position.set(r.x, 0, r.z);
+    setShadows(m.group, true);
+    scene.add(m.group);
+    return m;
+  });
+  const sack = createSack();
+  sack.group.position.set(SACK.x, 0, SACK.z);
+  setShadows(sack.group, true);
+  scene.add(sack.group);
+  /** 썰매 뒤칸(자루를 실으면 놓이는 곳) */
+  const SACK_SEAT = new THREE.Vector3(SLEIGH.x - 1.7, 1.05, SLEIGH.z);
+  // 사진 자리 표시(요정 모자 색 원)와 꾹 누르기 막대
+  const spotRings = PLAYERS.map((_, i) => {
+    const r = createTargetRing();
+    (r.material as THREE.MeshBasicMaterial).color.set(ELF_LOOKS[i]!.hat);
+    r.visible = false;
+    scene.add(r);
+    return r;
+  });
+  const bars = PLAYERS.map(() => {
+    const b = createStaminaBar();
+    scene.add(b.group);
+    return b;
+  });
+  const timerLamp = tripod.getObjectByName('timerLamp') as THREE.Mesh | undefined;
 
   // ── 놀이 상태 ──
-  const startSpots = photo.elves.map((e) => ({ x: e.x, z: e.z + 0.4, facing: Math.PI }));
+  const setup: FinaleSetup = { spots: photo.elves.map((e) => ({ x: e.x, z: e.z })), santa: photo.santa, tripod: { x: photo.camera.x, z: photo.camera.z + 0.25 } };
+  /** 5장: 골목에서 돌아와 배달 가방 동쪽에 선다 / 6장부터: 사진 자리 조금 앞 */
+  const ARRIVE_TO = [{ x: 6.4, z: -1.4 }, { x: 7.3, z: -0.6 }, { x: 7.8, z: -1.8 }, { x: 6.9, z: -2.5 }];
+  const ARRIVE_FROM = ARRIVE_TO.map((p, i) => ({ x: p.x + 6 + i * 0.6, z: p.z + 2.4 }));
+  const startSpots = startChapter === 5 ? ARRIVE_TO.map((p) => ({ ...p, facing: -Math.PI / 2 - 0.4 })) : photo.elves.map((e) => ({ x: e.x, z: e.z + 0.4, facing: Math.PI }));
   const playersAt = () => PLAYERS.map((id, i) => ({ id, ...(startSpots[i] ?? startSpots[0]!) }));
-  let state: FinaleState = createFinale(startChapter, playersAt(), null);
+  let state: FinaleState = createFinale(startChapter, playersAt(), null, setup);
   const events: FinaleEvent[] = [];
   let elapsed = 0;
   const peekAt = new Map<string, number>();
   let checkedAt = -9;
-  /** 연출: 'photo' 단체사진, 'lights' 가방 열기, 'deliver' 건넨 뒤(06b), null 놀이 */
-  let cut: 'photo' | 'lights' | 'deliver' | null = null;
+  let hungAt = -9;
+  let loadedAt = -9;
+  /** 산타가 보이는 자리(걸어서 따라간다) */
+  const santaShown = { x: SANTA_SPOT.x, z: SANTA_SPOT.z, yaw: SANTA_SPOT.facing };
+  /** 연출: 'arrive' 돌아오기, 'lights' 가방 열기, 'snap' 찰칵·사진 나눠 주기, 'deliver' 건넨 뒤(06b), null 놀이 */
+  let cut: 'arrive' | 'lights' | 'snap' | 'deliver' | null = null;
   let cutT = 0;
   let ui: PrologueUi | null = null;
   let opener = 'p0';
-  /** 가방 연출은 한 번만(참가자가 사건과 상태로 두 번 알아도) */
+  /** 가방 연출·찰칵은 한 번만(참가자가 사건과 상태로 두 번 알아도) */
   let lightsShown = false;
+  let snapShown = false;
+  let finished = startChapter === 6;
   let shot = false;
   const photoCam = new THREE.PerspectiveCamera(photo.camera.fov, 4 / 3, 0.1, 700);
   photoCam.position.set(photo.camera.x, photo.camera.y, photo.camera.z);
   photoCam.lookAt(photo.camera.tx, photo.camera.ty, photo.camera.tz);
-  const ARRIVE_FROM = [{ x: 9.5, z: 1.5 }, { x: 10.5, z: 3.0 }];
-  /** 가방 연출 끝에 요정들이 선 자리(6장 시작 자리) */
-  const approachEnd: { x: number; z: number }[] = [];
+  /** 가방 연출 끝에 요정들이 선 자리(사진 놀이 시작 자리) */
+  const lightsEnd: { x: number; z: number }[] = [];
 
-  const wantPhoto = startChapter === 5 && (sto.story ? !sto.introSeen(run.state.runId, 5) : !hadSave) && (!params.has('test') || params.has('intro'));
-  if (wantPhoto) sto.markIntro(run.state.runId, 5);
-  if (wantPhoto) {
-    cut = 'photo';
+  const wantIntro = startChapter === 5 && (sto.story ? !sto.introSeen(run.state.runId, 5) : !hadSave) && (!params.has('test') || params.has('intro'));
+  if (wantIntro) sto.markIntro(run.state.runId, 5);
+  if (wantIntro) {
+    cut = 'arrive';
     ui = createPrologueUi(document);
-    ui.onSkip(() => (cutT = CH5_PHOTO.end));
+    ui.onSkip(() => (cutT = CH5_ARRIVE.end));
   } else {
     begin();
     // 6장부터: 스노글로브는 안전 지점에(팀 시계도 holder: null)
-    if (startChapter === 6) state = createFinale(6, playersAt(), null);
+    if (startChapter === 6) state = createFinale(6, playersAt(), null, setup);
   }
 
   // 여러 기기: 끊긴 요정은 멈추고 스노글로브를 그 자리에 놓는다 / 참가자는 방장 사건으로 연출을 시작한다
@@ -318,15 +388,14 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       if (guest) net!.sendIntent(IDLE_INTENT);
       else net?.publish(startChapter, state);
     }
-    if (cut === 'photo') {
+    if (cut === 'arrive') {
       cutT += frame;
-      drawPhotoScene(frame);
-      if (cutT >= CH5_PHOTO.end) {
+      drawArrive(frame);
+      if (cutT >= CH5_ARRIVE.end) {
         cut = null;
         ui?.dispose();
         ui = null;
         document.body.classList.remove('cutscene');
-        for (const c of cards) c.visible = false;
         begin();
         snapCamera = true;
       }
@@ -337,24 +406,26 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       drawEnding(frame);
       return;
     }
+    if (guest) state = net!.remote<FinaleState>() ?? state;
     if (cut === 'lights') {
       cutT += frame;
-      // 참가자: 방장이 이미 6장을 열었으면(방장 연출이 끝났다) 따라 끝낸다(느린 기기가 뒤처지지 않게)
-      if (guest && net!.remote<FinaleState>()?.chapter === 6) cutT = Math.max(cutT, CH5_LIGHTS.end);
+      // 참가자: 방장 연출이 이미 끝났으면(사진 놀이를 하거나 6장) 따라 끝낸다(느린 기기가 뒤처지지 않게)
+      if (guest && (state.chapter === 6 || state.timer !== null || state.shot)) cutT = Math.max(cutT, CH5_LIGHTS.end);
       drawLights(frame);
       if (cutT >= CH5_LIGHTS.end) {
         cut = null;
         document.body.classList.remove('cutscene');
-        // 6장: 스노글로브는 연 요정의 손에. 건네기는 직접
-        // 연출에서 산타 쪽으로 걸어간 자리 그대로 6장을 시작한다
-        const pl = state.players.map((p, i) => ({ id: p.id, ...(approachEnd[i] ?? { x: p.x, z: p.z }), facing: yawTo(approachEnd[i] ?? p, SANTA_SPOT) }));
-        // 끊겨 있던 요정은 그대로 빠진 채로(방장만 판정, 참가자는 방장 상태를 받는다)
-        const away = state.players.filter((p) => !p.connected).map((p) => p.id);
-        state = createFinale(6, pl, opener);
-        for (const id of away) state = playerGone(state, id);
-        if (run.state.phase === 'cutscene') run.dispatch({ type: 'cutsceneDone', at: performance.now() });
+        // 연출에서 선 자리 그대로 사진 놀이를 시작한다(방장만 판정, 참가자는 방장 상태를 받는다)
+        if (!guest) state = { ...state, players: state.players.map((p, i) => (lightsEnd[i] ? { ...p, ...lightsEnd[i]!, facing: Math.PI } : p)) };
         snapCamera = true;
       }
+      return;
+    }
+    if (cut === 'snap') {
+      cutT += frame;
+      if (guest && state.chapter === 6) cutT = Math.max(cutT, CH5_SNAP.end);
+      drawSnap(frame);
+      if (cutT >= CH5_SNAP.end) finishCh5();
       return;
     }
     acc += frame;
@@ -363,10 +434,11 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     if (guest) {
       // 참가자: 입력만 보내고 방장 상태를 그린다(연출 중이 아닐 때)
       net!.sendIntent(live ? i1 : IDLE_INTENT);
-      state = net!.remote<FinaleState>() ?? state;
-      // 사건을 놓쳤어도(잠깐 끊김) 방장 상태로 연출을 시작한다(가방은 5장에서만, 건네기는 6장)
-      const holder = run.state.snowglobe?.holder ?? state.players[0]!.id;
-      if (state.chapter === 5 && state.opened) onEvent({ type: 'opened', playerId: holder } as FinaleEvent);
+      // 사건을 놓쳤어도(잠깐 끊김) 방장 상태로 연출을 시작한다(가방·찰칵은 5장에서만, 건네기는 6장)
+      const holder = state.opener ?? run.state.snowglobe?.holder ?? state.players[0]!.id;
+      if (state.chapter === 5 && state.opened && !lightsShown) onEvent({ type: 'opened', playerId: holder } as FinaleEvent);
+      else if (state.chapter === 5 && state.shot) onEvent({ type: 'shot' } as FinaleEvent);
+      else if (state.chapter === 6 && !finished) finishCh5();
       else if (state.delivered) onEvent({ type: 'deliver', playerId: holder } as FinaleEvent);
       acc = 0;
       drawPlay(frame);
@@ -397,12 +469,22 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       elves[PLAYERS.indexOf(e.playerId)]?.act?.('Interact', { once: true });
     }
     if (e.type === 'stockingChecked') checkedAt = elapsed;
+    if (e.type === 'hung') hungAt = elapsed;
+    if (e.type === 'loaded') loadedAt = elapsed;
     if (e.type === 'opened' && !lightsShown) {
       lightsShown = true;
       opener = e.playerId;
-      run.dispatch({ type: 'openBag', at: performance.now(), ...metaFor(e.playerId) });
       cut = 'lights';
       cutT = 0;
+      document.body.classList.add('cutscene');
+    }
+    if (e.type === 'shot' && !snapShown) {
+      snapShown = true;
+      shot = false;
+      cut = 'snap';
+      cutT = 0;
+      ui ??= createPrologueUi(document);
+      ui.onSkip(() => (cutT = Math.max(cutT, CH5_SNAP.end)));
       document.body.classList.add('cutscene');
     }
     if (e.type === 'take') run.dispatch({ type: 'takeSnowglobe', at: performance.now(), ...metaFor(e.playerId) });
@@ -416,16 +498,108 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     }
   }
 
+  /** 5장 끝: 사진을 나눠 받은 뒤 팀 시계 openBag(5장 완료) → 6장(스노글로브는 연 요정 손에, 산타는 썰매 앞으로) */
+  function finishCh5(): void {
+    if (finished) return;
+    finished = true;
+    cut = null;
+    ui?.dispose();
+    ui = null;
+    document.body.classList.remove('cutscene');
+    const who = state.opener ?? opener;
+    if (!run.state.snowglobe) run.dispatch({ type: 'openBag', at: performance.now(), ...metaFor(who) });
+    if (run.state.phase === 'cutscene') run.dispatch({ type: 'cutsceneDone', at: performance.now() });
+    if (!guest) {
+      const away = state.players.filter((p) => !p.connected).map((p) => p.id);
+      const holder = state.globe ? state.globe.holder : who;
+      state = createFinale(6, state.players.map((p) => ({ id: p.id, x: p.x, z: p.z, facing: p.facing })), holder, setup);
+      for (const id of away) state = playerGone(state, id);
+    }
+    snapCamera = true;
+  }
+
+  /** 산타: 서 있을 자리로 걸어간다(놀이 중). 반환: 걷는 중 */
+  function walkSanta(frame: number, to: { x: number; z: number }, faceIdle: number): boolean {
+    const dx = to.x - santaShown.x, dz = to.z - santaShown.z;
+    const d = Math.hypot(dx, dz);
+    const stepLen = Math.min(d, frame * 2.2);
+    if (d > 3 && snapCamera) {
+      santaShown.x = to.x;
+      santaShown.z = to.z;
+    } else if (d > 0.02) {
+      santaShown.x += (dx / d) * stepLen;
+      santaShown.z += (dz / d) * stepLen;
+    }
+    const moving = d > 0.05;
+    const want = moving ? Math.atan2(dx, dz) : faceIdle;
+    const dy = Math.atan2(Math.sin(want - santaShown.yaw), Math.cos(want - santaShown.yaw));
+    santaShown.yaw += dy * Math.min(1, frame * 5);
+    placeSanta(santaShown, santaShown.yaw);
+    return moving;
+  }
+
+  /** 출발 준비 소품(놀이·연출 함께) */
+  function drawPrepProps(): void {
+    const ch5 = state.chapter === 5;
+    if (cut !== 'lights' || cutT < CH5_LIGHTS.stocking[0]) {
+      stocking.group.position.set(STOCKING.x, 0, STOCKING.z);
+      stocking.group.rotation.set(-0.12, 0.2, 0);
+      stocking.group.scale.setScalar(1);
+    }
+    // 방울: 바닥 → 든 요정 손 → 고리에 걸려 흔들
+    const it = state.items.find((i) => i.id === 'bells');
+    if (!ch5 || state.bellsHung) {
+      bells.group.position.set(HOOK.x, 1.22, SLEIGH.z + 1.26);
+      bells.group.rotation.set(0, 0, 0);
+      bells.setHung(1);
+      const since = elapsed - hungAt;
+      bells.ring(elapsed, since < 2 ? (1 - since / 2) * 1.2 : 0.06);
+    } else if (it && !it.carriedBy) {
+      bells.group.position.set(it.x, 0, it.z);
+      bells.group.rotation.set(0, 0.6, 0);
+      bells.setHung(0);
+    }
+    hook.visible = true;
+    // 썰매 날 눈덩이: 털면 줄어든다(털고 있으면 떨린다)
+    RUNNER_SNOW.forEach((r, i) => {
+      const done = !ch5 || state.brushed.includes(r.id);
+      const h = Object.entries(state.hold).find(([, v]) => v.kind === 'brush' && v.key === r.id);
+      const k = done ? 0 : 1 - 0.7 * (h ? holdProgress(state, h[0]) ?? 0 : 0);
+      runnerSnow[i]!.set(k, h ? elapsed : 0);
+      runnerSnow[i]!.group.visible = k > 0.02;
+    });
+    // 빈 자루: 함께 누르면 들썩 → 실으면 썰매 뒤칸으로 날아가 둥글게
+    if (ch5 && !state.sackLoaded) {
+      sack.group.position.set(SACK.x, 0, SACK.z);
+      sack.group.rotation.y = 0.4;
+      sack.set(state.lift / PREP_HOLD.lift, 0);
+    } else {
+      const k = !ch5 ? 1 : ez((elapsed - loadedAt) / 0.9);
+      const from = new THREE.Vector3(SACK.x, 0, SACK.z);
+      const p = from.clone().lerp(SACK_SEAT, k);
+      p.y += Math.sin(k * Math.PI) * 1.4;
+      sack.group.position.copy(p);
+      sack.group.rotation.set(0, 0.4 + k * 1.2, 0);
+      sack.set(0, 0.5 * k);
+    }
+  }
+
   // ── 놀이 화면 ──
   function drawPlay(frame: number): void {
     const kf = 1 - Math.exp(-frame * 22);
     let mine: FinaleAction = { kind: 'none' };
     let theirs: FinaleAction = { kind: 'none' }; // 한 키보드 2인: 2P(방향키) 행동
-    placeSanta(SANTA_SPOT, SANTA_SPOT.facing);
+    const stage = state.chapter === 5 ? stageOf(state) : 'done';
+    // 산타: 준비 중엔 썰매 앞(요정들을 본다) → 빈 양말을 본 뒤 썰매 뒤로 가서 날을 살핀다 → 사진 자리
+    const to = santaAt(state);
+    const away = to === SANTA_AWAY;
+    const sMoving = walkSanta(frame, to, away ? SANTA_AWAY.facing : stage === 'photo' ? photo.santa.facing : SANTA_SPOT.facing);
+    if (away && !sMoving) santa.act?.('Inspect');
+    else santa.act?.(null);
     santa.look?.(0);
-    santa.animate(elapsed, false);
-    const checked = stockingChecked(state);
+    santa.animate(elapsed, sMoving, { carry: 'none', act: 0, tired: false });
     globeOutline.set(null);
+    drawPrepProps();
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       let yaw = p.facing;
@@ -435,33 +609,77 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         const o = state.players.find((q) => q.id === pair.find((id) => id !== p.id))!;
         yaw = yawTo(p, o);
       }
+      const h = state.hold[p.id];
+      if (h) yaw = yawTo(p, h.kind === 'hang' ? HOOK : h.kind === 'lift' ? SACK : RUNNER_SNOW.find((r) => r.id === h.key)!);
       const ps = follow(p.id, p.x, p.z, yaw, kf);
       e.root.position.set(ps.x, 0, ps.z);
       e.root.rotation.y = ps.yaw;
-      const holding = state.globe?.holder === p.id;
-      e.animate(elapsed, p.moving, { carry: holding ? 'light' : 'none', act: 0, tired: false, span: holding ? 0.4 : undefined });
+      const holdingGlobe = state.chapter === 6 && state.globe?.holder === p.id;
+      const holdingBells = state.items.some((it) => it.carriedBy === p.id);
+      e.animate(elapsed, p.moving, { carry: holdingGlobe || holdingBells ? 'light' : 'none', act: 0, tired: false, span: holdingGlobe ? 0.4 : holdingBells ? 0.5 : undefined });
+      if (h) e.act?.(HOLD_CLIP[h.kind].clip, { speed: HOLD_CLIP[h.kind].speed });
+      else e.act?.(null);
       e.root.updateMatrixWorld(true);
-      if (holding) {
+      if (holdingGlobe) {
         globe.group.visible = true;
         placeOnHands(globe.group, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
+        globe.group.scale.setScalar(ELF_SCALE * 0.95);
       }
+      if (holdingBells) placeOnHands(bells.group, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
+      // 5장 사진 놀이: 연 요정은 스노글로브를 등 뒤에 숨기고 있다
+      if (state.chapter === 5 && state.opened && state.globe?.holder === p.id) {
+        globe.group.visible = true;
+        globe.group.position.set(ps.x - Math.sin(ps.yaw) * 0.32, 0.62 * ELF_SCALE, ps.z - Math.cos(ps.yaw) * 0.32);
+        globe.group.rotation.set(0, ps.yaw, 0);
+        globe.group.scale.setScalar(ELF_SCALE * 0.7);
+      }
+      // 꾹 누르기 막대
+      const prog = holdProgress(state, p.id);
+      bars[i]!.group.position.set(ps.x, 1.75 * ELF_SCALE, ps.z);
+      bars[i]!.set(prog ?? 0, false, prog !== null, ELF_LOOKS[i]!.hat);
       const a = run.canPlay ? planAction(state, p.id) : ({ kind: 'none' } as const);
       if (p.id === ME) mine = a;
       if (!net && p.id === 'p1') theirs = a;
       const ring = rings[i]!;
-      const tgt = a.kind === 'peek' ? STOCKING : a.kind === 'openBag' ? BAG : a.kind === 'deliver' ? SANTA_SPOT : a.kind === 'take' && state.globe ? state.globe : null;
-      ring.visible = !!tgt;
+      const runner = a.kind === 'hold' && a.hold === 'brush' ? RUNNER_SNOW.find((r) => r.id === a.key) : undefined;
+      const bellsAt = state.items.find((it) => it.carriedBy === null);
+      const tgt =
+        a.kind === 'peek' ? STOCKING
+        : a.kind === 'openBag' || a.kind === 'notYet' ? BAG
+        : a.kind === 'deliver' ? SANTA_SPOT
+        : a.kind === 'take' && state.globe ? state.globe
+        : a.kind === 'pick' && bellsAt ? bellsAt
+        : a.kind === 'hold' ? (a.hold === 'hang' ? HOOK : a.hold === 'lift' ? SACK : runner ?? null)
+        : a.kind === 'timer' ? state.tripod
+        : null;
+      ring.visible = !!tgt && !h;
       if (a.kind === 'take' && !globeOutline.group.visible) globeOutline.set(ELF_LOOKS[i]!.hat);
       if (tgt) ring.position.set(tgt.x, 0.03 + i * 0.005, tgt.z);
       ring.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.06);
+      // 사진 자리(사진 놀이 동안): 내 자리에 서면 원이 커진다
+      const spot = state.spots[i];
+      const sr = spotRings[i]!;
+      sr.visible = stage === 'photo' && !!spot && p.connected;
+      if (spot) {
+        const on = Math.hypot(p.x - spot.x, p.z - spot.z) <= 0.75;
+        sr.position.set(spot.x, 0.025, spot.z);
+        sr.scale.setScalar(on ? 1.35 : 1 + Math.sin(elapsed * 4 + i) * 0.08);
+      }
     });
-    // 스노글로브: 아무도 안 들었으면 안전 지점 바닥에
-    if (state.globe && !state.globe.holder) {
+    if (stage === 'photo' && !state.globe) globe.group.visible = false;
+    for (let i = state.players.length; i < spotRings.length; i++) spotRings[i]!.visible = false;
+    // 스노글로브(6장): 아무도 안 들었으면 안전 지점 바닥에
+    if (state.chapter === 6 && state.globe && !state.globe.holder) {
       globe.group.visible = true;
       globe.group.position.set(state.globe.x, 0, state.globe.z);
       globe.group.rotation.set(0, 0, 0);
+      globe.group.scale.setScalar(ELF_SCALE * 0.95);
     } else if (!state.globe) globe.group.visible = false;
     globe.update(elapsed, 0);
+    // 삼각대 예약 불빛: 남은 시간이 줄수록 빨리
+    const left = timerLeft(state);
+    const lampOn = left !== null && timerBlinkOn(left * 7);
+    if (timerLamp) (timerLamp.material as THREE.MeshStandardMaterial).emissiveIntensity = lampOn ? 3 : 0;
     // 양말: 들여다볼 때 입구가 벌어졌다가 오므라든다
     let open = 0;
     for (const t of peekAt.values()) {
@@ -470,12 +688,20 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     }
     stocking.setOpen(open);
     bag.setOpen(0);
-    void checked;
     controls.update(iconOf(mine));
     if (!net) controls.update2(iconOf(theirs), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
-    // 카메라: 두 요정과 양말·가방·산타
+    // 카메라: 요정들 + 지금 할 일(준비: 썰매 옆면 / 가방 / 사진: 삼각대와 자리 / 6장: 산타)
     const pts: Pt[] = state.players.filter((p) => p.connected).map((p) => ({ x: p.x, z: p.z }));
-    let want = frameFor(pts, state.chapter === 5 ? { x: STOCKING.x - 0.6, z: STOCKING.z } : SANTA_SPOT, aspect, CAMERA_YAW, CAMERA_PITCH);
+    let focus: Pt = SANTA_SPOT;
+    if (state.chapter === 5) {
+      if (stage === 'prep') focus = { x: SLEIGH.x - 0.6, z: SLEIGH.z + 2.6 };
+      else if (stage === 'bag') focus = BAG;
+      else {
+        focus = { x: (state.tripod.x + photo.santa.x) / 2, z: (state.tripod.z + photo.santa.z) / 2 };
+        pts.push(state.tripod, ...state.spots);
+      }
+    }
+    let want = frameFor(pts, focus, aspect, CAMERA_YAW, CAMERA_PITCH);
     const held = deadZone(camTarget, want);
     want = { ...want, x: held.x, z: held.z, viewH: Math.max(want.viewH, 11) };
     const k = snapCamera ? 1 : 1 - Math.exp(-frame * 3);
@@ -508,113 +734,132 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     renderer.render(scene, camera);
   }
 
-  // ── ① 단체사진 ──
-  function drawPhotoScene(frame: number): void {
+  // ── ① 돌아오기: 산타가 빈 자루를 혼자 못 싣는다 → 허리를 펴고 썰매를 둘러본다 → 요정들에게 손을 흔든다 ──
+  function drawArrive(frame: number): void {
     const t = cutT;
-    const P = CH5_PHOTO;
+    const A = CH5_ARRIVE;
     for (const r of rings) r.visible = false;
+    for (const b of bars) b.set(0, false, false);
     controls.update('none');
-    // 요정들: 골목에서 돌아와 사진 자리로 → 고개 숙임 → 사진 카드를 받는다
-    const down = ez(seg(t, P.lookDown)) * (1 - ez(seg(t, [P.shutter + 0.5, P.shutter + 1.1])));
-    photo.elves.forEach((spot, i) => {
-      const e = elves[i];
-      if (!e) return;
+    drawPrepProps();
+    // 요정들: 골목에서 돌아와 배달 가방 동쪽에 선다
+    state.players.forEach((_p, i) => {
+      const e = elves[i]!;
       const from = ARRIVE_FROM[i % ARRIVE_FROM.length]!;
-      const k = ez(seg(t, [P.arrive[0] + i * 0.25, P.arrive[1]]));
-      const p = lerpP(from, spot, k);
+      const to = ARRIVE_TO[i % ARRIVE_TO.length]!;
+      const k = ez(seg(t, [A.arrive[0] + i * 0.3, A.arrive[1]]));
+      const pp = lerpP(from, to, k);
       const moving = k > 0 && k < 1;
-      const yaw = moving ? yawTo(from, spot) : t > P.handout[0] ? yawTo(spot, santa.root.position) : spot.facing;
-      e.root.position.set(p.x, 0, p.z);
+      const yaw = moving ? yawTo(from, to) : yawTo(to, santa.root.position);
+      e.root.position.set(pp.x, 0, pp.z);
       e.root.rotation.set(0, yaw, 0);
-      e.look?.(down);
-      const got = t >= P.handout[0] + 0.9 * (i + 1);
-      e.animate(elapsed, moving, { carry: got ? 'light' : 'none', act: 0, tired: false, span: 0.34 });
+      e.animate(elapsed, moving, { carry: 'none', act: 0, tired: false });
+      e.act?.(null);
+    });
+    // 산타: 자루 동쪽에서 들어 올리려다(들썩) → 내려놓고 허리를 편다 → 썰매 앞 자리로 걸어가 손을 흔든다
+    const tugAt = { x: SACK.x + 0.95, z: SACK.z + 0.25 };
+    let sp = tugAt;
+    let syaw = yawTo(tugAt, SACK);
+    let moving = false;
+    let carry: 'heavy' | 'none' = 'none';
+    let act = 0;
+    santa.act?.(null);
+    if (t < A.drop) {
+      carry = 'heavy';
+      sack.set(Math.min(1, t / A.drop) * (0.5 + 0.5 * Math.sin(t * 9)), 0);
+    } else if (t < A.look[0]) {
+      santa.act?.('Inspect');
+      act = 0;
+    } else if (t < A.look[1]) {
+      const k = ez(seg(t, [A.look[0], A.look[1] - 0.4]));
+      sp = lerpP(tugAt, SANTA_SPOT, k);
+      moving = k > 0 && k < 1;
+      syaw = moving ? yawTo(tugAt, SANTA_SPOT) : yawTo(SANTA_SPOT, HOOK);
+    } else {
+      sp = SANTA_SPOT;
+      syaw = yawTo(SANTA_SPOT, ARRIVE_TO[0]!);
+      if (t >= A.wave[0] && t < A.wave[1]) santa.act?.('Wave');
+    }
+    placeSanta(sp, syaw);
+    santaShown.x = sp.x;
+    santaShown.z = sp.z;
+    santaShown.yaw = syaw;
+    santa.look?.(t < A.look[0] ? 0.3 : 0);
+    santa.animate(elapsed, moving, { carry, act, tired: false });
+    // 사진기: 썰매 옆면 앞 남동쪽에서 산타·자루·썰매(떨어진 방울·얼어붙은 날)
+    const midX = (SACK.x + SANTA_SPOT.x) / 2;
+    const mz = SACK.z + 0.4;
+    const k = ez(seg(t, [A.arrive[0], A.end]));
+    cine.position.set(midX + 3.4 + 1.6 * k, 3.4 + 0.6 * k, mz + 9.0 + 1.2 * k);
+    cine.lookAt(midX + 0.6 * k, 1.4, mz - 0.8);
+    cine.fov = 46;
+    cine.aspect = aspect;
+    cine.updateProjectionMatrix();
+    snow.update(frame, midX, mz, 16);
+    renderer.render(scene, cine);
+  }
+
+  // ── ③ 찰칵 → 사진 카드 → 산타가 한 장씩 나눠 준다 → 썰매로 ──
+  function drawSnap(frame: number): void {
+    const t = cutT;
+    const P = CH5_SNAP;
+    for (const r of rings) r.visible = false;
+    for (const r of spotRings) r.visible = false;
+    for (const b of bars) b.set(0, false, false);
+    controls.update('none');
+    drawPrepProps();
+    if (timerLamp) (timerLamp.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
+    state.players.forEach((p, i) => {
+      const e = elves[i]!;
+      e.root.position.set(p.x, 0, p.z);
+      const got = t >= P.handout[0] + ((P.handout[1] - P.handout[0]) / Math.max(1, state.players.length)) * (i + 0.6);
+      const yaw = t < P.handout[0] ? (photo.elves[i]?.facing ?? Math.PI) : yawTo(p, santa.root.position);
+      e.root.rotation.set(0, yaw, 0);
+      e.act?.(null);
+      e.animate(elapsed, false, { carry: got ? 'light' : 'none', act: 0, tired: false, span: 0.34 });
       e.root.updateMatrixWorld(true);
       const c = cards[i]!;
       c.visible = got;
       if (got) placeOnHands(c, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, { x: p.x, z: p.z, yaw }, ELF_SCALE);
+      if (state.globe?.holder === p.id) {
+        globe.group.visible = true;
+        globe.group.position.set(p.x - Math.sin(yaw) * 0.32, 0.62 * ELF_SCALE, p.z - Math.cos(yaw) * 0.32);
+        globe.group.scale.setScalar(ELF_SCALE * 0.7);
+      }
     });
-    // 산타: 썰매 옆에서 손 흔들기 → 사진기 → 타이머 → 자기 자리 → 고개 숙임 → 사진 나눠 주기 → 썰매로
-    const camSide = { x: photo.camera.x - 0.9, z: photo.camera.z - 0.2 };
+    // 산타: 요정마다 앞에 서서 한 장씩 → 썰매로
+    const n = state.players.length;
     const spotS = photo.santa;
-    let sp = { x: SANTA_SPOT.x, z: SANTA_SPOT.z };
-    let syaw = yawTo(SANTA_SPOT, photo.elves[0]!);
+    let sp: { x: number; z: number } = spotS;
+    let syaw = spotS.facing;
     let moving = false;
-    santa.act?.(null);
-    if (t < P.toCamera[0]) {
-      if (t >= P.wave[0] && t < P.wave[1]) santa.act?.('Wave');
-    } else if (t < P.setTimer[0]) {
-      const k = ez(seg(t, P.toCamera));
-      sp = lerpP(SANTA_SPOT, camSide, k);
-      syaw = yawTo(SANTA_SPOT, camSide);
-      moving = k < 1;
-    } else if (t < P.back[0]) {
-      sp = camSide;
-      syaw = yawTo(camSide, { x: photo.camera.x, z: photo.camera.z + 1 });
-    } else if (t < P.back[1]) {
-      const k = ez(seg(t, P.back));
-      sp = lerpP(camSide, spotS, k);
-      syaw = k < 0.9 ? yawTo(camSide, spotS) : spotS.facing;
-      moving = k < 1;
-    } else if (t < P.handout[0]) {
-      sp = spotS;
-      syaw = spotS.facing;
-    } else if (t < P.toSleigh[0]) {
-      // 요정마다 앞에 서서 한 장씩
-      const n = photo.elves.length;
+    const front = (i: number) => ({ x: state.players[i]!.x + 0.2, z: state.players[i]!.z - 1.1 });
+    if (t >= P.handout[0] && t < P.toSleigh[0]) {
       const kk = seg(t, P.handout) * n;
       const i = Math.min(n - 1, Math.floor(kk));
-      const target = { x: photo.elves[i]!.x + 0.2, z: photo.elves[i]!.z - 1.1 };
-      const prev = i === 0 ? spotS : { x: photo.elves[i - 1]!.x + 0.2, z: photo.elves[i - 1]!.z - 1.1 };
+      const prev = i === 0 ? spotS : front(i - 1);
       const k = ez(Math.min(1, (kk - i) * 1.8));
-      sp = lerpP(prev, target, k);
-      syaw = k < 1 ? yawTo(prev, target) : yawTo(target, photo.elves[i]!);
+      sp = lerpP(prev, front(i), k);
+      syaw = k < 1 ? yawTo(prev, front(i)) : yawTo(front(i), state.players[i]!);
       moving = k < 1;
-    } else {
-      const lastE = photo.elves[photo.elves.length - 1]!;
-      const from = { x: lastE.x + 0.2, z: lastE.z - 1.1 };
+    } else if (t >= P.toSleigh[0]) {
+      const from = front(n - 1);
       const k = ez(seg(t, P.toSleigh));
       sp = lerpP(from, SANTA_SPOT, k);
-      syaw = k < 0.95 ? yawTo(from, SANTA_SPOT) : SANTA_SPOT.facing;
+      syaw = yawTo(from, SANTA_SPOT);
       moving = k < 1;
     }
+    santa.act?.(null);
     placeSanta(sp, syaw);
-    santa.look?.(down * 0.85);
-    santa.animate(elapsed, moving, { carry: 'none', act: t >= P.setTimer[0] && t < P.setTimer[1] ? 0.6 : 0, tired: false });
-    // 장화 앞을 스치는 꼬리(프롤로그 사진과 같은 순간): 사진기 바로 앞을 코를 땅에 대고 휙
-    const kt = seg(t, P.tail);
-    kongi.root.visible = kt > 0 && kt < 1;
-    if (kongi.root.visible) {
-      const c = photo.camera;
-      kongi.root.position.set(c.x + 2.4 - 4.8 * kt, 0, c.z - 1.25);
-      kongi.root.rotation.set(0, -Math.PI / 2, 0);
-      kongi.play('Gallop', { speed: 1.4 });
-      kongi.wag(1);
-      kongi.nose(1);
-    }
-    kongi.update(frame);
-    // 사진기: 넓게(산타가 손 흔들고 타이머를 맞춘다) → 뷰파인더(깜박임·꼬리·찰칵) → 사진 카드 → 산타가 나눠 줌
-    const inFinder = t >= P.back[0] && t < P.shutter + 0.25;
-    ui?.finder(inFinder, inFinder && ch5BlinkOn(t));
-    ui?.flash(t >= P.shutter ? Math.max(0, 1 - (t - P.shutter) / 0.5) : 0);
-    const cardK = ez(seg(t, [P.card[0], P.card[0] + 0.5])) * (1 - ez(seg(t, [P.card[1] - 0.5, P.card[1]])));
-    ui?.card(shot ? cardK : 0, 0);
-    ui?.dim(0.55 * cardK);
-    let cam: THREE.PerspectiveCamera = cine;
-    if (inFinder) cam = photoCam;
-    else {
-      const c = photo.camera;
-      cine.position.set(c.x + 3.6, 3.6, c.z + 4.2);
-      cine.lookAt((c.tx + SANTA_SPOT.x) / 2, 1.4, (c.tz + SANTA_SPOT.z) / 2);
-      cine.fov = 46;
-    }
-    cam.aspect = aspect;
-    cam.updateProjectionMatrix();
-    snow.update(frame, photo.camera.tx, photo.camera.tz, 16);
-    renderer.render(scene, cam);
-    // 찰칵: 지금 화면을 사진 카드에(모두 발끝을 보고 있다)
-    if (!shot && t >= P.shutter) {
+    santaShown.x = sp.x;
+    santaShown.z = sp.z;
+    santaShown.yaw = syaw;
+    santa.animate(elapsed, moving, { carry: 'none', act: 0, tired: false });
+    globe.update(elapsed, 0);
+    // 처음 한 장면: 사진기 구도로 찰칵(모두 제자리, 산타 가운데) → 카드
+    if (!shot) {
       shot = true;
+      renderer.render(scene, photoCam);
       const src = renderer.domElement;
       ui?.setPhoto((g, w, h) => {
         const sa = src.width / src.height, da = w / h;
@@ -622,6 +867,18 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         g.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h);
       });
     }
+    ui?.flash(Math.max(0, 1 - t / 0.5));
+    const cardK = ez(seg(t, [P.card[0], P.card[0] + 0.5])) * (1 - ez(seg(t, [P.card[1] - 0.5, P.card[1]])));
+    ui?.card(cardK, 0);
+    ui?.dim(0.55 * cardK);
+    const c = photo.camera;
+    cine.position.set(c.x + 3.6, 3.6, c.z - 1.5);
+    cine.lookAt((c.tx + SANTA_SPOT.x) / 2, 1.2, (c.tz + SANTA_SPOT.z) / 2 + 2);
+    cine.fov = 50;
+    cine.aspect = aspect;
+    cine.updateProjectionMatrix();
+    snow.update(frame, c.tx, c.tz, 16);
+    renderer.render(scene, cine);
   }
 
   // ── ② 가방 열기 → 네 빛 → 스노글로브 ──
@@ -629,6 +886,8 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     const t = cutT;
     const L = CH5_LIGHTS;
     for (const r of rings) r.visible = false;
+    for (const r of spotRings) r.visible = false;
+    for (const b of bars) b.set(0, false, false);
     controls.update('none');
     const oi = Math.max(0, PLAYERS.indexOf(opener));
     /** 연 요정 다음에 친구들(2~4인) */
@@ -636,12 +895,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     // 연 요정은 가방 앞, 친구는 그 옆에서 산타 쪽을 살핀다
     const openerSpot = { x: BAG.x + 0.1, z: BAG.z + 0.75 };
     const friendSpot = { x: BAG.x + 1.25, z: BAG.z + 0.6 };
-    const approach = ez(seg(t, L.approach));
-    const toward = (p: { x: number; z: number }, d: number) => {
-      const dir = { x: SANTA_SPOT.x - p.x, z: SANTA_SPOT.z - p.z };
-      const l = Math.hypot(dir.x, dir.z) || 1;
-      return { x: p.x + (dir.x / l) * d, z: p.z + (dir.z / l) * d };
-    };
+    const hide = ez(seg(t, L.hide));
     const handsY = 0.95 * ELF_SCALE;
     const mid = { x: (openerSpot.x + friendSpot.x) / 2, z: (openerSpot.z + friendSpot.z) / 2 };
     order.forEach((idx, rank) => {
@@ -650,21 +904,28 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       const role = Math.min(rank, 1);
       // 셋째·넷째 요정은 친구 옆에 한 줄로
       const base = rank === 0 ? openerSpot : { x: friendSpot.x + (rank - 1) * 0.95, z: friendSpot.z + (rank - 1) * 0.35 };
-      const p = toward(base, 2.4 * approach);
-      approachEnd[idx] = toward(base, 2.4);
-      let yaw = role === 0 ? yawTo(base, BAG) : yawTo(base, SANTA_SPOT);
+      const p = base;
+      lightsEnd[idx] = base;
+      let yaw = role === 0 ? yawTo(base, BAG) : yawTo(base, SANTA_AWAY);
       if (t >= L.open[1]) yaw = yawTo(base, { x: mid.x, z: mid.z - 0.2 }) ;
       if (t >= L.globe[0]) yaw = role === 0 ? yawTo(base, { x: base.x, z: base.z + 1 }) : yawTo(base, openerSpot);
-      if (approach > 0) yaw = yawTo(base, SANTA_SPOT);
+      // 숨기기: 둘이 썰매 쪽(산타)을 한 번 보고 고개를 끄덕인다
+      if (hide > 0) yaw = yawTo(base, SANTA_AWAY);
       e.root.position.set(p.x, 0, p.z);
       e.root.rotation.set(0, yaw, 0);
       e.look?.(t < L.globe[0] ? -0.2 : 0.3);
       const carrying = (role === 0 && t >= L.globe[0]) || (rank === 1 && t >= L.stocking[0]);
-      e.animate(elapsed, approach > 0 && approach < 1, { carry: carrying ? 'light' : 'none', act: role === 0 && t < L.open[1] ? 0.7 : 0, tired: false, span: role === 0 ? 0.4 : 0.5 });
+      e.animate(elapsed, false, { carry: carrying ? 'light' : 'none', act: role === 0 && t < L.open[1] ? 0.7 : 0, tired: false, span: role === 0 ? 0.4 : 0.5 });
       e.root.updateMatrixWorld(true);
       if (role === 0 && t >= L.globe[0]) {
         globe.group.visible = true;
+        globe.group.scale.setScalar(ELF_SCALE * (0.95 - 0.25 * hide));
         placeOnHands(globe.group, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, { x: p.x, z: p.z, yaw }, ELF_SCALE);
+        // 등 뒤로 숨긴다
+        if (hide > 0) {
+          const back = new THREE.Vector3(p.x - Math.sin(yaw) * 0.32, 0.62 * ELF_SCALE, p.z - Math.cos(yaw) * 0.32);
+          globe.group.position.lerp(back, hide);
+        }
       }
       if (rank === 1 && t >= L.stocking[0]) {
         // 빨간 양말을 살짝 들어 보인다
@@ -672,8 +933,11 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         stocking.group.scale.setScalar(0.55);
       }
     });
-    placeSanta(SANTA_SPOT, SANTA_SPOT.facing);
-    santa.animate(elapsed, false);
+    // 산타는 썰매 뒤에서 허리 굽혀 날을 살핀다(가방 쪽은 보지 못한다)
+    placeSanta(SANTA_AWAY, SANTA_AWAY.facing);
+    santa.act?.('Inspect');
+    santa.animate(elapsed, false, { carry: 'none', act: 0, tired: false });
+    drawPrepProps();
     bag.setOpen(ez(seg(t, L.open)));
     // 선물 모양의 빛: 가방에서 차례로 그려지며 떠올라 둥글게 섰다가 → 손 위에서 포개진다
     const spans = [L.sketchbook, L.sewing, L.ball, L.tree];
@@ -715,7 +979,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       cine.position.set(gpos.x + 0.2, gpos.y + 0.42, gpos.z + 1.6);
       cine.lookAt(gpos.x, gpos.y + 0.3, gpos.z);
       cine.fov = 30;
-    } else if (beat === 'stocking' || beat === 'approach' || beat === 'done') {
+    } else if (beat === 'stocking' || beat === 'hide' || beat === 'done') {
       cine.position.set(mid.x - 1.2, 2.2, mid.z + 4.6);
       cine.lookAt((mid.x + SANTA_SPOT.x) / 2, 1.0, (mid.z + SANTA_SPOT.z) / 2);
       cine.fov = 48;
@@ -866,9 +1130,21 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       finaleEvents: () => events.map((e) => ({ ...e })),
       /** 시험(여러 기기 이어 붙이기): 방장이 가방 열기·건네기 사건을 바로 낸다(참가자에게도) */
       debugWin: (type: 'opened' | 'take' | 'deliver', playerId: string) => {
+        // 'opened': 5장을 바로 끝낸다(가방·사진 연출 없이 6장, 스노글로브는 이 요정 손에)
+        if (type === 'opened') {
+          opener = playerId;
+          lightsShown = snapShown = true;
+          state = { ...state, opened: true, opener: playerId, shot: true, globe: { holder: playerId, x: 0, z: 0 } };
+          finishCh5();
+          return;
+        }
         const e = { type, playerId } as FinaleEvent;
         onEvent(e);
         net?.emit([e]);
+      },
+      /** 시험: 5장 상태를 바로 고친다(준비를 마친 상태 등) */
+      debugSet: (patch: Partial<FinaleState>) => {
+        state = { ...state, ...patch };
       },
       run: () => ({ ...run.state }),
       playLog: () => meter.current(),
@@ -880,7 +1156,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         state = { ...state, players: state.players.map((q) => (q.id === id ? { ...q, x, z, facing } : q)) };
         snapCamera = true;
       },
-      spots: () => ({ stocking: STOCKING, bag: BAG, santa: SANTA_SPOT }),
+      spots: () => ({ stocking: STOCKING, bag: BAG, santa: SANTA_SPOT, sack: SACK, hook: HOOK, runners: RUNNER_SNOW, tripod: state.tripod, photo: state.spots }),
     };
   }
 }
