@@ -7,7 +7,7 @@ type Hook = {
   ending(): { t: number; beat: string | null; bone: boolean; memory: { id: string | null; source: string | null } | null };
   finale(): {
     chapter: number; peeked: string[]; opened: boolean; globe: { holder: string | null } | null; delivered: boolean;
-    items: { x: number; z: number }[]; bellsHung: boolean; brushed: string[]; sackLoaded: boolean; timer: number | null;
+    items: { x: number; z: number }[]; bellsHung: boolean; brushed: string[]; reined: boolean; sackLoaded: boolean; timer: number | null;
   };
   finaleEvents(): { type: string; playerId?: string }[];
   run(): { phase: string; chapterId: number; completedChapters: number[]; snowglobe: { holder: string | null } | null; outcome: string | null };
@@ -16,7 +16,7 @@ type Hook = {
   debugPlace(id: string, x: number, z: number, f?: number): void;
   spots(): {
     stocking: { x: number; z: number }; bag: { x: number; z: number }; santa: { x: number; z: number }; sack: { x: number; z: number }; hook: { x: number; z: number };
-    runners: { x: number; z: number }[]; tripod: { x: number; z: number }; photo: { x: number; z: number }[];
+    runners: { x: number; z: number }[]; reindeer: { x: number; z: number }; tripod: { x: number; z: number }; photo: { x: number; z: number }[];
   };
 };
 const H = <T>(page: Page, fn: (h: Hook) => T) => page.evaluate((f) => new Function('h', `return (${f})(h)`)((window as unknown as { __lastgift: Hook }).__lastgift), fn.toString()) as Promise<T>;
@@ -74,6 +74,11 @@ test('5장: 방울 걸기·썰매 날 눈 털기·자루 함께 싣기 → 빈 �
   await page.waitForTimeout(150);
   await holdKeys(page, ['KeyE', 'Enter'], 1600);
   expect((await H(page, (h) => h.finale())).brushed.sort()).toEqual(['A', 'B']);
+  // 순록 고삐: 2P가 풀 뜯는 순록 곁에서 꾹
+  await place(page, 'p1', sp.reindeer.x - 1.1, sp.reindeer.z + 0.4);
+  await page.waitForTimeout(200);
+  await holdKeys(page, ['Enter'], 1900);
+  expect((await H(page, (h) => h.finale())).reined).toBe(true);
   // 빈 자루: 둘이 함께 꾹
   await place(page, 'p0', sp.sack.x - 0.4, sp.sack.z + 0.9);
   await place(page, 'p1', sp.sack.x + 0.5, sp.sack.z + 0.9);

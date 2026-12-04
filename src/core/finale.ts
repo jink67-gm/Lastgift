@@ -2,6 +2,7 @@
 //
 // 5장(2026-12-04 다시 짬: 준비 → 양말 → 가방 → 단체사진):
 //   ① 출발 준비(순서 자유): 방울 꾸러미를 주워 썰매 고리에 건다(꾹 1초) · 썰매 날 눈덩이 두 개를 턴다(각각 꾹 1.2초) ·
+//      풀 뜯는 순록에게 고삐를 맨다(꾹 1.4초 → 순록이 썰매 앞으로 걸어간다) ·
 //      빈 자루를 함께 꾹 눌러 썰매 뒤칸에 싣는다(둘 이상이면 두 요정, 혼자면 하나). 자루를 실으면 그 뒤에 가려 있던 빨간 양말이 보인다.
 //   ② 빈 양말: 입구를 살짝 벌려 들여다본다(둘 이상이면 서로 다른 두 요정, 혼자면 한 번) → 산타는 썰매 뒤로 날을 살피러 간다.
 //   ③ 가방: 준비를 다 하고 빈 양말을 본 뒤 배달 가방 앞에서 행동 → 'opened'(연출: 네 빛 → 스노글로브, 연 요정이 등 뒤에 숨긴다).
@@ -22,6 +23,9 @@ import {
   HOOK,
   PHOTO_PLAY,
   PREP_HOLD,
+  REINDEER_HITCH,
+  REINDEER_LOOSE,
+  REINDEER_R,
   RUNNER_SNOW,
   SACK,
   SACK_COLLIDER,
@@ -38,7 +42,7 @@ export interface FinalePlayer extends PlayerState {
   connected: boolean;
 }
 
-export type PrepHold = 'hang' | 'brush' | 'lift';
+export type PrepHold = 'hang' | 'brush' | 'rein' | 'lift';
 type Pos = { x: number; z: number };
 
 export interface FinaleState {
@@ -49,6 +53,8 @@ export interface FinaleState {
   bellsHung: boolean;
   /** 털어 낸 썰매 날 눈덩이 */
   brushed: RunnerId[];
+  /** 순록 고삐를 맸다(순록이 썰매 앞에 선다) */
+  reined: boolean;
   /** 빈 자루를 실었다(양말이 보인다) / 함께 누른 시간 */
   sackLoaded: boolean;
   lift: number;
@@ -78,6 +84,7 @@ export type FinaleEvent =
   | { type: 'chargeStop'; playerId: string }
   | { type: 'hung'; playerId: string }
   | { type: 'brushed'; playerId: string; id: RunnerId }
+  | { type: 'reined'; playerId: string }
   | { type: 'loaded' }
   | { type: 'ready' }
   | { type: 'peek'; playerId: string; first: boolean }
@@ -125,6 +132,7 @@ export function createFinale(
     items: done ? [] : [{ id: 'bells', x: BELLS_AT.x, z: BELLS_AT.z, carriedBy: null }],
     bellsHung: done,
     brushed: done ? RUNNER_SNOW.map((r) => r.id) : [],
+    reined: done,
     sackLoaded: done,
     lift: 0,
     hold: {},
@@ -148,7 +156,7 @@ export function needFor(s: FinaleState): number {
   return connected(s).length >= 2 ? 2 : 1;
 }
 /** 출발 준비를 다 했다 */
-export const prepDone = (s: FinaleState) => s.bellsHung && s.sackLoaded && RUNNER_SNOW.every((r) => s.brushed.includes(r.id));
+export const prepDone = (s: FinaleState) => s.bellsHung && s.sackLoaded && s.reined && RUNNER_SNOW.every((r) => s.brushed.includes(r.id));
 /** 빈 양말을 확인했는가: 둘 이상이면 서로 다른 두 요정, 혼자면 한 번 */
 export function stockingChecked(s: FinaleState): boolean {
   return s.peeked.length >= Math.min(2, Math.max(1, connected(s).length));
@@ -169,10 +177,17 @@ export function santaAt(s: FinaleState): Pos {
   return SANTA_SPOT;
 }
 
+/** 순록이 서 있는 자리(판정): 고삐를 매기 전엔 눈밭, 맨 뒤엔 썰매 앞 */
+export function reindeerAt(s: FinaleState): Pos {
+  return s.reined ? REINDEER_HITCH : REINDEER_LOOSE;
+}
+
 function worldOf(s: FinaleState): World {
   const sa = santaAt(s);
   const colliders: Collider[] = [...FINALE_COLLIDERS, { kind: 'circle', x: sa.x, z: sa.z, r: 0.9 }];
   if (!s.sackLoaded) colliders.push(SACK_COLLIDER);
+  const rd = reindeerAt(s);
+  colliders.push({ kind: 'circle', x: rd.x, z: rd.z, r: REINDEER_R });
   return { colliders, bounds: FINALE_BOUNDS, cameraYaw: CAMERA_YAW };
 }
 
@@ -201,6 +216,7 @@ export function planAction(s: FinaleState, playerId: string): FinaleAction {
     const bells = s.items.find((i) => i.carriedBy === null && dist(p, i) <= FINALE_REACH.bells);
     if (bells) return { kind: 'pick' };
     for (const r of RUNNER_SNOW) if (!s.brushed.includes(r.id) && dist(p, r) <= FINALE_REACH.runner) return { kind: 'hold', hold: 'brush', key: r.id };
+    if (!s.reined && dist(p, REINDEER_LOOSE) <= FINALE_REACH.reindeer) return { kind: 'hold', hold: 'rein', key: 'reindeer' };
     if (!s.sackLoaded && dist(p, SACK) <= FINALE_REACH.sack + SACK.r) return { kind: 'hold', hold: 'lift', key: 'sack' };
     if (s.sackLoaded && dist(p, STOCKING) <= FINALE_REACH.stocking + STOCKING.r && !s.peeked.includes(playerId)) return { kind: 'peek' };
     if (dist(p, BAG) <= FINALE_REACH.bag + BAG.r) return stage === 'bag' ? { kind: 'openBag' } : { kind: 'notYet' };
@@ -257,6 +273,9 @@ export function step(state: FinaleState, inputs: Record<string, SewingInput>, dt
     } else if (h.kind === 'brush') {
       s = { ...s, brushed: [...s.brushed, h.key as RunnerId] };
       fx.push({ type: 'brushed', playerId: p.id, id: h.key as RunnerId });
+    } else if (h.kind === 'rein') {
+      s = { ...s, reined: true };
+      fx.push({ type: 'reined', playerId: p.id });
     }
     stopHold(p.id);
   }

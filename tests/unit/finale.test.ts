@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createFinale, leave, planAction, prepDone, santaAt, stageOf, step, type FinaleEvent, type FinaleState } from '../../src/core/finale';
-import { BAG, BELLS_AT, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../../src/data/finale';
+import { createFinale, leave, planAction, prepDone, reindeerAt, santaAt, stageOf, step, type FinaleEvent, type FinaleState } from '../../src/core/finale';
+import { BAG, BELLS_AT, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, REINDEER_HITCH, REINDEER_LOOSE, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../../src/data/finale';
 
 const DT = 1 / 60;
 const idle = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
@@ -23,7 +23,7 @@ function holdFor(st: FinaleState, ids: string[], sec: number): { state: FinaleSt
   }
   return { state: r.state, events: all };
 }
-/** 출발 준비를 끝낸 상태(방울·눈덩이 둘·자루) */
+/** 출발 준비를 끝낸 상태(방울·눈덩이 둘·고삐·자루) */
 function prepared(st: FinaleState): FinaleState {
   st = at(st, 'p0', BELLS_AT.x, BELLS_AT.z + 0.6);
   st = act(st, ['p0']).state;
@@ -33,6 +33,8 @@ function prepared(st: FinaleState): FinaleState {
     st = at(st, 'p0', r.x - 0.6, r.z + 0.5);
     st = holdFor(st, ['p0'], PREP_HOLD.brush + 0.1).state;
   }
+  st = at(st, 'p0', REINDEER_LOOSE.x - 1.1, REINDEER_LOOSE.z + 0.4);
+  st = holdFor(st, ['p0'], PREP_HOLD.rein + 0.1).state;
   st = at(st, 'p0', SACK.x - 0.4, SACK.z + 0.9);
   st = at(st, 'p1', SACK.x + 0.5, SACK.z + 0.9);
   return holdFor(st, ['p0', 'p1'], PREP_HOLD.lift + 0.1).state;
@@ -75,6 +77,21 @@ describe('5장 출발 준비', () => {
     expect(r.events.map((e) => e.type)).toContain('loaded');
     st = at(r.state, 'p1', STOCKING.x + 0.2, STOCKING.z + 0.8);
     expect(planAction(st, 'p1').kind).toBe('peek');
+  });
+  it('풀 뜯는 순록 곁에서 꾹(1.4초) 누르면 고삐를 매고, 순록은 썰매 앞에 선다. 고삐 없이는 준비가 끝나지 않는다', () => {
+    let st = at(two(), 'p1', REINDEER_LOOSE.x - 1.1, REINDEER_LOOSE.z + 0.4);
+    expect(reindeerAt(st)).toEqual(REINDEER_LOOSE);
+    expect(planAction(st, 'p1')).toMatchObject({ kind: 'hold', hold: 'rein', key: 'reindeer' });
+    let r = holdFor(st, ['p1'], 0.6);
+    r = step(r.state, { p1: idle }, DT);
+    expect(r.state.reined).toBe(false);
+    r = holdFor(r.state, ['p1'], PREP_HOLD.rein + 0.1);
+    expect(r.events).toContainEqual({ type: 'reined', playerId: 'p1' });
+    expect(reindeerAt(r.state)).toEqual(REINDEER_HITCH);
+    expect(planAction(r.state, 'p1').kind).not.toBe('hold');
+    // 고삐만 빼고 다 했으면 아직 준비 중
+    const almost = { ...prepared(two()), reined: false };
+    expect(prepDone(almost)).toBe(false);
   });
   it('혼자면 자루도 혼자 싣는다', () => {
     let st = createFinale(5, [{ id: 'p0', x: SACK.x - 0.4, z: SACK.z + 0.9, facing: 0 }], null, SETUP);

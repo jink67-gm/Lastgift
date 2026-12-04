@@ -9,13 +9,13 @@ import * as THREE from 'three';
 import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { createFinale, holdProgress, planAction, santaAt, stageOf, step, timerLeft, CAMERA_YAW, type FinaleAction, type FinaleEvent, type FinaleSetup, type FinaleState, type PrepHold } from '../core/finale';
+import { createFinale, holdProgress, planAction, reindeerAt, santaAt, stageOf, step, timerLeft, CAMERA_YAW, type FinaleAction, type FinaleEvent, type FinaleSetup, type FinaleState, type PrepHold } from '../core/finale';
 import { CH5_ARRIVE, CH5_LIGHTS, CH5_SNAP, CH6_END, endingBeat, lightsBeat, timerBlinkOn } from '../core/finaleScenes';
 import { photoLineup, seg, type PhotoSetup } from '../core/prologue';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter, type ChapterId, type MemoryId } from '../data/chapters';
-import { BAG, FINALE_BOUNDS, HOOK, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../data/finale';
+import { BAG, FINALE_BOUNDS, HOOK, PREP_HOLD, REINDEER_HITCH, REINDEER_LOOSE, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../data/finale';
 import { SLEIGH } from '../data/plaza';
 import { ELF_LOOKS } from '../data/elves';
 import { createOutline } from '../scene/outline';
@@ -23,6 +23,7 @@ import { attachKeyboard, KeyState, KEYMAP_P1, KEYMAP_P2 } from '../input/keyboar
 import { mergeIntents } from '../input/merge';
 import { browserStorage, CheckpointStore, loadSettings, saveSettings } from '../save/store';
 import { createKongi, createSanta } from '../scene/characters';
+import { createReindeer } from '../scene/reindeer';
 import { tripodCamera } from '../scene/chapter4';
 import { createElfAvatar } from '../scene/elfAvatar';
 import { createBag, createBells, createGiftLight, createSack, createSnowglobe, createStocking, drawYunaGlimpse, type GiftLightKind } from '../scene/finale';
@@ -72,8 +73,8 @@ export function finaleCheckpoint(roomId: string, chapterId: 5 | 6) {
   });
 }
 
-const HOLD_ICON: Record<PrepHold, ActionIcon> = { hang: 'bell', brush: 'brush', lift: 'grip' };
-const HOLD_CLIP: Record<PrepHold, { clip: string; speed: number }> = { hang: { clip: 'Interact', speed: 1 }, brush: { clip: 'HandDig', speed: 1.2 }, lift: { clip: 'Push', speed: 0.8 } };
+const HOLD_ICON: Record<PrepHold, ActionIcon> = { hang: 'bell', brush: 'brush', rein: 'rein', lift: 'grip' };
+const HOLD_CLIP: Record<PrepHold, { clip: string; speed: number }> = { hang: { clip: 'Interact', speed: 1 }, brush: { clip: 'HandDig', speed: 1.2 }, rein: { clip: 'Interact', speed: 0.8 }, lift: { clip: 'Push', speed: 0.8 } };
 
 function iconOf(a: FinaleAction): ActionIcon {
   switch (a.kind) {
@@ -217,6 +218,19 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   const kongi = createKongi(models);
   kongi.root.visible = false;
   scene.add(kongi.root);
+  // 순록: 눈밭에서 풀을 뜯다가 고삐를 매면 썰매 앞으로 걸어간다. 고삐 두 줄은 썰매 앞코에서 목 띠까지
+  const reindeer = createReindeer(models);
+  setShadows(reindeer.root, true, false);
+  scene.add(reindeer.root);
+  const reinMat = new THREE.MeshStandardMaterial({ color: '#c0392b', roughness: 0.6 });
+  const reins = [0, 1].map(() => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 6), reinMat);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
+  /** 썰매 앞코(고삐가 묶이는 곳) 양쪽 */
+  const NOSE = [-1, 1].map((s) => new THREE.Vector3(SLEIGH.x + 2.75, 0.95, SLEIGH.z + s * 0.75));
   const tripod = tripodCamera();
   tripod.scale.setScalar(0.62); // 요정 눈높이 삼각대(사진기 렌즈 = 사진 구도 높이)
   tripod.position.set(photo.camera.x, 0, photo.camera.z + 0.25);
@@ -538,6 +552,50 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     return moving;
   }
 
+  const rdStart = reindeerAt(state);
+  const reindeerShown = { x: rdStart.x, z: rdStart.z, yaw: state.reined ? REINDEER_HITCH.facing : REINDEER_LOOSE.facing };
+  const ra = new THREE.Vector3(), rb = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  /** 순록(모든 장면 함께): 고삐를 매면 썰매 앞으로 걸어가 선다. 매는 중엔 매는 요정을 본다 */
+  function drawReindeer(frame: number): void {
+    const to = reindeerAt(state);
+    const dx = to.x - reindeerShown.x, dz = to.z - reindeerShown.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 8) {
+      reindeerShown.x = to.x;
+      reindeerShown.z = to.z;
+    } else if (d > 0.02) {
+      const stepLen = Math.min(d, frame * 1.3);
+      reindeerShown.x += (dx / d) * stepLen;
+      reindeerShown.z += (dz / d) * stepLen;
+    }
+    const moving = d > 0.05;
+    const reiner = Object.entries(state.hold).find(([, h]) => h.kind === 'rein');
+    const rp = reiner ? state.players.find((p) => p.id === reiner[0]) : undefined;
+    const want = moving ? Math.atan2(dx, dz) : rp ? yawTo(reindeerShown, rp) : state.reined ? REINDEER_HITCH.facing : REINDEER_LOOSE.facing;
+    const dy = Math.atan2(Math.sin(want - reindeerShown.yaw), Math.cos(want - reindeerShown.yaw));
+    reindeerShown.yaw += dy * Math.min(1, frame * 3);
+    reindeer.root.position.set(reindeerShown.x, 0, reindeerShown.z);
+    reindeer.root.rotation.y = reindeerShown.yaw;
+    // 걷기 / 매는 중엔 고개 들고 서 있기 / 풀 뜯기와 둘러보기를 번갈아 / 매고 나면 서 있기
+    const phase = Math.floor((elapsed + 2) / 5) % 3;
+    if (moving) reindeer.play('Walk', { speed: 0.9 });
+    else if (rp || state.reined) reindeer.play(state.reined && phase === 1 ? 'Idle_2' : 'Idle');
+    else reindeer.play(phase === 1 ? 'Idle' : 'Eating');
+    reindeer.update(frame);
+    reindeer.harness(state.reined);
+    const tied = state.reined && !moving;
+    reindeer.collarWorld(ra);
+    reins.forEach((m, i) => {
+      m.visible = tied;
+      if (!tied) return;
+      rb.copy(NOSE[i]!);
+      const len = ra.distanceTo(rb);
+      m.position.copy(ra).add(rb).multiplyScalar(0.5);
+      m.scale.set(1, len, 1);
+      m.quaternion.setFromUnitVectors(up, rb.sub(ra).normalize());
+    });
+  }
+
   /** 출발 준비 소품(놀이·연출 함께) */
   function drawPrepProps(): void {
     const ch5 = state.chapter === 5;
@@ -600,6 +658,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     santa.animate(elapsed, sMoving, { carry: 'none', act: 0, tired: false });
     globeOutline.set(null);
     drawPrepProps();
+    drawReindeer(frame);
     state.players.forEach((p, i) => {
       const e = elves[i]!;
       let yaw = p.facing;
@@ -610,7 +669,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         yaw = yawTo(p, o);
       }
       const h = state.hold[p.id];
-      if (h) yaw = yawTo(p, h.kind === 'hang' ? HOOK : h.kind === 'lift' ? SACK : RUNNER_SNOW.find((r) => r.id === h.key)!);
+      if (h) yaw = yawTo(p, h.kind === 'hang' ? HOOK : h.kind === 'lift' ? SACK : h.kind === 'rein' ? reindeerShown : RUNNER_SNOW.find((r) => r.id === h.key)!);
       const ps = follow(p.id, p.x, p.z, yaw, kf);
       e.root.position.set(ps.x, 0, ps.z);
       e.root.rotation.y = ps.yaw;
@@ -649,7 +708,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         : a.kind === 'deliver' ? SANTA_SPOT
         : a.kind === 'take' && state.globe ? state.globe
         : a.kind === 'pick' && bellsAt ? bellsAt
-        : a.kind === 'hold' ? (a.hold === 'hang' ? HOOK : a.hold === 'lift' ? SACK : runner ?? null)
+        : a.kind === 'hold' ? (a.hold === 'hang' ? HOOK : a.hold === 'lift' ? SACK : a.hold === 'rein' ? reindeerShown : runner ?? null)
         : a.kind === 'timer' ? state.tripod
         : null;
       ring.visible = !!tgt && !h;
@@ -742,6 +801,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     for (const b of bars) b.set(0, false, false);
     controls.update('none');
     drawPrepProps();
+    drawReindeer(frame);
     // 요정들: 골목에서 돌아와 배달 가방 동쪽에 선다
     state.players.forEach((_p, i) => {
       const e = elves[i]!;
@@ -808,6 +868,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     for (const b of bars) b.set(0, false, false);
     controls.update('none');
     drawPrepProps();
+    drawReindeer(frame);
     if (timerLamp) (timerLamp.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
     state.players.forEach((p, i) => {
       const e = elves[i]!;
@@ -938,6 +999,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     santa.act?.('Inspect');
     santa.animate(elapsed, false, { carry: 'none', act: 0, tired: false });
     drawPrepProps();
+    drawReindeer(frame);
     bag.setOpen(ez(seg(t, L.open)));
     // 선물 모양의 빛: 가방에서 차례로 그려지며 떠올라 둥글게 섰다가 → 손 위에서 포개진다
     const spans = [L.sketchbook, L.sewing, L.ball, L.tree];
@@ -1037,6 +1099,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     const E = CH6_END;
     const beat = endingBeat(t);
     for (const r of rings) r.visible = false;
+    drawReindeer(frame);
     controls.update('none');
     (endUi?.querySelector('#ending-replay') as HTMLElement | null)?.style.setProperty('display', t >= E.end ? 'block' : 'none');
     (endUi?.querySelector('#ending-skip') as HTMLElement | null)?.style.setProperty('display', t < E.end ? 'block' : 'none');
@@ -1156,7 +1219,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         state = { ...state, players: state.players.map((q) => (q.id === id ? { ...q, x, z, facing } : q)) };
         snapCamera = true;
       },
-      spots: () => ({ stocking: STOCKING, bag: BAG, santa: SANTA_SPOT, sack: SACK, hook: HOOK, runners: RUNNER_SNOW, tripod: state.tripod, photo: state.spots }),
+      spots: () => ({ stocking: STOCKING, bag: BAG, santa: SANTA_SPOT, sack: SACK, hook: HOOK, runners: RUNNER_SNOW, reindeer: REINDEER_LOOSE, reindeerHitch: REINDEER_HITCH, tripod: state.tripod, photo: state.spots }),
     };
   }
 }

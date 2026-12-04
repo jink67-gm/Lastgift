@@ -292,6 +292,7 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     // 5장 출발 준비·단체사진
     case 'hung':
     case 'brushed':
+    case 'reined':
       return 'ok';
     case 'timerSet':
       return 'click';

@@ -13,6 +13,8 @@ export const MODEL_FILES = {
   littleElf: 'custom/little-elf.glb',
   // 콩이(유기견): Quaternius Shiba Inu(CC0). 다시 칠하고 줄여 쓴다
   dog: 'quaternius/shiba-inu.glb',
+  // 순록(5·6장): Quaternius Stag(CC0). 사용자가 준 .blend를 glb로 바꿨다(재질은 원래 색 그대로)
+  reindeer: 'quaternius/stag.glb',
   // 산타: 사용자가 준 에셋(Idle·ReceiveGift 동작 포함)
   santa: 'custom/santa.glb',
   // 유나: 사용자가 준 에셋(Idle·Walk·WindowLook·DrawSeated·ShowSketch, 스케치북·연필 포함)
