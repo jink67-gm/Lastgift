@@ -4,6 +4,10 @@
 // 치수: 요정 키 1.1 = 약 45 cm(data/townScale) → 1단위 ≈ 41 cm. 원점 = 발바닥 가운데, 앞 = +z.
 import * as THREE from 'three';
 import type { Models } from './models';
+import { addMittens } from './mitten';
+
+/** 지우 장갑 색(베이지) */
+export const JIWOO_MITTEN = '#d8c3a2';
 
 export type PersonRole = 'minjae' | 'mom' | 'dad' | 'grandma' | 'yuna' | 'jiwoo';
 
@@ -111,6 +115,8 @@ function createAssetPerson(models: Models, role: PersonRole): PersonView | null 
   if (!spec) return null;
   const model = models.clone(spec.model);
   if (!model) return null;
+  // 지우: 에셋 손이 어색해 민재 장갑 모양의 베이지 벙어리장갑을 씌운다
+  if (role === 'jiwoo') addMittens(models, model, JIWOO_MITTEN);
   const root = new THREE.Group();
   root.name = role;
   root.add(model);

@@ -17,6 +17,26 @@ export function startTurntable(models: Models): void {
   const sun = new THREE.DirectionalLight('#fff3e2', 2.2);
   sun.position.set(2, 5, 6);
   scene.add(sun);
+  // ?who=jiwoo: 지우 장갑 확인(정면·옆·손 흔들기·걷기, 손 가까이)
+  if (new URLSearchParams(location.search).get('who') === 'jiwoo') {
+    const poses: [PersonPose, number][] = [[STAND, 0], [STAND, Math.PI / 2], [STAND, -Math.PI / 2], [{ ...STAND, armR: 'wave' }, 0], [{ ...STAND, walk: 1 }, 0.4]];
+    const ps = poses.map(([p, rot], i) => {
+      const v = createPerson(models, 'jiwoo');
+      v.root.position.x = (i - 2) * 1.9;
+      v.root.rotation.y = rot;
+      scene.add(v.root);
+      return { v, p };
+    });
+    const cam = new THREE.PerspectiveCamera(30, 1.5, 0.1, 100);
+    const zoom = new URLSearchParams(location.search).has('hands');
+    cam.position.set(0, zoom ? 1.5 : 2.2, zoom ? 9 : 16);
+    cam.lookAt(0, zoom ? 1.3 : 1.6, 0);
+    const T = Number(new URLSearchParams(location.search).get('t') ?? 1.2);
+    for (let i = 0; i <= Math.round(T * 30); i++) for (const { v, p } of ps) v.pose({ ...p, walk: p.walk ? i / 30 : 0 }, i / 30);
+    renderer.render(scene, cam);
+    (window as unknown as Record<string, unknown>).__cinemaReady = true;
+    return;
+  }
   // ?who=minjae: 민재 동작 아홉 가지(자세 → 동작)
   if (new URLSearchParams(location.search).get('who') === 'minjae') {
     const poses: PersonPose[] = [
