@@ -132,7 +132,7 @@ function holdTarget(kind: HoldKind, key: string): { s: number; t: number } {
 }
 
 /** 4장 끝 사진의 지우는 처음 불러오기에 없다(무거운 모델이라 이 장 직전에 받는다. 3장에서 미리 받기 시작한다) */
-export const CH4_EXTRA_MODELS = ['jiwoo'] as const;
+export const CH4_EXTRA_MODELS = ['jiwoo', 'grandma'] as const;
 
 export async function startChapter4(models: Models, opts?: StoryOptions): Promise<void> {
   await models.ensure(CH4_EXTRA_MODELS);

@@ -24,6 +24,8 @@ export const MODEL_FILES = {
   // 민재 아빠·엄마(3장): 사용자가 준 에셋(아빠 Idle·Walk·Crouch·KneelPet, 엄마 Idle·Walk·Crouch·CarryBowl·OfferBowl·LayBlanket·Wave)
   minjaeDad: 'custom/minjae-father.glb',
   minjaeMom: 'custom/minjae-mother.glb',
+  // 할머니(4장): 사용자가 준 에셋(Idle·Walk·PressButton·VSign·PhotoPose)
+  grandma: 'custom/grandma.glb',
   cabinWall: 'kenney-holiday/cabin-wall.glb',
   cabinCorner: 'kenney-holiday/cabin-corner.glb',
   cabinDoorway: 'kenney-holiday/cabin-doorway.glb',
@@ -54,8 +56,8 @@ export const MODEL_FILES = {
 
 export type ModelName = keyof typeof MODEL_FILES;
 
-/** 처음에는 불러오지 않는 모델: 영상 촬영(?cinema)과 4장 끝 사진(지우)에만 쓴다. 4장은 들어가기 직전에 ensure로 받는다 */
-const CINEMA_ONLY: readonly ModelName[] = ['jiwoo'];
+/** 처음에는 불러오지 않는 모델: 영상 촬영(?cinema)과 4장(지우·할머니)에만 쓴다. 4장은 들어가기 직전에 ensure로 받는다 */
+const CINEMA_ONLY: readonly ModelName[] = ['jiwoo', 'grandma'];
 /** 게임이 처음에 불러오는 모델 */
 export const GAME_MODELS = (Object.keys(MODEL_FILES) as ModelName[]).filter((n) => !CINEMA_ONLY.includes(n));
 

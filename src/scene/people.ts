@@ -97,9 +97,17 @@ export function kidClip(p: PersonPose): string {
   return 'Idle';
 }
 
+/** 자세 → 할머니 에셋 동작(Idle·Walk·PressButton·VSign·PhotoPose). 손을 뻗으면 스위치·사진기 단추 누르기, photo = 사진 찍는 자세 */
+/** 할머니 에셋: 끝 사진은 브이 없이 서 있으므로 PhotoPose·VSign은 쓰지 않는다 */
+export function grandmaClip(p: PersonPose): string {
+  if (p.walk > 0) return 'Walk';
+  if (anyArm(p, 'reach')) return 'PressButton';
+  return 'Idle';
+}
+
 /** 사람 에셋(사용자 제공): 이름·자세→동작·한 번만 하는 동작 */
 const PERSON_ASSETS: Partial<
-  Record<PersonRole, { model: 'minjae' | 'minjaeDad' | 'minjaeMom' | 'yuna' | 'jiwoo'; clip: (p: PersonPose) => string; once: readonly string[]; loop?: Record<string, readonly [number, number]> }>
+  Record<PersonRole, { model: 'minjae' | 'minjaeDad' | 'minjaeMom' | 'yuna' | 'jiwoo' | 'grandma'; clip: (p: PersonPose) => string; once: readonly string[]; loop?: Record<string, readonly [number, number]> }>
 > = {
   minjae: { model: 'minjae', clip: minjaeClip, once: ['CrouchBall', 'RollBall', 'Reach', 'Hug'] },
   // 쓰다듬기는 서서 시작해 서서 끝나는 동작이라, 무릎 꿇은 가운데 구간(초)만 되풀이한다
@@ -107,6 +115,7 @@ const PERSON_ASSETS: Partial<
   mom: { model: 'minjaeMom', clip: momClip, once: ['Crouch', 'OfferBowl', 'LayBlanket'] },
   yuna: { model: 'yuna', clip: kidClip, once: [] },
   jiwoo: { model: 'jiwoo', clip: kidClip, once: [] },
+  grandma: { model: 'grandma', clip: grandmaClip, once: ['PressButton'] },
 };
 
 /** 사람 에셋: 발바닥 가운데 원점, +Z 정면, 키는 PERSON_HEIGHT와 같다. 자세를 동작으로 바꿔 튼다 */
