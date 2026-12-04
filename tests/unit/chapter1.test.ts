@@ -228,6 +228,21 @@ describe('1장 들키지 않기(무궁화 꽃이 피었습니다 + 종)', () => 
     expect(step(s, { p0: { ...tiny, crouch: false }, p1: idle }, DT).events.some((e) => e.type === 'caught')).toBe(true);
     expect(hiddenFromWindow({ ...W(46, 0), crouching: true })).toBe(false);
   });
+  it('대문 어느 쪽으로 들어서든, 곧장이든 비스듬히든 눈더미 앞까지 앉아서 가면 안 들킨다(2026-12-04)', () => {
+    // 대문 폭 양끝·가운데 → 눈더미 앞면 여러 자리
+    for (const t0 of [7.5, 8.6, 9.7]) {
+      for (const t1 of [2.6, 3.6, 4.6]) {
+        for (let k = 0; k <= 20; k++) {
+          const sl = 42.9 + (47.4 - 42.9) * (k / 20), t = t0 + (t1 - t0) * (k / 20);
+          expect(hiddenFromWindow({ ...W(sl, t), crouching: true }), `${t0}→${t1} ${sl.toFixed(2)},${t.toFixed(2)}`).toBe(true);
+        }
+      }
+      // 대문에서 곧장 몇 걸음 들어서도
+      for (let sl = 42.9; sl <= 45.5; sl += 0.2) expect(hiddenFromWindow({ ...W(sl, t0), crouching: true }), `곧장 ${sl}`).toBe(true);
+    }
+    // 마당 가운데로 벗어나면 앉아도 보인다
+    expect(hiddenFromWindow({ ...W(47, 9.5), crouching: true })).toBe(false);
+  });
   it('창밖을 보는 동안: 앞마당에서 움직이면 들키고, 멈춰 있으면 괜찮다', () => {
     let s = at(looking(), 'p0', 46, 0);
     s = at(s, 'p1', 46, 2);

@@ -390,16 +390,23 @@ export const COVERS: readonly { id: string; kind: CoverKind; s: number; t: numbe
 ];
 
 /**
- * 대문 → 첫 눈더미(entrySnow) 뒤까지 앉아서 가는 길(2026-12-03 사용자 결정): 여기서는 앉아 있으면 창에서 안 보인다.
- * 유나가 늘 창밖을 보니, 이 길이 없으면 대문으로 들어서자마자 들킨다. 골목 좌표 캡슐(a → b, 반지름 r)
+ * 대문 → 첫 눈더미(entrySnow) 앞까지 앉아서 가는 곳(2026-12-03 사용자 결정, 2026-12-04 넓힘): 여기서는 앉아 있으면 창에서 안 보인다.
+ * 유나가 늘 창밖을 보니, 이 곳이 없으면 대문으로 들어서자마자 들킨다.
+ * 2026-12-04 사용자: 「1 플레이어든 2플레이어든 눈더미 앞까진 앉아서 갈 수 있어야지」 → 대문 → 눈더미를 잇는 가는 띠(반지름 1.45)였는데
+ * 대문에서 곧장 들어서면 1~2 m 만에 띠를 벗어나 들켰다. 대문 폭 전체 ~ 눈더미 앞까지 사다리꼴 마당 한 귀퉁이 전체로 넓혔다(골목 좌표).
  */
-export const ENTRY_CRAWL = { a: { s: YARD.front, t: (YARD.gate[0] + YARD.gate[1]) / 2 }, b: { s: 46.6, t: 3.8 }, r: 1.45 };
+export const ENTRY_CRAWL = {
+  /** 대문 쪽 변(앞 담 안쪽, 대문 양옆 여유 포함) */
+  gate: { s: YARD.front, t0: YARD.gate[0] - 1.6, t1: YARD.gate[1] + 1.4 },
+  /** 눈더미 쪽 변(눈더미 앞면까지, 눈더미 폭 + 여유) */
+  snow: { s: 48.2 + 0.2, t0: 3.6 - 1.2 - 0.9, t1: (YARD.gate[0] + YARD.gate[1]) / 2 },
+};
 export function inEntryCrawl(p: { x: number; z: number }): boolean {
   const { s, t } = toLane(p);
-  const { a, b, r } = ENTRY_CRAWL;
-  const ds = b.s - a.s, dt = b.t - a.t;
-  const u = Math.max(0, Math.min(1, ((s - a.s) * ds + (t - a.t) * dt) / (ds * ds + dt * dt)));
-  return Math.hypot(s - (a.s + ds * u), t - (a.t + dt * u)) <= r;
+  const { gate: g, snow: n } = ENTRY_CRAWL;
+  if (s < g.s || s > n.s) return false;
+  const u = (s - g.s) / (n.s - g.s);
+  return t >= g.t0 + (n.t0 - g.t0) * u && t <= g.t1 + (n.t1 - g.t1) * u;
 }
 
 /** 창 바로 아래(유나가 내려다보지 못하는 곳) */
