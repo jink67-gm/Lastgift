@@ -1,7 +1,7 @@
 // 루돌프(순록, 인트로·0장·5·6장): Quaternius Stag(CC0, Ultimate Animated Animal Pack). 뿔은 머리 뼈에 붙어 있다.
 // 모델의 까만 코가 검정에서 붉게 숨 쉬듯 빛난다(눈보라·밤에도 어디 있는지 보인다).
-// 고삐를 매면(5·6장) 목에 빨간 띠와 금방울을 두르고, 썰매 앞코까지 빨간 고삐 두 줄을 그린다.
-// 인트로에서는 끈 대신 금빛 마법 빛 줄기(반짝이가 흐른다)로 썰매와 잇는다.
+// 썰매와는 끈 대신 목의 금빛 고리에서 등 위로 가볍게 떠 넘어가는 빛 줄기(반짝이가 흐른다)로 잇는다.
+// 엉덩이·몸 옆에 끈을 매지 않는다.
 // 모델을 못 불러오면 갈색 몸통 + 나뭇가지 뿔 기본 도형으로 대신 그린다(판정과 무관).
 import * as THREE from 'three';
 import type { Models } from './models';
@@ -17,33 +17,6 @@ export interface ReindeerView {
   magicRing(on: boolean): void;
   /** 고삐가 닿는 목 앞쪽(세계 좌표) */
   collarWorld(out: THREE.Vector3): THREE.Vector3;
-}
-
-/** 고삐 줄(빨간 가는 원기둥) n개: set(i, 목, 썰매)로 잇고, hide로 숨긴다 */
-export function createReins(scene: THREE.Object3D, n: number): { set(i: number, a: THREE.Vector3, b: THREE.Vector3): void; hide(): void; meshes: THREE.Mesh[] } {
-  const mat = new THREE.MeshStandardMaterial({ color: '#c0392b', roughness: 0.6 });
-  const up = new THREE.Vector3(0, 1, 0);
-  const d = new THREE.Vector3();
-  const meshes = Array.from({ length: n }, () => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6), mat);
-    m.visible = false;
-    m.frustumCulled = false;
-    scene.add(m);
-    return m;
-  });
-  return {
-    meshes,
-    set(i, a, b) {
-      const m = meshes[i]!;
-      m.visible = true;
-      m.position.copy(a).add(b).multiplyScalar(0.5);
-      m.scale.set(1, a.distanceTo(b), 1);
-      m.quaternion.setFromUnitVectors(up, d.copy(b).sub(a).normalize());
-    },
-    hide() {
-      for (const m of meshes) m.visible = false;
-    },
-  };
 }
 
 /**
@@ -103,6 +76,17 @@ export function createMagicHarness(scene: THREE.Object3D): { set(path: THREE.Vec
       g.visible = false;
     },
   };
+}
+
+/**
+ * 목 → 썰매 빛 끈 한 줄: 목걸이에서 살짝 바깥·위로 떠올라 등보다 높이 둥글게 넘어가 썰매 앞코에 내려앉는다.
+ * 몸 옆이나 엉덩이를 지나지 않게 끈 가운데가 몸 위로 뜬다. side: 바깥쪽(수평 단위 벡터, 길이로 벌어짐 조절)
+ */
+function lightTether(c: THREE.Vector3, e: THREE.Vector3, side: THREE.Vector3): THREE.Vector3[] {
+  const lift = Math.max(0, c.y - e.y) * 0.5 + 0.8;
+  const at = (u: number, up: number, out: number) => c.clone().lerp(e, u).addScaledVector(side, out).add(new THREE.Vector3(0, up, 0));
+  // 목에서 먼저 위로 솟고(등에 가리지 않게), 등 높이 위로 둥글게 넘어가 썰매로 내려간다
+  return [c, at(0.04, 0.45, 0.2), at(0.3, lift, 0.3), at(0.65, lift * 0.75, 0.2), at(0.9, 0.2, 0.05), e];
 }
 
 /** 코 둘레 은은한 빛(가운데가 밝고 가장자리로 사라지는 둥근 무늬) */
@@ -377,8 +361,8 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
   const shown = { a: { x: at.a.x, z: at.a.z, yaw: at.a.facing }, b: { x: at.b.x, z: at.b.z, yaw: at.b.facing } };
   const moveT = { a: 0, b: 0 };
   const heading = { a: at.a.facing, b: at.b.facing };
-  const reins = createReins(scene, 2);
   const harness = createMagicHarness(scene);
+  const tieGlow = { a: createMagicHarness(scene), b: createMagicHarness(scene) };
   let clock = 0;
   const tmp = new THREE.Vector3();
   for (const id of ids) scene.add(views[id].root);
@@ -427,13 +411,14 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
     tie(id, on, nose) {
       const v = views[id];
       v.harness(on);
-      const i = id === 'a' ? 0 : 1;
+      v.magicRing(on);
       if (!on || !nose) {
-        reins.meshes[i]!.visible = false;
+        tieGlow[id].hide();
         return;
       }
-      v.collarWorld(tmp);
-      reins.set(i, tmp, nose);
+      const c = v.collarWorld(tmp).clone();
+      const side = new THREE.Vector3(id === 'a' ? -1 : 1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), shown[id].yaw);
+      tieGlow[id].set([lightTether(c, nose, side)], clock);
     },
     magic(ends) {
       for (const id of ids) views[id].magicRing(!!ends);
@@ -447,18 +432,9 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
       const mid = ca.clone().add(cb).multiplyScalar(0.5);
       // 멍에: 두 목걸이 사이로 살짝 처진 빛
       const yoke = [ca, mid.clone().add(new THREE.Vector3(0, -0.14, 0)), cb];
-      // 끈: 목걸이 → 바깥 어깨(몸 옆) → 처지며 → 썰매 앞코 양쪽
+      // 끈: 목걸이에서 등 위로 가볍게 떠올라 썰매 앞코로 내려앉는 빛 한 줄(몸·엉덩이에 닿지 않는다)
       const out = across.clone().setY(0).normalize();
-      const trace = (id: HerdId, c: THREE.Vector3, side: number) => {
-        const e = ends[id];
-        const back = e.clone().sub(c).setY(0);
-        const len = back.length();
-        back.normalize();
-        const sh = c.clone().addScaledVector(out, 0.46 * side).addScaledVector(back, 0.35).add(new THREE.Vector3(0, 0.05, 0));
-        const hip = c.clone().addScaledVector(out, 0.5 * side).addScaledVector(back, Math.min(1.8, len * 0.55)).add(new THREE.Vector3(0, -0.05, 0));
-        const sag = hip.clone().lerp(e, 0.5).add(new THREE.Vector3(0, -0.12, 0));
-        return [c, sh, hip, sag, e];
-      };
+      const trace = (id: HerdId, c: THREE.Vector3, side: number) => lightTether(c, ends[id], out.clone().multiplyScalar(side));
       harness.set([trace('a', ca, -1), trace('b', cb, 1), yoke], clock);
     },
     update(frame) {
