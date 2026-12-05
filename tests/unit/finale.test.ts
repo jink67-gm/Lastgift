@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUDOLPH_GRAZE, RUDOLPH_HITCH, RUDOLPH_IDS } from '../../src/data/rudolph';
 import { createFinale, leave, planAction, prepDone, rudolphAt, santaAt, stageOf, step, type FinaleEvent, type FinaleState } from '../../src/core/finale';
-import { BAG, BELLS_AT, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../../src/data/finale';
+import { BAG, BELLS_AT, CRAFT, GIFT_BOX, GLOBE_SAFE, HOOK, PHOTO_PLAY, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, SCRAPS, STOCKING, WRAP_SIDES } from '../../src/data/finale';
 
 const DT = 1 / 60;
 const idle = { move: { x: 0, y: 0 }, actionDown: false, actionHeld: false };
@@ -105,8 +105,22 @@ describe('5장 출발 준비', () => {
   });
 });
 
-describe('5장 빈 양말·가방', () => {
-  it('준비를 다 하고, 서로 다른 두 요정이 양말을 들여다봐야 가방을 열 수 있다. 연 요정이 스노글로브를 든다', () => {
+describe('5장 빈 양말 → 산타 선물 만들기', () => {
+  /** 준비를 다 하고 둘 다 양말을 본 상태 */
+  const checked = () => ({ ...prepared(two()), peeked: ['p0', 'p1'] });
+  /** 조각 넷을 가방에서 상자로(p0 혼자 나른다) */
+  function fill(st: FinaleState): FinaleState {
+    for (let i = 0; i < SCRAPS.length; i++) {
+      st = at(st, 'p0', BAG.x, BAG.z + 0.8);
+      st = act(st, ['p0']).state;
+      st = at(st, 'p0', GIFT_BOX.x, GIFT_BOX.z + 0.9);
+      st = act(st, ['p0']).state;
+    }
+    return st;
+  }
+  const sides = (st: FinaleState) => at(at(st, 'p0', WRAP_SIDES.L.x, WRAP_SIDES.L.z), 'p1', WRAP_SIDES.R.x, WRAP_SIDES.R.z);
+
+  it('준비를 다 하고, 서로 다른 두 요정이 양말을 들여다봐야 선물 만들기를 시작한다', () => {
     let st = two();
     st = at(st, 'p0', BAG.x, BAG.z + 0.8);
     expect(planAction(st, 'p0').kind).toBe('notYet');
@@ -123,14 +137,73 @@ describe('5장 빈 양말·가방', () => {
     r = act(st, ['p1']);
     expect(r.events.map((e) => e.type)).toContain('stockingChecked');
     st = r.state;
-    expect(stageOf(st)).toBe('bag');
+    expect(stageOf(st)).toBe('craft');
     expect(santaAt(st)).toEqual(SANTA_AWAY); // 산타는 썰매 뒤로
     st = at(st, 'p0', BAG.x, BAG.z + 0.8);
-    expect(planAction(st, 'p0').kind).toBe('openBag');
+    expect(planAction(st, 'p0').kind).toBe('takeScrap');
+  });
+
+  it('가방에서 조각을 하나씩 꺼내 옆 상자에 넣는다. 넷 다 넣기 전엔 포장할 수 없다', () => {
+    let st = at(checked(), 'p0', BAG.x, BAG.z + 0.8);
+    let r = act(st, ['p0']);
+    expect(r.events).toContainEqual({ type: 'scrapTaken', playerId: 'p0', scrap: 'crayon' });
+    st = r.state;
+    expect(st.craft.scraps.crayon).toBe('p0');
+    expect(planAction(st, 'p0').kind).toBe('none'); // 든 채로 상자에서 멀면 아무것도
+    st = at(st, 'p0', GIFT_BOX.x, GIFT_BOX.z + 0.9);
     r = act(st, ['p0']);
-    expect(r.events).toContainEqual({ type: 'opened', playerId: 'p0' });
-    expect(r.state.globe?.holder).toBe('p0');
+    expect(r.events).toContainEqual({ type: 'scrapIn', playerId: 'p0', scrap: 'crayon' });
+    st = r.state;
+    st = at(st, 'p1', WRAP_SIDES.R.x, WRAP_SIDES.R.z);
+    expect(planAction(st, 'p1').kind).toBe('notYet');
+    st = fill(st);
+    expect(SCRAPS.every((k) => st.craft.scraps[k] === 'box')).toBe(true);
+    expect(planAction(sides(st), 'p1')).toMatchObject({ kind: 'hold', hold: 'wrap', key: 'R' });
+  });
+
+  it('포장: 양옆을 함께 꾹 누르면 반듯하게 접힌다 → 리본을 함께 당기면 반듯한 나비 → 선물 완성(묶은 요정이 스노글로브를 든다)', () => {
+    let st = sides(fill(checked()));
+    let r = holdFor(st, ['p0', 'p1'], CRAFT.wrap + 0.1);
+    expect(r.events.map((e) => e.type)).toContain('wrapped');
+    expect(r.state.craft.crumpled).toBe(false);
+    st = step(r.state, { p0: idle, p1: idle }, DT).state;
+    expect(planAction(st, 'p0')).toEqual({ kind: 'pull', side: 'L' });
+    r = act(st, ['p0']);
+    expect(r.state.craft.bow).toBeNull();
+    r = step(r.state, { p0: idle, p1: press }, DT);
+    expect(r.events).toContainEqual({ type: 'tied', neat: true });
+    expect(r.events).toContainEqual({ type: 'opened', playerId: 'p1' });
+    expect(r.state.globe?.holder).toBe('p1');
     expect(stageOf(r.state)).toBe('photo');
+  });
+
+  it('망쳐도 완성된다: 한쪽만 오래 누르면 포장지가 구겨지고, 리본을 늦게 당기면 한쪽만 큰 나비', () => {
+    let st = sides(fill(checked()));
+    let r = holdFor(st, ['p0'], CRAFT.wrinkle + 0.1);
+    expect(r.events.map((e) => e.type)).toContain('crumpled');
+    expect(r.state.craft.wrapped).toBe(false);
+    r = holdFor(step(r.state, { p0: idle, p1: idle }, DT).state, ['p0', 'p1'], CRAFT.wrap + 0.1);
+    expect(r.state.craft).toMatchObject({ wrapped: true, crumpled: true });
+    st = step(r.state, { p0: idle, p1: idle }, DT).state;
+    r = act(st, ['p0']);
+    for (let t = 0; t < CRAFT.bow + 0.1; t += DT) r = step(r.state, { p0: idle, p1: idle }, DT);
+    expect(r.state.craft.bow).toBe('lopsided');
+    expect(r.state.opened).toBe(true);
+    expect(r.state.globe?.holder).toBe('p0');
+  });
+
+  it('혼자면 한쪽만 눌러도 접히고, 한 번 당기면 묶인다. 나간 요정이 들던 조각은 가방으로', () => {
+    let st = createFinale(5, [{ id: 'p0', x: 0, z: 0, facing: 0 }], null, SETUP);
+    st = { ...st, bellsHung: true, brushed: RUNNER_SNOW.map((r) => r.id), reined: [...RUDOLPH_IDS], sackLoaded: true, peeked: ['p0'] };
+    st = fill(st);
+    st = at(st, 'p0', WRAP_SIDES.R.x, WRAP_SIDES.R.z);
+    const r = holdFor(st, ['p0'], CRAFT.wrap + 0.1);
+    expect(r.state.craft).toMatchObject({ wrapped: true, crumpled: false });
+    const t = act(step(r.state, { p0: idle }, DT).state, ['p0']);
+    expect(t.events).toContainEqual({ type: 'tied', neat: true });
+    let two2 = at(checked(), 'p1', BAG.x, BAG.z + 0.8);
+    two2 = act(two2, ['p1']).state;
+    expect(leave(two2, 'p1').craft.scraps.crayon).toBe('bag');
   });
 });
 

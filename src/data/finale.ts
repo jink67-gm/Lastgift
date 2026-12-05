@@ -37,10 +37,27 @@ export const PHOTO_PLAY = { reach: 1.3, spotR: 0.75, timer: 7 };
 export const GLOBE_SAFE = { x: BAG.x + 0.6, z: BAG.z + 0.5 };
 
 /** 들여다보기·가방 열기·건네기 손 닿는 거리 */
-export const FINALE_REACH = { stocking: 1.2, bag: 1.2, santa: 1.8, globe: 1.1, bells: 1.0, hook: 1.1, runner: 1.0, sack: 1.0 };
+export const FINALE_REACH = { stocking: 1.2, bag: 1.2, santa: 1.8, globe: 1.1, bells: 1.0, hook: 1.1, runner: 1.0, sack: 1.0, box: 1.1, side: 0.75 };
+
+/**
+ * 산타 선물 만들기(빈 양말을 본 뒤, 2026-12-05 사용자): 배달 가방 바로 옆 빈 상자. 가방 안 오늘 배달의 조각 넷을 하나씩 꺼내 넣고 →
+ * 상자 양옆에서 포장지를 함께 꾹 눌러 접고 → 양옆 리본 끝을 함께 당겨 묶는다. 잘하든 망치든 상자가 빛나며 스노글로브가 된다.
+ */
+export const GIFT_BOX = { x: BAG.x + 1.5, z: BAG.z + 0.15, r: 0.42 };
+/** 가방 속 오늘 배달의 조각: 파란 색연필 도막(1장) · 빨간 코트 천 자투리(2장) · 공 리본(3장) · 여분 전구(4장) */
+export const SCRAPS = ['crayon', 'cloth', 'ribbon', 'bulb'] as const;
+export type ScrapId = (typeof SCRAPS)[number];
+/** 포장지·리본 끝을 잡는 상자 양옆 */
+export const WRAP_SIDES = { L: { x: GIFT_BOX.x - 0.8, z: GIFT_BOX.z + 0.1 }, R: { x: GIFT_BOX.x + 0.8, z: GIFT_BOX.z + 0.1 } } as const;
+export type WrapSide = keyof typeof WRAP_SIDES;
+/**
+ * 포장: 필요한 수(둘 이상이면 양옆 둘, 혼자면 한쪽)가 함께 누른 시간 wrap초면 다 접힌다. 둘이 할 때 한쪽만 누르고 있으면 종이가 한쪽으로 끌려
+ * wrinkle초 뒤 구겨진다(망침, 그래도 계속 접을 수 있다). 리본: 처음 당긴 뒤 bow초 안에 다른 쪽도 당기면 반듯한 나비, 아니면 한쪽만 큰 나비(망침).
+ */
+export const CRAFT = { wrap: 1.6, wrinkle: 0.7, bow: 0.6 };
 
 /** 늘 있는 것(산타는 서 있는 자리에 따라 core/finale이 더한다) */
-export const FINALE_COLLIDERS: readonly Collider[] = [...PLAZA_COLLIDERS, { kind: 'circle', x: STOCKING.x, z: STOCKING.z, r: STOCKING.r }];
+export const FINALE_COLLIDERS: readonly Collider[] = [...PLAZA_COLLIDERS, { kind: 'circle', x: STOCKING.x, z: STOCKING.z, r: STOCKING.r }, { kind: 'circle', x: GIFT_BOX.x, z: GIFT_BOX.z, r: GIFT_BOX.r }];
 /** 아직 싣지 않은 빈 자루 */
 export const SACK_COLLIDER: Collider = { kind: 'circle', x: SACK.x, z: SACK.z, r: SACK.r * 0.8 };
 export const FINALE_BOUNDS = PLAZA_BOUNDS;

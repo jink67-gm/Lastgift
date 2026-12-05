@@ -15,7 +15,7 @@ import { photoLineup, seg, type PhotoSetup } from '../core/prologue';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
 import { chapter, type ChapterId, type MemoryId } from '../data/chapters';
-import { BAG, FINALE_BOUNDS, HOOK, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, STOCKING } from '../data/finale';
+import { BAG, CRAFT, FINALE_BOUNDS, GIFT_BOX, HOOK, PREP_HOLD, RUNNER_SNOW, SACK, SANTA_AWAY, SANTA_SPOT, SCRAPS, STOCKING, WRAP_SIDES, type ScrapId } from '../data/finale';
 import { SLEIGH } from '../data/plaza';
 import { ELF_LOOKS } from '../data/elves';
 import { createOutline } from '../scene/outline';
@@ -27,7 +27,7 @@ import { createHerd, grazeClip } from '../scene/reindeer';
 import { RUDOLPH_GRAZE, RUDOLPH_HITCH, RUDOLPH_IDS, type RudolphId } from '../data/rudolph';
 import { tripodCamera } from '../scene/chapter4';
 import { createElfAvatar } from '../scene/elfAvatar';
-import { createBag, createBells, createGiftLight, createSack, createSnowglobe, createStocking, drawYunaGlimpse, type GiftLightKind } from '../scene/finale';
+import { createGiftBox, createScrap, createBag, createBells, createGiftLight, createSack, createSnowglobe, createStocking, drawYunaGlimpse, type GiftLightKind } from '../scene/finale';
 import { snowMound } from '../scene/ch4Props';
 import { createStaminaBar } from '../scene/chapter2';
 import { createTargetRing } from '../scene/gifts';
@@ -74,8 +74,8 @@ export function finaleCheckpoint(roomId: string, chapterId: 5 | 6) {
   });
 }
 
-const HOLD_ICON: Record<PrepHold, ActionIcon> = { hang: 'bell', brush: 'brush', rein: 'rein', lift: 'grip' };
-const HOLD_CLIP: Record<PrepHold, { clip: string; speed: number }> = { hang: { clip: 'Interact', speed: 1 }, brush: { clip: 'HandDig', speed: 1.2 }, rein: { clip: 'Interact', speed: 0.8 }, lift: { clip: 'Push', speed: 0.8 } };
+const HOLD_ICON: Record<PrepHold, ActionIcon> = { hang: 'bell', brush: 'brush', rein: 'rein', lift: 'grip', wrap: 'tape' };
+const HOLD_CLIP: Record<PrepHold, { clip: string; speed: number }> = { hang: { clip: 'Interact', speed: 1 }, brush: { clip: 'HandDig', speed: 1.2 }, rein: { clip: 'Interact', speed: 0.8 }, lift: { clip: 'Push', speed: 0.8 }, wrap: { clip: 'Interact', speed: 0.7 } };
 
 function iconOf(a: FinaleAction): ActionIcon {
   switch (a.kind) {
@@ -88,8 +88,12 @@ function iconOf(a: FinaleAction): ActionIcon {
       return HOLD_ICON[a.hold];
     case 'peek':
       return 'peek';
-    case 'openBag':
+    case 'takeScrap':
       return 'bag';
+    case 'putScrap':
+      return 'drop';
+    case 'pull':
+      return 'rein';
     case 'timer':
       return 'switch';
     case 'deliver':
@@ -238,6 +242,25 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   bag.group.rotation.y = 0.5;
   setShadows(bag.group, true);
   scene.add(bag.group);
+  // 산타 선물 만들기: 가방 옆 빈 상자 + 가방 속 조각 넷
+  const giftBox = createGiftBox();
+  giftBox.group.position.set(GIFT_BOX.x, 0, GIFT_BOX.z);
+  giftBox.group.rotation.y = -0.15;
+  const BOX_SCALE = 1.45; // 산타에게 줄 선물(요정이 품에 안을 만한 크기)
+  setShadows(giftBox.group, true);
+  scene.add(giftBox.group);
+  const scrapViews = Object.fromEntries(
+    SCRAPS.map((id) => {
+      const v = createScrap(id);
+      v.scale.setScalar(1.3);
+      v.visible = false;
+      setShadows(v, true);
+      scene.add(v);
+      return [id, v];
+    }),
+  ) as Record<ScrapId, THREE.Group>;
+  /** 상자 안 조각 자리(넣은 차례로) */
+  const SCRAP_IN: Record<ScrapId, [number, number, number]> = { crayon: [-0.15, 0.44, -0.09], cloth: [0.14, 0.42, 0.07], ribbon: [-0.09, 0.48, 0.14], bulb: [0.17, 0.48, -0.11] };
   const lights = LIGHT_KINDS.map((k) => {
     const l = createGiftLight(k);
     l.group.visible = false;
@@ -664,12 +687,13 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         yaw = yawTo(p, o);
       }
       const h = state.hold[p.id];
-      if (h) yaw = yawTo(p, h.kind === 'hang' ? HOOK : h.kind === 'lift' ? SACK : h.kind === 'rein' ? herd.shown[h.key as RudolphId] : RUNNER_SNOW.find((r) => r.id === h.key)!);
+      if (h?.kind === 'wrap') yaw = yawTo(p, GIFT_BOX);
+      else if (h) yaw = yawTo(p, h.kind === 'hang' ? HOOK : h.kind === 'lift' ? SACK : h.kind === 'rein' ? herd.shown[h.key as RudolphId] : RUNNER_SNOW.find((r) => r.id === h.key)!);
       const ps = follow(p.id, p.x, p.z, yaw, kf);
       e.root.position.set(ps.x, 0, ps.z);
       e.root.rotation.y = ps.yaw;
       const holdingGlobe = state.chapter === 6 && state.globe?.holder === p.id;
-      const holdingBells = state.items.some((it) => it.carriedBy === p.id);
+      const holdingBells = state.items.some((it) => it.carriedBy === p.id) || SCRAPS.some((id) => state.craft.scraps[id] === p.id);
       e.animate(elapsed, p.moving, { carry: holdingGlobe || holdingBells ? 'light' : 'none', act: 0, tired: false, span: holdingGlobe ? 0.4 : holdingBells ? 0.5 : undefined });
       if (h) e.act?.(HOLD_CLIP[h.kind].clip, { speed: HOLD_CLIP[h.kind].speed });
       else e.act?.(null);
@@ -699,10 +723,14 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       const bellsAt = state.items.find((it) => it.carriedBy === null);
       const tgt =
         a.kind === 'peek' ? STOCKING
-        : a.kind === 'openBag' || a.kind === 'notYet' ? BAG
+        : a.kind === 'takeScrap' ? BAG
+        : a.kind === 'putScrap' ? GIFT_BOX
+        : a.kind === 'pull' ? WRAP_SIDES[a.side]
+        : a.kind === 'notYet' ? (stage === 'craft' ? GIFT_BOX : BAG)
         : a.kind === 'deliver' ? SANTA_SPOT
         : a.kind === 'take' && state.globe ? state.globe
         : a.kind === 'pick' && bellsAt ? bellsAt
+        : a.kind === 'hold' && a.hold === 'wrap' ? WRAP_SIDES[a.key as 'L' | 'R']
         : a.kind === 'hold' ? (a.hold === 'hang' ? HOOK : a.hold === 'lift' ? SACK : a.hold === 'rein' ? herd.shown[a.key as RudolphId] : runner ?? null)
         : a.kind === 'timer' ? state.tripod
         : null;
@@ -741,7 +769,9 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       if (d >= 0 && d < 1.8) open = Math.max(open, Math.sin(Math.min(1, d / 1.8) * Math.PI));
     }
     stocking.setOpen(open);
-    bag.setOpen(0);
+    const crafting = stage === 'craft';
+    bag.setOpen(crafting && SCRAPS.some((id) => state.craft.scraps[id] === 'bag') ? 0.8 : 0);
+    drawGift(crafting);
     controls.update(iconOf(mine));
     if (!net) controls.update2(iconOf(theirs), 'Enter', [ELF_LOOKS[0]!.hat, ELF_LOOKS[1]!.hat] as const);
     // 카메라: 요정들 + 지금 할 일(준비: 썰매 옆면 / 가방 / 사진: 삼각대와 자리 / 6장: 산타)
@@ -749,7 +779,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     let focus: Pt = SANTA_SPOT;
     if (state.chapter === 5) {
       if (stage === 'prep') focus = { x: SLEIGH.x - 0.6, z: SLEIGH.z + 2.6 };
-      else if (stage === 'bag') focus = BAG;
+      else if (stage === 'craft') focus = { x: (BAG.x + GIFT_BOX.x) / 2, z: GIFT_BOX.z };
       else {
         focus = { x: (state.tripod.x + photo.santa.x) / 2, z: (state.tripod.z + photo.santa.z) / 2 };
         pts.push(state.tripod, ...state.spots);
@@ -757,7 +787,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     }
     let want = frameFor(pts, focus, aspect, CAMERA_YAW, CAMERA_PITCH);
     const held = deadZone(camTarget, want);
-    want = { ...want, x: held.x, z: held.z, viewH: Math.max(want.viewH, 11) };
+    want = { ...want, x: held.x, z: held.z, viewH: stage === 'craft' ? Math.max(7.5, want.viewH * 0.6) : Math.max(want.viewH, 11) }; // 선물 만들기는 가까이(상자·조각·리본이 보이게)
     const k = snapCamera ? 1 : 1 - Math.exp(-frame * 3);
     const kz = snapCamera ? 1 : 1 - Math.exp(-frame * (want.viewH > viewH ? 4 : 1.2));
     snapCamera = false;
@@ -786,6 +816,40 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     fader.update(fpts, frame);
     elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
     renderer.render(scene, camera);
+  }
+
+  /** 산타 선물: 상자(놀이 중 모습)와 조각(가방 속·든 요정 손·상자 안) */
+  function drawGift(crafting: boolean): void {
+    const c = state.craft;
+    giftBox.group.visible = crafting;
+    giftBox.group.scale.setScalar(BOX_SCALE);
+    const need = state.players.filter((p) => p.connected).length >= 2 ? 2 : 1;
+    giftBox.set({ wrap: c.wrap / CRAFT.wrap, crumpled: c.crumpled, bow: c.bow, ribbon: c.pulls.length / need, glow: 0, lid: 0 });
+    drawScraps(c.wrap / CRAFT.wrap);
+  }
+  function drawScraps(wrapK: number): void {
+    for (const id of SCRAPS) {
+      const v = scrapViews[id];
+      const where = state.craft.scraps[id];
+      if (where === 'bag') {
+        v.visible = false;
+        continue;
+      }
+      if (where === 'box') {
+        const [x, y, z] = SCRAP_IN[id];
+        v.visible = wrapK < 0.95;
+        v.position.set(GIFT_BOX.x + x, y, GIFT_BOX.z + z);
+        v.rotation.set(0, x * 6, 0);
+        continue;
+      }
+      const i = PLAYERS.indexOf(where);
+      const e = elves[i];
+      if (!e) continue;
+      v.visible = true;
+      e.root.updateMatrixWorld(true);
+      const ps = { x: e.root.position.x, z: e.root.position.z, yaw: e.root.rotation.y };
+      placeOnHands(v, e.carryFrame?.(cf.pos, cf.quat) ? cf : null, ps, ELF_SCALE);
+    }
   }
 
   // ── 빈 양말: 들어 올려 → 들여다보고 → 거꾸로 흔들어도 텅 → 눈이 마주침 → 산타를 본다 → 제자리에 ──
@@ -1094,9 +1158,11 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     const oi = Math.max(0, PLAYERS.indexOf(opener));
     /** 연 요정 다음에 친구들(2~4인) */
     const order = [oi, ...PLAYERS.map((_, i) => i).filter((i) => i !== oi)];
-    // 연 요정은 가방 앞, 친구는 그 옆에서 산타 쪽을 살핀다
-    const openerSpot = { x: BAG.x + 0.1, z: BAG.z + 0.75 };
-    const friendSpot = { x: BAG.x + 1.25, z: BAG.z + 0.6 };
+    // 묶은 요정은 상자 왼쪽 뒤, 친구는 오른쪽 뒤(선물을 사이에 두고 사진기를 마주 본다)
+    const openerSpot = { x: GIFT_BOX.x - 0.6, z: GIFT_BOX.z - 0.45 };
+    const friendSpot = { x: GIFT_BOX.x + 0.6, z: GIFT_BOX.z - 0.45 };
+    const c = state.craft;
+    const messy = c.crumpled || c.bow === 'lopsided';
     const hide = ez(seg(t, L.hide));
     const handsY = 0.95 * ELF_SCALE;
     const mid = { x: (openerSpot.x + friendSpot.x) / 2, z: (openerSpot.z + friendSpot.z) / 2 };
@@ -1108,16 +1174,20 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       const base = rank === 0 ? openerSpot : { x: friendSpot.x + (rank - 1) * 0.95, z: friendSpot.z + (rank - 1) * 0.35 };
       const p = base;
       lightsEnd[idx] = base;
-      let yaw = role === 0 ? yawTo(base, BAG) : yawTo(base, SANTA_AWAY);
-      if (t >= L.open[1]) yaw = yawTo(base, { x: mid.x, z: mid.z - 0.2 }) ;
+      // 다 만든 선물을 본다 → (망쳤으면) 둘이 마주 본다 → 다시 상자 → 빛이 오르면 가운데 위
+      let yaw = yawTo(base, GIFT_BOX);
+      if (messy && t > 0.7 && t < 1.6) yaw = yawTo(base, role === 0 ? friendSpot : openerSpot);
+      if (t >= L.glow[1]) yaw = yawTo(base, { x: mid.x, z: mid.z - 0.2 });
       if (t >= L.globe[0]) yaw = role === 0 ? yawTo(base, { x: base.x, z: base.z + 1 }) : yawTo(base, openerSpot);
       // 숨기기: 둘이 썰매 쪽(산타)을 한 번 보고 고개를 끄덕인다
       if (hide > 0) yaw = yawTo(base, SANTA_AWAY);
       e.root.position.set(p.x, 0, p.z);
       e.root.rotation.set(0, yaw, 0);
-      e.look?.(t < L.globe[0] ? -0.2 : 0.3);
+      // 반듯하면 고개를 끄덕, 망쳤으면 고개를 떨군다(빛이 새면 고개를 든다)
+      const nod = t < L.glow[0] ? (messy ? 0.55 * ez(seg(t, [1.4, 1.9])) : 0.35 * Math.max(0, Math.sin(seg(t, [0.6, 1.6]) * Math.PI * 2))) : 0;
+      e.look?.(t < L.glow[0] ? 0.3 + nod : t < L.globe[0] ? -0.2 : 0.3);
       const carrying = (role === 0 && t >= L.globe[0]) || (rank === 1 && t >= L.stocking[0]);
-      e.animate(elapsed, false, { carry: carrying ? 'light' : 'none', act: role === 0 && t < L.open[1] ? 0.7 : 0, tired: false, span: role === 0 ? 0.4 : 0.5 });
+      e.animate(elapsed, false, { carry: carrying ? 'light' : 'none', act: 0, tired: false, span: role === 0 ? 0.4 : 0.5 });
       e.root.updateMatrixWorld(true);
       if (role === 0 && t >= L.globe[0]) {
         globe.group.visible = true;
@@ -1141,10 +1211,16 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     santa.animate(elapsed, false, { carry: 'none', act: 0, tired: false });
     drawPrepProps();
     drawReindeer(frame);
-    bag.setOpen(ez(seg(t, L.open)));
+    bag.setOpen(0);
+    // 선물 상자: 다 만든 모습 그대로 → 틈에서 빛 → 뚜껑이 들리고 리본이 풀린다 → 빛 속으로 작아져 사라진다
+    for (const id of SCRAPS) scrapViews[id].visible = false;
+    const shrink = ez(seg(t, [L.merge[0], L.globe[0]]));
+    giftBox.group.visible = t < L.globe[0] + 0.2;
+    giftBox.group.scale.setScalar(Math.max(0.001, BOX_SCALE * (1 - shrink)));
+    giftBox.set({ wrap: 1, crumpled: c.crumpled, bow: c.bow ?? 'neat', ribbon: 1, glow: ez(seg(t, [L.glow[0] - 0.3, L.glow[1]])) * (1 - shrink), lid: ez(seg(t, [L.glow[0] + 0.35, L.glow[1] + 0.3])) });
     // 선물 모양의 빛: 가방에서 차례로 그려지며 떠올라 둥글게 섰다가 → 손 위에서 포개진다
     const spans = [L.sketchbook, L.sewing, L.ball, L.tree];
-    const mouth = bag.mouth.getWorldPosition(new THREE.Vector3());
+    const mouth = giftBox.mouth.getWorldPosition(new THREE.Vector3());
     const merge = ez(seg(t, L.merge));
     const center = new THREE.Vector3(mid.x, handsY + 0.2, mid.z);
     lights.forEach((l, i) => {
@@ -1177,7 +1253,12 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     // 사진기: 가방 쪽 → 빛 → 손바닥 스노글로브 가까이 → 둘이 산타에게
     const beat = lightsBeat(t);
     const gpos = globe.group.getWorldPosition(new THREE.Vector3());
-    if (beat === 'glimpse') {
+    if (beat === 'look') {
+      // 다 만든 선물(반듯하든 망쳤든)을 가까이: 두 요정 사이 상자
+      cine.position.set(GIFT_BOX.x + 0.3, 1.2, GIFT_BOX.z + 2.1);
+      cine.lookAt(GIFT_BOX.x, 0.42, GIFT_BOX.z + 0.1);
+      cine.fov = 38;
+    } else if (beat === 'glimpse') {
       // 손바닥 위 스노글로브를 앞에서 가까이(요정 모자 아래)
       cine.position.set(gpos.x + 0.2, gpos.y + 0.42, gpos.z + 1.6);
       cine.lookAt(gpos.x, gpos.y + 0.3, gpos.z);
@@ -1360,7 +1441,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
         state = { ...state, players: state.players.map((q) => (q.id === id ? { ...q, x, z, facing } : q)) };
         snapCamera = true;
       },
-      spots: () => ({ stocking: STOCKING, bag: BAG, santa: SANTA_SPOT, sack: SACK, hook: HOOK, runners: RUNNER_SNOW, rudolph: RUDOLPH_GRAZE, rudolphHitch: RUDOLPH_HITCH, tripod: state.tripod, photo: state.spots }),
+      spots: () => ({ stocking: STOCKING, bag: BAG, box: GIFT_BOX, sides: WRAP_SIDES, santa: SANTA_SPOT, sack: SACK, hook: HOOK, runners: RUNNER_SNOW, rudolph: RUDOLPH_GRAZE, rudolphHitch: RUDOLPH_HITCH, tripod: state.tripod, photo: state.spots }),
     };
   }
 }

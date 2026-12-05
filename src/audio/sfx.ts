@@ -242,7 +242,18 @@ export function sfxForEvent(e: { type: string; event?: { type: string } }): SfxN
     case 'gateLocked':
       return 'wrong';
     case 'peek':
+    case 'pull':
       return 'click';
+    case 'scrapTaken':
+      return 'pick';
+    case 'scrapIn':
+      return 'drop';
+    case 'wrapped':
+      return 'ok';
+    case 'crumpled':
+      return 'wrong';
+    case 'tied':
+      return 'chime';
     case 'doorOpened':
     case 'doorClosed':
     case 'map':

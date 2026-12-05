@@ -5,7 +5,10 @@
 //      풀 뜯는 루돌프 두 마리에게 고삐를 맨다(한 마리씩 꾹 1.4초 → 썰매 앞으로 걸어간다) ·
 //      빈 자루를 함께 꾹 눌러 썰매 뒤칸에 싣는다(둘 이상이면 두 요정, 혼자면 하나). 자루를 실으면 그 뒤에 가려 있던 빨간 양말이 보인다.
 //   ② 빈 양말: 입구를 살짝 벌려 들여다본다(둘 이상이면 서로 다른 두 요정, 혼자면 한 번) → 산타는 썰매 뒤로 날을 살피러 간다.
-//   ③ 가방: 준비를 다 하고 빈 양말을 본 뒤 배달 가방 앞에서 행동 → 'opened'(연출: 네 빛 → 스노글로브, 연 요정이 등 뒤에 숨긴다).
+//   ③ 산타 선물 만들기(2026-12-05): 가방 앞에서 행동 → 조각 하나를 꺼내 든다 → 옆 빈 상자 앞에서 행동 → 넣는다(넷 다) →
+//      상자 양옆에서 함께 꾹(포장지 접기: 둘이면 양옆 동시에, 한쪽만 오래 누르면 종이가 구겨진다) →
+//      양옆 리본 끝을 당긴다(둘이면 0.6초 안에 함께: 반듯한 나비, 늦으면 한쪽만 큰 나비) → 'tied' → 'opened'
+//      (연출: 다 만든 선물을 보고 → 상자 틈에서 빛 → 네 빛 → 스노글로브, 묶은 요정이 등 뒤에 숨긴다). 잘하든 망치든 결과는 같다.
 //   ④ 단체사진: 한 요정이 삼각대 단추를 누르면 예약(7초) → 그때 연결된 요정이 모두 자기 자리(표시된 원)에 서 있으면 찰칵('shot').
 //      한 명이라도 비면 불빛만 깜박이고 다시('miss'). 찰칵 뒤 연출이 끝나면 팀 시계 openBag(5장 완료, 스노글로브는 연 요정 손에).
 // 6장: 스노글로브를 든 요정이 산타 앞에서 행동 → 'deliver'(팀 시계 deliver: 자동 전달 없음, 그 순간 시계 정지).
@@ -26,6 +29,12 @@ import {
   PREP_HOLD,
   RUNNER_SNOW,
   SACK,
+  CRAFT,
+  GIFT_BOX,
+  SCRAPS,
+  WRAP_SIDES,
+  type ScrapId,
+  type WrapSide,
   SACK_COLLIDER,
   SANTA_AWAY,
   SANTA_SPOT,
@@ -40,7 +49,7 @@ export interface FinalePlayer extends PlayerState {
   connected: boolean;
 }
 
-export type PrepHold = 'hang' | 'brush' | 'rein' | 'lift';
+export type PrepHold = 'hang' | 'brush' | 'rein' | 'lift' | 'wrap';
 type Pos = { x: number; z: number };
 
 export interface FinaleState {
@@ -60,7 +69,18 @@ export interface FinaleState {
   hold: Record<string, { kind: PrepHold; key: string; t: number }>;
   /** 빈 양말을 들여다본 요정(차례대로) */
   peeked: string[];
-  /** 가방을 열었다(→ 네 빛·스노글로브 연출) / 연 요정 */
+  /** 산타 선물 만들기: 조각 자리('bag' | 'box' | 든 요정), 포장(함께 누른 시간·한쪽만 끈 시간·구겨짐·다 접음), 리본(당긴 요정·첫 당김 뒤 시간·나비) */
+  craft: {
+    scraps: Record<ScrapId, string>;
+    wrap: number;
+    wrinkle: number;
+    crumpled: boolean;
+    wrapped: boolean;
+    pulls: string[];
+    pullT: number | null;
+    bow: 'neat' | 'lopsided' | null;
+  };
+  /** 선물을 다 만들었다(→ 빛·스노글로브 연출) / 마지막에 묶은 요정 */
   opened: boolean;
   opener: string | null;
   /** 단체사진 자리(사진 구도의 요정 자리) · 예약 남은 시간(null = 안 누름) · 찍었다 · 빈자리로 놓친 횟수 */
@@ -87,6 +107,12 @@ export type FinaleEvent =
   | { type: 'ready' }
   | { type: 'peek'; playerId: string; first: boolean }
   | { type: 'stockingChecked' }
+  | { type: 'scrapTaken'; playerId: string; scrap: ScrapId }
+  | { type: 'scrapIn'; playerId: string; scrap: ScrapId }
+  | { type: 'crumpled' }
+  | { type: 'wrapped' }
+  | { type: 'pull'; playerId: string; side: WrapSide }
+  | { type: 'tied'; neat: boolean }
   | { type: 'opened'; playerId: string }
   | { type: 'timerSet'; playerId: string }
   | { type: 'miss' }
@@ -100,7 +126,9 @@ export type FinaleAction =
   | { kind: 'drop' }
   | { kind: 'hold'; hold: PrepHold; key: string }
   | { kind: 'peek' }
-  | { kind: 'openBag' }
+  | { kind: 'takeScrap' }
+  | { kind: 'putScrap' }
+  | { kind: 'pull'; side: WrapSide }
   | { kind: 'timer' }
   | { kind: 'take' }
   | { kind: 'deliver' }
@@ -108,7 +136,7 @@ export type FinaleAction =
   | { kind: 'none' };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.z - b.z);
-const GROUP: readonly PrepHold[] = ['lift'];
+const GROUP: readonly PrepHold[] = ['lift', 'wrap'];
 
 export interface FinaleSetup {
   /** 단체사진 자리(요정 순서대로), 산타 자리, 삼각대 */
@@ -135,6 +163,16 @@ export function createFinale(
     lift: 0,
     hold: {},
     peeked: [],
+    craft: {
+      scraps: Object.fromEntries(SCRAPS.map((id) => [id, done ? 'box' : 'bag'])) as Record<ScrapId, string>,
+      wrap: done ? CRAFT.wrap : 0,
+      wrinkle: 0,
+      crumpled: false,
+      wrapped: done,
+      pulls: [],
+      pullT: null,
+      bow: done ? 'neat' : null,
+    },
     opened: done,
     opener: done ? globeHolder : null,
     spots: setup.spots.map((p) => ({ x: p.x, z: p.z })),
@@ -160,11 +198,11 @@ export function stockingChecked(s: FinaleState): boolean {
   return s.peeked.length >= Math.min(2, Math.max(1, connected(s).length));
 }
 /** 5장 지금 단계 */
-export type Ch5Stage = 'prep' | 'bag' | 'photo' | 'done';
+export type Ch5Stage = 'prep' | 'craft' | 'photo' | 'done';
 export function stageOf(s: FinaleState): Ch5Stage {
   if (s.chapter === 6 || s.shot) return 'done';
   if (s.opened) return 'photo';
-  if (prepDone(s) && stockingChecked(s)) return 'bag';
+  if (prepDone(s) && stockingChecked(s)) return 'craft';
   return 'prep';
 }
 /** 산타가 서 있는 자리(판정·그리기 함께): 준비 중엔 썰매 앞, 빈 양말을 본 뒤엔 썰매 뒤, 사진 때는 사진 자리 */
@@ -223,7 +261,8 @@ export function planAction(s: FinaleState, playerId: string): FinaleAction {
     if (rd) return { kind: 'hold', hold: 'rein', key: rd };
     if (!s.sackLoaded && dist(p, SACK) <= FINALE_REACH.sack + SACK.r) return { kind: 'hold', hold: 'lift', key: 'sack' };
     if (s.sackLoaded && dist(p, STOCKING) <= FINALE_REACH.stocking + STOCKING.r && !s.peeked.includes(playerId)) return { kind: 'peek' };
-    if (dist(p, BAG) <= FINALE_REACH.bag + BAG.r) return stage === 'bag' ? { kind: 'openBag' } : { kind: 'notYet' };
+    if (stage === 'craft') return planCraft(s, p);
+    if (dist(p, BAG) <= FINALE_REACH.bag + BAG.r) return { kind: 'notYet' };
     return { kind: 'none' };
   }
   const g = s.globe;
@@ -233,6 +272,26 @@ export function planAction(s: FinaleState, playerId: string): FinaleAction {
   return { kind: 'none' };
 }
 
+/** 산타 선물 만들기: 조각 꺼내기·넣기 → 포장(양옆 꾹) → 리본(양옆 당기기) */
+function planCraft(s: FinaleState, p: FinalePlayer): FinaleAction {
+  const c = s.craft;
+  const carrying = SCRAPS.some((id) => c.scraps[id] === p.id);
+  if (carrying) return dist(p, GIFT_BOX) <= FINALE_REACH.box + GIFT_BOX.r ? { kind: 'putScrap' } : { kind: 'none' };
+  if (SCRAPS.some((id) => c.scraps[id] === 'bag') && dist(p, BAG) <= FINALE_REACH.bag + BAG.r) return { kind: 'takeScrap' };
+  const side = nearSide(p);
+  if (!side) return { kind: 'none' };
+  if (SCRAPS.some((id) => c.scraps[id] !== 'box')) return { kind: 'notYet' };
+  if (!c.wrapped) return { kind: 'hold', hold: 'wrap', key: side };
+  if (!c.bow && !c.pulls.includes(p.id)) return { kind: 'pull', side };
+  return { kind: 'none' };
+}
+
+/** 상자 옆(포장지·리본 끝을 잡는 자리) */
+function nearSide(p: Pos): WrapSide | null {
+  for (const k of ['L', 'R'] as const) if (dist(p, WRAP_SIDES[k]) <= FINALE_REACH.side) return k;
+  return null;
+}
+
 const sameHold = (a: FinaleAction, h: { kind: PrepHold; key: string }) => a.kind === 'hold' && a.hold === h.kind && a.key === h.key;
 
 /** 꾹 누르기 진행(0~1): 혼자 하는 일은 자기 시간, 함께 싣기는 함께 찬 시간 */
@@ -240,6 +299,7 @@ export function holdProgress(s: FinaleState, playerId: string): number | null {
   const h = s.hold[playerId];
   if (!h) return null;
   if (h.kind === 'lift') return Math.min(1, s.lift / PREP_HOLD.lift);
+  if (h.kind === 'wrap') return Math.min(1, s.craft.wrap / CRAFT.wrap);
   return Math.min(1, h.t / PREP_HOLD[h.kind]);
 }
 
@@ -267,7 +327,7 @@ export function step(state: FinaleState, inputs: Record<string, SewingInput>, dt
       continue;
     }
     const t = h.t + dt;
-    if (GROUP.includes(h.kind) || t < PREP_HOLD[h.kind]) {
+    if (GROUP.includes(h.kind) || t < PREP_HOLD[h.kind as Exclude<PrepHold, 'wrap'>]) {
       s = { ...s, hold: { ...s.hold, [p.id]: { ...h, t } } };
       continue;
     }
@@ -296,6 +356,32 @@ export function step(state: FinaleState, inputs: Record<string, SewingInput>, dt
     }
   }
 
+  // 포장: 양옆(혼자면 한쪽)을 함께 누르는 동안 접힌다. 둘이 할 때 한쪽만 누르면 종이가 끌려 구겨진다(한 번)
+  if (stageOf(s) === 'craft' && !s.craft.wrapped) {
+    const sides = new Set(Object.values(s.hold).filter((h) => h.kind === 'wrap').map((h) => h.key));
+    let c = s.craft;
+    if (sides.size >= needFor(s)) c = { ...c, wrap: c.wrap + dt };
+    else if (sides.size > 0) {
+      c = { ...c, wrinkle: c.wrinkle + dt };
+      if (c.wrinkle >= CRAFT.wrinkle && !c.crumpled) {
+        c = { ...c, crumpled: true };
+        fx.push({ type: 'crumpled' });
+      }
+    }
+    s = { ...s, craft: c };
+    if (c.wrap >= CRAFT.wrap) {
+      s = { ...s, craft: { ...c, wrap: CRAFT.wrap, wrapped: true } };
+      for (const [id, h] of Object.entries(s.hold)) if (h.kind === 'wrap') stopHold(id);
+      fx.push({ type: 'wrapped' });
+    }
+  }
+  // 리본: 처음 당긴 뒤 시간이 지나도 다른 쪽이 안 당기면 한쪽만 큰 나비로 묶인다
+  if (s.craft.pullT !== null && !s.craft.bow) {
+    const pullT = s.craft.pullT + dt;
+    s = { ...s, craft: { ...s.craft, pullT } };
+    if (pullT > CRAFT.bow) tie(false, s.craft.pulls[s.craft.pulls.length - 1]!);
+  }
+
   // 2) 누르는 행동
   for (const p of s.players) {
     if (!inputs[p.id]?.actionDown || s.hold[p.id]) continue;
@@ -315,10 +401,19 @@ export function step(state: FinaleState, inputs: Record<string, SewingInput>, dt
       s = { ...s, peeked: [...s.peeked, p.id] };
       fx.push({ type: 'peek', playerId: p.id, first: s.peeked.length === 1 });
       if (!was && stockingChecked(s)) fx.push({ type: 'stockingChecked' });
-    } else if (a.kind === 'openBag') {
-      s = { ...s, opened: true, opener: p.id, globe: { holder: p.id, x: p.x, z: p.z } };
-      for (const id of Object.keys(s.hold)) stopHold(id);
-      fx.push({ type: 'opened', playerId: p.id });
+    } else if (a.kind === 'takeScrap') {
+      const id = SCRAPS.find((k) => s.craft.scraps[k] === 'bag')!;
+      s = { ...s, craft: { ...s.craft, scraps: { ...s.craft.scraps, [id]: p.id } } };
+      fx.push({ type: 'scrapTaken', playerId: p.id, scrap: id });
+    } else if (a.kind === 'putScrap') {
+      const id = SCRAPS.find((k) => s.craft.scraps[k] === p.id)!;
+      s = { ...s, craft: { ...s.craft, scraps: { ...s.craft.scraps, [id]: 'box' } } };
+      fx.push({ type: 'scrapIn', playerId: p.id, scrap: id });
+    } else if (a.kind === 'pull') {
+      const pulls = [...s.craft.pulls, p.id];
+      s = { ...s, craft: { ...s.craft, pulls, pullT: s.craft.pullT ?? 0 } };
+      fx.push({ type: 'pull', playerId: p.id, side: a.side });
+      if (pulls.length >= needFor(s)) tie(true, p.id);
     } else if (a.kind === 'timer') {
       s = { ...s, timer: PHOTO_PLAY.timer };
       fx.push({ type: 'timerSet', playerId: p.id });
@@ -333,6 +428,15 @@ export function step(state: FinaleState, inputs: Record<string, SewingInput>, dt
     }
   }
   if (!wasReady && prepDone(s)) fx.push({ type: 'ready' });
+
+  /** 리본을 묶었다 → 선물 완성(잘했든 망쳤든) → 빛·스노글로브 연출. 묶은 요정이 스노글로브를 든다 */
+  function tie(neat: boolean, by: string): void {
+    const p = s.players.find((q) => q.id === by) ?? s.players[0]!;
+    s = { ...s, craft: { ...s.craft, bow: neat ? 'neat' : 'lopsided' }, opened: true, opener: p.id, globe: { holder: p.id, x: p.x, z: p.z } };
+    for (const id of Object.keys(s.hold)) stopHold(id);
+    fx.push({ type: 'tied', neat });
+    fx.push({ type: 'opened', playerId: p.id });
+  }
 
   // 3) 단체사진 예약: 시간이 다 되면 모두 제자리인지 본다
   if (s.timer !== null && !s.shot) {
@@ -381,5 +485,7 @@ export function leave(s: FinaleState, playerId: string): FinaleState {
   const globe = s.globe?.holder === playerId ? { holder: null, x: GLOBE_SAFE.x, z: GLOBE_SAFE.z } : s.globe;
   const items = s.items.map((i) => (i.carriedBy === playerId ? { ...i, carriedBy: null, x: me?.x ?? i.x, z: me?.z ?? i.z } : i));
   const { [playerId]: _gone, ...hold } = s.hold;
-  return { ...s, players, globe, items, hold };
+  // 들고 있던 조각은 가방으로 돌아간다
+  const scraps = Object.fromEntries(Object.entries(s.craft.scraps).map(([k, v]) => [k, v === playerId ? 'bag' : v])) as Record<ScrapId, string>;
+  return { ...s, players, globe, items, hold, craft: { ...s.craft, scraps } };
 }

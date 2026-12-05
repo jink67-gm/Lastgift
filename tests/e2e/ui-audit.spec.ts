@@ -129,9 +129,11 @@ test('점검기 자체 확인: 작은 단추·작은 글씨·영어·겹침을 �
     b.textContent = 'Hello';
     b.style.cssText = 'position:fixed;left:400px;top:300px;width:30px;height:20px;font-size:11px';
     document.body.appendChild(b);
-    const s = document.getElementById('settings-btn')!;
-    s.style.right = 'auto';
-    s.style.left = '20px'; // 시계·팀 칩 위로
+    // 겹침: 설정 단추 위에 HUD 칩을 일부러 겹쳐 둔다(장마다 보이는 HUD가 달라 직접 만든다)
+    const s = document.getElementById('settings-btn')!.getBoundingClientRect();
+    const chip = document.getElementById('fps-chip') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'fps-chip' }));
+    chip.textContent = '60';
+    chip.style.cssText = `position:fixed;display:block;left:${s.left - 10}px;top:${s.top + 10}px;width:40px;height:30px;font-size:16px;opacity:1;visibility:visible`;
   });
   const kinds = new Set((await audit(page)).map((f) => f.kind));
   expect([...kinds].sort()).toEqual(['latin', 'overlap', 'smallButton', 'smallText']);

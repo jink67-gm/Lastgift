@@ -6,7 +6,7 @@ test.use({ viewport: { width: 640, height: 360 } });
 type Hook = {
   ending(): { t: number; beat: string | null; bone: boolean; memory: { id: string | null; source: string | null } | null };
   finale(): {
-    chapter: number; peeked: string[]; opened: boolean; globe: { holder: string | null } | null; delivered: boolean;
+    chapter: number; peeked: string[]; craft: { scraps: Record<string, string>; wrapped: boolean; bow: string | null }; opened: boolean; globe: { holder: string | null } | null; delivered: boolean;
     items: { x: number; z: number }[]; bellsHung: boolean; brushed: string[]; reined: string[]; sackLoaded: boolean; timer: number | null;
   };
   finaleEvents(): { type: string; playerId?: string }[];
@@ -15,7 +15,7 @@ type Hook = {
   seekCut(t: number): void;
   debugPlace(id: string, x: number, z: number, f?: number): void;
   spots(): {
-    stocking: { x: number; z: number }; bag: { x: number; z: number }; santa: { x: number; z: number }; sack: { x: number; z: number }; hook: { x: number; z: number };
+    stocking: { x: number; z: number }; bag: { x: number; z: number }; box: { x: number; z: number }; sides: Record<'L' | 'R', { x: number; z: number }>; santa: { x: number; z: number }; sack: { x: number; z: number }; hook: { x: number; z: number };
     runners: { x: number; z: number }[]; rudolph: Record<'a' | 'b', { x: number; z: number }>; tripod: { x: number; z: number }; photo: { x: number; z: number }[];
   };
 };
@@ -104,18 +104,36 @@ test('5장: 방울 걸기·썰매 날 눈 털기·자루 함께 싣기 → 빈 �
   }
   expect(sbeats).toEqual(['lift', 'peek', 'shake', 'eyes', 'santa', 'back']);
   await wait(page, '(h) => h.cut().cut === null', 8_000);
-  // 2P가 가방을 연다 → 네 빛 연출
-  await place(page, 'p1', sp.bag.x, sp.bag.z + 0.8);
+  // 산타 선물 만들기: 2P가 가방 속 조각 넷을 하나씩 꺼내 옆 상자에 넣는다
+  for (let i = 0; i < 4; i++) {
+    await place(page, 'p1', sp.bag.x, sp.bag.z + 0.8);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    await place(page, 'p1', sp.box.x, sp.box.z + 0.9);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+  }
+  expect(Object.values((await H(page, (h) => h.finale())).craft.scraps)).toEqual(['box', 'box', 'box', 'box']);
+  // 양옆에서 함께 꾹 → 포장지가 접힌다 → 둘이 함께 리본을 당긴다 → 선물 완성 → 빛 연출
+  await place(page, 'p0', sp.sides.L.x, sp.sides.L.z);
+  await place(page, 'p1', sp.sides.R.x, sp.sides.R.z);
   await page.waitForTimeout(200);
+  await holdKeys(page, ['KeyE', 'Enter'], 2300);
+  expect((await H(page, (h) => h.finale())).craft.wrapped).toBe(true);
+  await page.waitForTimeout(200);
+  await page.keyboard.press('KeyE');
   await page.keyboard.press('Enter');
   await wait(page, '(h) => h.cut().cut === "lights"', 5_000);
+  expect((await H(page, (h) => h.finale())).craft.bow).not.toBeNull();
   const beats: string[] = [];
-  for (const t of [0.5, 1.8, 3, 11, 18.5]) {
+  for (const t of [0.5, 2.6, 4, 12, 19.5]) {
     await page.evaluate((t) => (window as unknown as { __lastgift: Hook }).__lastgift.seekCut(t), t);
     await page.waitForTimeout(80);
     beats.push((await H(page, (h) => h.cut())).beat ?? 'none');
   }
-  expect(beats).toEqual(['pull', 'open', 'gifts', 'merge', 'hide']);
+  expect(beats).toEqual(['look', 'glow', 'gifts', 'merge', 'hide']);
   await wait(page, '(h) => h.cut().cut === null');
   expect((await H(page, (h) => h.run())).chapterId).toBe(5); // 아직 5장(사진 놀이)
   // 단체사진: 1P가 삼각대 단추 → 둘 다 제자리로

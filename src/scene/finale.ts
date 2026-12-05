@@ -494,3 +494,221 @@ export function createSack(): { group: THREE.Group; set(lift: number, full: numb
     },
   };
 }
+
+/**
+ * 가방 속 오늘 배달의 조각(원점 = 가운데): 파란 색연필 도막 · 빨간 코트 천 자투리 · 빨간 공 리본 · 여분 전구.
+ */
+export function createScrap(id: 'crayon' | 'cloth' | 'ribbon' | 'bulb'): THREE.Group {
+  const g = new THREE.Group();
+  if (id === 'crayon') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 10), std('#2f6fd6', { roughness: 0.6 }));
+    body.rotation.z = Math.PI / 2;
+    g.add(body);
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.08, 10), std('#f2ead8'));
+    wrap.rotation.z = Math.PI / 2;
+    wrap.position.x = -0.02;
+    g.add(wrap);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.06, 10), std('#2f6fd6', { roughness: 0.6 }));
+    tip.rotation.z = -Math.PI / 2;
+    tip.position.x = 0.11;
+    g.add(tip);
+  } else if (id === 'cloth') {
+    const geo = new THREE.PlaneGeometry(0.22, 0.16, 6, 4);
+    const pos = geo.attributes.position!;
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin(pos.getX(i) * 22) * 0.015 + Math.cos(pos.getY(i) * 30) * 0.01);
+    geo.computeVertexNormals();
+    const cloth = new THREE.Mesh(geo, std('#b8262c', { roughness: 1, side: THREE.DoubleSide }));
+    cloth.rotation.x = -Math.PI / 2.4;
+    g.add(cloth);
+    const thread = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.006, 4, 16, Math.PI * 1.5), std('#e33b3b'));
+    thread.position.set(0.06, 0.03, 0);
+    g.add(thread);
+  } else if (id === 'ribbon') {
+    for (const s of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.016, 6, 14), std('#d8313a', { roughness: 0.5 }));
+      loop.scale.set(1, 0.6, 1);
+      loop.position.x = s * 0.05;
+      g.add(loop);
+    }
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), std('#d8313a', { roughness: 0.5 }));
+    g.add(knot);
+  } else {
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshStandardMaterial({ color: '#ffe9a0', emissive: '#ffcf4a', emissiveIntensity: 0.6, roughness: 0.3 }));
+    glass.scale.y = 1.25;
+    glass.position.y = 0.03;
+    g.add(glass);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 10), std('#b9b9b9', { metalness: 0.6, roughness: 0.4 }));
+    base.position.y = -0.06;
+    g.add(base);
+  }
+  return g;
+}
+
+export type GiftBoxLook = {
+  /** 포장 진행(0~1): 포장지가 아래에서 위로 덮인다 */
+  wrap: number;
+  crumpled: boolean;
+  bow: 'neat' | 'lopsided' | null;
+  /** 리본 끝을 당기는 중(0~1): 띠가 상자에 감긴다 */
+  ribbon: number;
+  /** 틈에서 새는 빛(0~1) · 뚜껑이 들린 정도(0~1) */
+  glow: number;
+  lid: number;
+};
+
+/**
+ * 산타 선물 상자(원점 = 바닥 가운데): 빈 골판지 상자 → 포장지(초록 바탕에 금빛 별) → 빨간 띠 + 나비.
+ * 구겨지면 포장지가 비뚤고 주름진다. 나비가 한쪽만 크면(lopsided) 한 고리가 처지고 끈 끝이 늘어진다.
+ * glow: 포장 틈에서 금빛이 샌다, lid: 뚜껑이 들리며 띠가 풀린다(→ 네 빛이 올라온다). mouth: 빛이 나오는 자리
+ */
+export function createGiftBox(): { group: THREE.Group; mouth: THREE.Object3D; set(look: GiftBoxLook): void } {
+  const root = new THREE.Group();
+  /** 망치면 상자 전체가 비뚤게 눌린다 */
+  const g = new THREE.Group();
+  root.add(g);
+  const W = 0.5, H = 0.36, L = 0.42;
+  const card = std('#c79a62');
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, L), card);
+  body.position.y = H / 2;
+  g.add(body);
+  // 안쪽 어둠(뚜껑이 없을 때 보인다)
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.92, L * 0.92), new THREE.MeshBasicMaterial({ color: '#4a2e18' }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.y = H + 0.002;
+  g.add(hole);
+  const paperTex = canvasTex(256, 256, (c) => {
+    c.fillStyle = '#2f7a4a';
+    c.fillRect(0, 0, 256, 256);
+    c.fillStyle = '#f3d36b';
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++) {
+        const cx = x * 64 + (y % 2) * 32 + 16, cy = y * 64 + 32;
+        c.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
+          const r = k % 2 ? 6 : 14;
+          c.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        }
+        c.fill();
+      }
+  });
+  const paperMat = new THREE.MeshStandardMaterial({ map: paperTex, roughness: 0.7 });
+  // 포장지: 아래에서 위로 덮는다(옆면 통) + 뚜껑 덮개
+  const sleeve = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 1, L + 0.02), paperMat);
+  g.add(sleeve);
+  const lid = new THREE.Group();
+  lid.position.y = H;
+  g.add(lid);
+  const lidPaper = new THREE.Mesh(new THREE.BoxGeometry(W + 0.05, 0.05, L + 0.05), paperMat);
+  lidPaper.position.y = 0.025;
+  lid.add(lidPaper);
+  // 주름(구겨짐): 비뚤게 접힌 종이 조각 몇
+  const creases = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.012, 0.09), paperMat);
+    c.position.set((i % 2 ? 1 : -1) * (W / 2 + 0.01), 0.1 + i * 0.06, (i - 1.5) * 0.08);
+    c.rotation.set(0.4 * (i - 1.5), 0.3, (i % 2 ? -1 : 1) * 1.2);
+    creases.add(c);
+  }
+  g.add(creases);
+  // 망침: 들뜬 포장지 귀퉁이 + 덕지덕지 붙인 테이프
+  const flapGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.2, 0, 0), new THREE.Vector3(0, 0, 0.2)]);
+  flapGeo.computeVertexNormals();
+  const flap = new THREE.Mesh(flapGeo, new THREE.MeshStandardMaterial({ map: paperTex, roughness: 0.7, side: THREE.DoubleSide }));
+  flap.position.set(W / 2 - 0.02, H + 0.05, L / 2 - 0.02);
+  flap.rotation.set(-0.9, Math.PI, 0.5);
+  g.add(flap);
+  const tapeMat = new THREE.MeshStandardMaterial({ color: '#f4efdc', transparent: true, opacity: 0.75, roughness: 0.4 });
+  const tapes = [
+    [W / 2 + 0.012, 0.16, 0.05, 0, Math.PI / 2, 0.7],
+    [-0.1, H + 0.056, -0.08, -Math.PI / 2, 0, -0.5],
+    [0.12, 0.08, L / 2 + 0.012, 0, 0, 1.1],
+  ].map(([x, y, z, rx, ry, rz]) => {
+    const t = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.05), tapeMat);
+    t.position.set(x!, y!, z!);
+    t.rotation.set(rx!, ry!, rz!);
+    g.add(t);
+    return t;
+  });
+  // 빨간 띠(십자) + 나비
+  const red = std('#d8313a', { roughness: 0.45 });
+  const bandA = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, H + 0.08, 0.06), red);
+  bandA.position.y = (H + 0.05) / 2;
+  const bandB = new THREE.Mesh(new THREE.BoxGeometry(0.06, H + 0.08, L + 0.06), red);
+  bandB.position.y = (H + 0.05) / 2;
+  g.add(bandA, bandB);
+  const bow = new THREE.Group();
+  bow.position.y = 0.06;
+  lid.add(bow);
+  const loops = [-1, 1].map((s) => {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 18), red);
+    loop.position.x = s * 0.08;
+    loop.rotation.set(0, 0, s * 0.5);
+    bow.add(loop);
+    return loop;
+  });
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), red);
+  bow.add(knot);
+  // 한쪽만 큰 나비: 끈 끝이 상자 옆으로 길게 늘어진다
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 0.42), red);
+  tail.position.set(0.12, -0.12, 0.22);
+  tail.rotation.set(1.0, 0.5, 0);
+  bow.add(tail);
+  // 틈에서 새는 빛
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(W + 0.09, 0.03, L + 0.09), glowMat);
+  seam.position.y = H;
+  g.add(seam);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshBasicMaterial({ color: '#ffd97a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.position.y = H * 0.8;
+  g.add(halo);
+  const mouth = new THREE.Object3D();
+  mouth.position.y = H + 0.05;
+  g.add(mouth);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 18), new THREE.MeshBasicMaterial({ color: '#1b2433', transparent: true, opacity: 0.22, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.01;
+  root.add(shadow);
+  return {
+    group: root,
+    mouth,
+    set(o) {
+      const w = Math.max(0, Math.min(1, o.wrap));
+      sleeve.visible = w > 0.01;
+      sleeve.scale.y = Math.max(0.001, (H + 0.01) * w);
+      sleeve.position.y = sleeve.scale.y / 2;
+      // 구겨지면 포장지가 비뚤게
+      sleeve.rotation.set(o.crumpled ? 0.06 : 0, o.crumpled ? 0.12 : 0, o.crumpled ? -0.05 : 0);
+      creases.visible = o.crumpled && w > 0.3;
+      const covered = w >= 0.999;
+      // 망침: 상자째 비뚤고 눌렸다, 귀퉁이가 들뜨고 테이프가 덕지덕지
+      g.rotation.set(o.crumpled ? 0.07 : 0, 0, o.crumpled ? 0.13 : 0);
+      g.scale.set(1, o.crumpled ? 0.88 : 1, 1);
+      flap.visible = o.crumpled && covered && o.lid < 0.3;
+      for (const t of tapes) t.visible = o.crumpled && covered;
+      hole.visible = !covered || o.lid > 0.05;
+      lidPaper.visible = covered;
+      lidPaper.rotation.set(o.crumpled ? 0.12 : 0, o.crumpled ? -0.2 : 0, o.crumpled ? 0.1 : 0);
+      const r = Math.max(0, Math.min(1, o.ribbon));
+      const tied = !!o.bow;
+      bandA.visible = bandB.visible = covered && (r > 0 || tied) && o.lid < 0.5;
+      bandA.scale.set(1, tied ? 1 : 0.2 + 0.8 * r, 1);
+      bandB.scale.copy(bandA.scale);
+      bow.visible = covered && tied && o.lid < 0.6;
+      const lop = o.bow === 'lopsided';
+      loops[0]!.scale.setScalar(lop ? 0.45 : 1);
+      loops[1]!.scale.setScalar(lop ? 1.7 : 1);
+      loops[1]!.rotation.z = lop ? 1.6 : 0.5;
+      loops[1]!.position.set(lop ? 0.15 : 0.08, lop ? -0.05 : 0, 0);
+      bow.rotation.z = lop ? -0.35 : 0;
+      tail.visible = lop;
+      // 빛·뚜껑
+      glowMat.opacity = 0.9 * o.glow * (1 - o.lid * 0.6);
+      (halo.material as THREE.MeshBasicMaterial).opacity = 0.35 * o.glow;
+      halo.scale.setScalar(0.6 + 0.6 * o.glow);
+      lid.position.y = H + o.lid * 0.35;
+      lid.rotation.set(-o.lid * 0.9, 0, o.lid * 0.3);
+      lid.visible = covered;
+    },
+  };
+}

@@ -2,7 +2,7 @@
 //
 // ① 돌아오기(5장 시작): 마지막 배달을 마치고 골목에서 광장으로 돌아오니 산타가 썰매 옆에서 빈 자루를 혼자 들어 올리려다
 //    못 들고 내려놓는다 → 허리를 펴며 썰매를 둘러본다(방울은 떨어져 있고 날에는 눈이 얼어붙었다) → 요정들을 보고 손을 흔든다.
-// ② 가방 열기(빈 양말을 본 뒤 산타가 썰매 뒤로 간 사이): 한 요정이 썰매 쪽을 살피는 동안 다른 요정이 배달 가방을 연다 →
+// ② 산타 선물(빈 양말을 본 뒤 산타가 썰매 뒤로 간 사이 요정들이 가방 속 조각으로 만든 상자, 2026-12-05): 다 만든 선물을 본다 → 틈에서 빛 →
 //    스케치북 한 권이 빛으로 그려지고 책장이 팔랑 → 작은 재봉틀, 축구공, 꼭대기에 별을 단 트리 모양의 빛이 차례로 →
 //    네 빛이 손 위에서 둥글게 포개짐 → 손바닥에 작은 스노글로브(유리 안 눈발 사이로 유나가 스케치북을 펴는 모습) →
 //    친구가 빨간 양말을 살짝 들어 보이고, 연 요정은 스노글로브를 등 뒤로 숨긴다(→ 단체사진 놀이).
@@ -70,35 +70,35 @@ export function stockingBeat(t: number): StockingBeat {
 }
 
 export const CH5_LIGHTS = {
-  /** 한 요정은 산타 쪽을 살피고, 다른 요정은 가방을 끌어당긴다 */
-  pull: [0, 1.4] as Span,
-  /** 덮개가 열리고 안에서 빛이 샌다 */
-  open: [1.4, 2.2] as Span,
+  /** 다 만든 선물을 본다(반듯한 나비면 고개를 끄덕, 망쳤으면 둘이 마주 보고 어깨를 늘어뜨린다) */
+  look: [0, 2.2] as Span,
+  /** 포장 틈에서 금빛이 새고, 뚜껑이 들리며 리본이 풀린다 */
+  glow: [2.2, 3.0] as Span,
   /** 선물 모양의 빛이 차례로 그려지며 떠오른다(스케치북은 책장이 팔랑) */
-  sketchbook: [2.2, 4.8] as Span,
-  sewing: [4.3, 6.5] as Span,
-  ball: [6.0, 8.2] as Span,
-  tree: [7.7, 10.0] as Span,
-  /** 네 빛이 손 위에서 둥글게 돌며 포개진다 */
-  merge: [10.4, 12.8] as Span,
+  sketchbook: [3.0, 5.6] as Span,
+  sewing: [5.1, 7.3] as Span,
+  ball: [6.8, 9.0] as Span,
+  tree: [8.5, 10.8] as Span,
+  /** 네 빛이 손 위에서 둥글게 돌며 포개진다(상자는 빛 속으로 사라진다) */
+  merge: [11.2, 13.6] as Span,
   /** 빛이 잦아들고 손바닥에 스노글로브 */
-  globe: [12.6, 13.6] as Span,
+  globe: [13.4, 14.4] as Span,
   /** 유리 안 눈발 사이로 유나가 스케치북을 편다 */
-  glimpse: [13.8, 16.2] as Span,
-  /** 친구는 빨간 양말을 살짝 들어 보이고, 연 요정은 스노글로브를 받쳐 든다 */
-  stocking: [16.2, 17.8] as Span,
-  /** 연 요정이 스노글로브를 등 뒤로 숨기고 둘이 고개를 끄덕인다 */
-  hide: [17.8, 19.2] as Span,
-  end: 19.6,
+  glimpse: [14.6, 17.0] as Span,
+  /** 친구는 빨간 양말을 살짝 들어 보이고, 든 요정은 스노글로브를 받쳐 든다 */
+  stocking: [17.0, 18.6] as Span,
+  /** 든 요정이 스노글로브를 등 뒤로 숨기고 둘이 고개를 끄덕인다 */
+  hide: [18.6, 20.0] as Span,
+  end: 20.4,
 } as const;
 
 
-export type LightsBeat = 'pull' | 'open' | 'gifts' | 'merge' | 'globe' | 'glimpse' | 'stocking' | 'hide' | 'done';
+export type LightsBeat = 'look' | 'glow' | 'gifts' | 'merge' | 'globe' | 'glimpse' | 'stocking' | 'hide' | 'done';
 export function lightsBeat(t: number): LightsBeat {
   const L = CH5_LIGHTS;
   if (t >= L.end) return 'done';
-  if (t < L.open[0]) return 'pull';
-  if (t < L.sketchbook[0]) return 'open';
+  if (t < L.glow[0]) return 'look';
+  if (t < L.sketchbook[0]) return 'glow';
   if (t < L.merge[0]) return 'gifts';
   if (t < L.globe[0]) return 'merge';
   if (t < L.glimpse[0]) return 'globe';
