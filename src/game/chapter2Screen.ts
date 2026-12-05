@@ -1,6 +1,7 @@
 // 2장 화면: 상태(SewingState)를 받아 그리기만 한다. 로컬 2인·방장·참가자가 모두 같은 화면을 쓴다.
 // 참가자는 방장이 보낸 스냅샷을 그리므로 smooth=true로 위치를 부드럽게 따라간다.
 import { createSnowTracks } from '../scene/snowTracks';
+import { createSnowfall } from '../scene/snowfall';
 import * as THREE from 'three';
 import { benchAlignment, braceSpotPos, keyAim, climbPose, gripPos, keyFlight, needsSwap, planAction, pushPose, type SewingAction, type SewingState } from '../core/sewing';
 import { CH2 } from '../data/chapter2';
@@ -47,6 +48,8 @@ export interface Chapter2Screen {
   toScreen(x: number, z: number): { x: number; y: number };
   /** 낮음: 해상도 절반(저사양) */
   setLow(low: boolean): void;
+  /** 마당에 내리는 눈송이 수(작업실 안에서는 내리지 않는다) */
+  setSnow(n: number): void;
 }
 
 export function createChapter2Screen(host: HTMLElement, models: Models): Chapter2Screen {
@@ -157,8 +160,18 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
   let lastKey = '';
   let lockFocus = 0;
 
+  // 내리는 눈(다른 장과 같은 눈): 마당에서만
+  const snow = createSnowfall(() => renderer.getPixelRatio());
+  scene.add(snow.points);
+  let snowN = 0;
+  let snowSpace = '';
+
   const v = new THREE.Vector3();
   return {
+    setSnow(n) {
+      snowN = n;
+      snowSpace = '';
+    },
     setLow(low) {
       renderer.setPixelRatio(low ? 0.5 : Math.min(window.devicePixelRatio, 2));
       resize();
@@ -310,6 +323,11 @@ export function createChapter2Screen(host: HTMLElement, models: Models): Chapter
       }
       camera.position.copy(camTarget).add(camOffset);
       camera.lookAt(camTarget);
+      if (snowSpace !== s.space) {
+        snowSpace = s.space;
+        snow.setCount(s.space === 'yard' ? snowN : 0);
+      }
+      snow.update(o.frame, camTarget.x, camTarget.z, (VIEW_HEIGHT / camera.zoom) * 1.3);
       elves.forEach((e, i) => (e.root.visible && e.root.position.y < 0.02 ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
       renderer.render(scene, camera);
       return mine;

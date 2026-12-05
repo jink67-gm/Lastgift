@@ -29,7 +29,7 @@ import { createCinemaPlayer } from '../ui/cinemaPlayer';
 import type { Storybook } from '../ui/storybook';
 import { createPlayMeter } from '../session/playMeter';
 import { sfxEvent } from '../audio/sfx';
-import { AutoQuality, effectiveQuality, type Quality } from '../core/quality';
+import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import { loadSettings, saveSettings } from '../save/store';
 import { createSettingsUi } from '../ui/settings';
 
@@ -140,6 +140,7 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   const applyQuality = () => {
     quality = forcedLow ? 'low' : effectiveQuality(settings.value.quality, auto.result);
     screen.setLow(quality === 'low');
+    screen.setSnow(snowCount(quality, settings.value.reducedSnow));
   };
   settings.onChange((v) => {
     saveSettings(kv, v);

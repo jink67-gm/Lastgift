@@ -974,19 +974,18 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         const atStart = Math.hypot(r.x - RUDOLPH_LOST[r.id].x, r.z - RUDOLPH_LOST[r.id].z) < 0.1;
         const moving = herd.walk(r.id, r, frame, {
           speed: r.mode === 'follow' ? RUDOLPH_FOLLOW.speed * 1.05 : 1.6,
-          anim: r.mode === 'follow' ? 0.75 : 0.9,
           facing: home ? RUDOLPH_HITCH[r.id].facing : atStart ? RUDOLPH_LOST[r.id].facing : undefined,
           face: cp ?? leader,
           idle: cp || leader ? 'Idle' : home ? 'Idle' : grazeClip(elapsed, r.id),
           snap: 12,
         });
         herd.tie(r.id, home, home && !moving ? RD_NOSE[r.id] : undefined);
+        if (!home) herd.views[r.id].magicRing(r.mode === 'follow' && !!leader);
         const leash = leashes[k]!;
         leash.visible = r.mode === 'follow' && !!leader;
         if (leash.visible && leader) {
-          const sh = herd.shown[r.id];
           leashA.set(leader.x, 0.75 * ELF_SCALE, leader.z);
-          leashB.set(sh.x, 1.9, sh.z);
+          herd.views[r.id].collarWorld(leashB); // 목의 빛의 띠에 잇는다
           const len = leashA.distanceTo(leashB);
           // 팽팽함 0(가까움)~1(곧 끊김)
           const taut = Math.min(1, Math.max(0, (Math.hypot(r.x - leader.x, r.z - leader.z) - RUDOLPH_FOLLOW.gap - 1.2) / (RUDOLPH_FOLLOW.lose - RUDOLPH_FOLLOW.gap - 1.2)));

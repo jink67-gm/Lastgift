@@ -10,7 +10,7 @@
 // - 네 선물과 재봉틀이 모두 모이고 부품 셋을 고치고 루돌프 둘이 썰매 앞에 오면 0장 완료(한 번만).
 import { applyAction, chooseTarget, planAction as planCarry, PICK_RANGE, type Item } from './carry';
 import { overlaps, type Collider } from './collision';
-import { createSewing, crateObb, gripPos, layoutOf, planAction as planSewing, step as sewingStep, type SewingEvent, type SewingInput, type SewingState } from './sewing';
+import { createSewing, crateObb, FREE_SPEED, gripPos, layoutOf, planAction as planSewing, step as sewingStep, type SewingEvent, type SewingInput, type SewingState } from './sewing';
 import { BELL, CH0, DIG, GIVE_R, HOLD, ICE, inCollect, PARTS, RUG_CRATE, RUG_SLOTS, ROLL, SHAKE, SNOW_REACH, SNOW_SOURCES, SORT_GIFTS, THROW, THROW_TARGETS, type Dest, type PartKind } from '../data/chapter0';
 import { PLAZA_R, TREE_BED } from '../data/plaza';
 import { RUDOLPH_FOLLOW, RUDOLPH_HITCH, RUDOLPH_IDS, RUDOLPH_LOST, RUDOLPH_REACH, type RudolphId } from '../data/rudolph';
@@ -423,6 +423,15 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
       }
     } else if (a.kind === 'sewing') {
       sewInputs[p.id] = { ...sewInputs[p.id]!, actionDown: true };
+    }
+  }
+
+  // 루돌프를 이끄는 요정은 루돌프 걸음에 맞춰 천천히 걷는다(동물을 끌고 가는 게 아니라 함께 걷는다)
+  for (const rd of s.rudolphs) {
+    const li = rd.mode === 'follow' && rd.leader ? sewInputs[rd.leader] : undefined;
+    if (li) {
+      const k = RUDOLPH_FOLLOW.lead / FREE_SPEED;
+      sewInputs[rd.leader!] = { ...li, move: { x: li.move.x * k, y: li.move.y * k } };
     }
   }
 

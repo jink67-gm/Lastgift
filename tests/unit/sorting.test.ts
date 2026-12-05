@@ -341,7 +341,7 @@ describe('0장 놀거리: 달아난 루돌프 찾기', () => {
     sim.tick();
     expect(sim.s.complete).toBe(true);
   });
-  it('따라오는 루돌프는 요정보다 천천히 걷고, 너무 멀어지면 그 자리에 선다', () => {
+  it('이끄는 요정은 루돌프 걸음에 맞춰 천천히 걷고 루돌프는 걸어서 따라오며, 너무 멀어지면 그 자리에 선다', () => {
     const sim = new Sim();
     const la = RUDOLPH_LOST.a;
     sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a' } : q)) };
@@ -352,7 +352,10 @@ describe('0장 놀거리: 달아난 루돌프 찾기', () => {
     const p = sim.s.sewing.players[0]!;
     expect(x0 - r.x).toBeGreaterThan(0.3);
     expect(x0 - r.x).toBeLessThanOrEqual(RUDOLPH_FOLLOW.speed + 0.05); // 1초에 이만큼만
-    expect(la.x - 2.5 - p.x).toBeGreaterThan(x0 - r.x); // 요정이 더 빨리 간다
+    // 이끄는 요정도 루돌프 걸음으로 천천히(맨몸이면 2.8 m/s): 둘 사이가 벌어지지 않는다
+    expect(la.x - 2.5 - p.x).toBeLessThanOrEqual(RUDOLPH_FOLLOW.lead + 0.05);
+    expect(la.x - 2.5 - p.x).toBeGreaterThan(0.5);
+    expect(Math.hypot(r.x - p.x, r.z - p.z)).toBeLessThan(RUDOLPH_FOLLOW.lose);
     // 멀리 떨어지면(놓치면) 그 자리에 선다
     sim.place('a', r.x - RUDOLPH_FOLLOW.lose - 1, r.z, -Math.PI / 2);
     sim.tick({ a: { actionHeld: true } });

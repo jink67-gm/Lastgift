@@ -131,6 +131,8 @@ function redNose(r = 0.075): THREE.Group & { userData: { glow: THREE.Sprite; bal
 
 /** 머리 꼭대기 약 2.85 m, 뿔 끝 약 3.8 m: 썰매(×1.8)를 끌기에 어울리는 크기(산타보다 크다) */
 const SCALE = 0.68;
+/** Walk 동작 1배일 때 땅을 딛는 발굽이 뒤로 가는 빠르기(m/s, 이 크기에서 잰 값): 몸이 이 빠르기로 가야 발이 안 미끄러진다 */
+const WALK_MPS = 1.0;
 
 export function createReindeer(models: Models): ReindeerView {
   const root = new THREE.Group();
@@ -427,7 +429,9 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
       const dy = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
       s.yaw += dy * Math.min(1, frame * (moving ? 2.2 : 3));
       apply(id);
-      if (moving) views[id].play(speed > 2.4 && d > 1.2 ? 'Gallop' : 'Walk', { speed: o.anim ?? 0.9 });
+      // 걷기 빠르기에 맞춰 다리를 놀린다(발굽이 미끄러지면 끌려가는 것처럼 보인다): Walk 1배 = 약 1.0 m/s
+      const gallop = speed > 2.4 && d > 1.2;
+      if (moving) views[id].play(gallop ? 'Gallop' : 'Walk', { speed: o.anim ?? (gallop ? 0.9 : Math.min(1.6, Math.max(0.5, speed / WALK_MPS))) });
       else views[id].play(o.idle ?? 'Idle');
       return moving;
     },
