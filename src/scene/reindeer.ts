@@ -140,16 +140,38 @@ export function createReindeer(models: Models): ReindeerView {
   band.rotation.x = Math.PI / 2;
   collar.add(band);
   const bell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshStandardMaterial({ color: '#e2b83a', metalness: 0.7, roughness: 0.3 }));
-  bell.position.set(0, 0, 0.24);
+  bell.position.set(0, 0, 0.36); // 빛의 띠 앞쪽(빛 끈이 나오는 자리)
   collar.add(bell);
   collar.visible = false;
-  // 마법 목걸이(인트로): 빨간 띠 대신 금빛 고리. 목 띠와 같은 자리에 붙는다
-  const glowRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.21, 0.03, 8, 24),
-    new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }),
-  );
-  glowRing.rotation.x = Math.PI / 2;
+  // 빛의 띠(목걸이): 썰매와 잇는 빛 끈이 여기서 나온다. 밝은 금빛 심 + 넓게 번지는 겉빛 + 띠를 따라 도는 반짝이
+  const RING_R = 0.36;
+  const glowRing = new THREE.Group();
+  const additive = (color: string, opacity: number) =>
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+  const ringCore = new THREE.Mesh(new THREE.TorusGeometry(RING_R, 0.028, 8, 40), additive('#fff1bd', 0.95));
+  const ringSoft = new THREE.Mesh(new THREE.TorusGeometry(RING_R, 0.085, 10, 40), additive('#ffc94a', 0.3));
+  const ringSparks = Array.from({ length: 6 }, () => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffe48a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glowRing.add(sp);
+    return sp;
+  });
+  ringCore.rotation.x = ringSoft.rotation.x = Math.PI / 2;
+  glowRing.add(ringCore, ringSoft);
+  glowRing.traverse((o) => (o.frustumCulled = false));
   glowRing.visible = false;
+  let ringT = Math.random() * 10;
+  const ringTick = (dt: number) => {
+    if (!glowRing.visible) return;
+    ringT += dt;
+    (ringSoft.material as THREE.MeshBasicMaterial).opacity = 0.24 + 0.12 * Math.sin(ringT * 4.1);
+    ringSparks.forEach((sp, k) => {
+      const a = ringT * 1.6 + (k / ringSparks.length) * Math.PI * 2;
+      sp.position.set(Math.cos(a) * RING_R, 0.02 * Math.sin(a * 3), Math.sin(a) * RING_R);
+      const f = 0.5 + 0.5 * Math.sin(ringT * 5 + k * 1.7);
+      sp.scale.setScalar(0.07 + 0.08 * f);
+      (sp.material as THREE.SpriteMaterial).opacity = 0.5 + 0.45 * f;
+    });
+  };
   const rig = new THREE.Group();
   rig.add(collar, glowRing);
 
@@ -182,7 +204,7 @@ export function createReindeer(models: Models): ReindeerView {
     return {
       root,
       play: () => false,
-      update() {},
+      update: (dt) => ringTick(dt),
       harness: (on) => void (collar.visible = on),
       magicRing: (on) => void (glowRing.visible = on),
       collarWorld: (out) => bell.getWorldPosition(out),
@@ -222,8 +244,8 @@ export function createReindeer(models: Models): ReindeerView {
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   model.position.y -= box.min.y;
-  // 목 띠: 목 아래쪽 뼈에 붙인다(뼈는 자기 y축을 따라 뻗는다). 뼈 크기와 상관없이 세계 크기가 같도록 나눈다
-  const neck = (model.getObjectByName('Neck1') ?? model.getObjectByName('Neck2')) as THREE.Bone | undefined;
+  // 목 띠: 목 가운데 뼈(Neck2, 아래쪽 Neck1은 가슴에 묻힌다)에 붙인다(뼈는 자기 y축을 따라 뻗는다). 뼈 크기와 상관없이 세계 크기가 같도록 나눈다
+  const neck = (model.getObjectByName('Neck2') ?? model.getObjectByName('Neck1')) as THREE.Bone | undefined;
   if (neck) {
     neck.add(rig);
     model.updateMatrixWorld(true);
@@ -315,6 +337,7 @@ export function createReindeer(models: Models): ReindeerView {
     play,
     update: (dt) => {
       mixer.update(dt);
+      ringTick(dt);
       // 코빛이 천천히 숨 쉬듯
       pulse += dt;
       // 검정 → 붉은 빛: 천천히 밝아졌다(조금 머문다) 어두워진다
@@ -410,7 +433,7 @@ export function createHerd(models: Models, scene: THREE.Object3D, at: Record<Her
     },
     tie(id, on, nose) {
       const v = views[id];
-      v.harness(on);
+      v.harness(false); // 빨간 목 띠 대신 빛의 띠
       v.magicRing(on);
       if (!on || !nose) {
         tieGlow[id].hide();
