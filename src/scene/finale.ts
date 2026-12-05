@@ -56,42 +56,85 @@ function santaFace(g: CanvasRenderingContext2D, cx: number, cy: number, r: numbe
   g.setLineDash([]);
 }
 
-/** 산타 얼굴이 수놓인 빨간 양말(원점 = 바닥, 앞 = +z). setOpen: 입구를 벌려 들여다본다, lift: 들어 올림 */
-export function createStocking(): { group: THREE.Group; setOpen(k: number): void } {
+/**
+ * 산타 얼굴이 수놓인 빨간 양말(원점 = 바닥, 앞 = +z, 발끝 = +x). 다리·뒤꿈치·발·흰 발끝과 뒤꿈치 덧댐·폭신한 흰 목·거는 고리,
+ * 앞면에 수놓은 얼굴 조각. setOpen: 입구를 벌린다(안은 텅 빈 어둠). mouth: 입구 가운데(보푸라기가 떨어지는 자리)
+ */
+export function createStocking(): { group: THREE.Group; setOpen(k: number): void; mouth: THREE.Object3D } {
   const g = new THREE.Group();
   const red = std('#c42b30', { roughness: 0.95 });
-  const face = canvasTex(256, 256, (c) => {
-    c.fillStyle = '#c42b30';
-    c.fillRect(0, 0, 256, 256);
-    santaFace(c, 128, 140, 54);
-  });
-  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.8, 0.22), [red, red, red, red, new THREE.MeshStandardMaterial({ map: face, roughness: 0.95 }), red]);
-  leg.position.y = 0.55;
+  const white = std('#f6f3ea', { roughness: 1 });
+  const D = 0.6; // 앞뒤로 납작하게
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.72, 20), red);
+  leg.scale.z = D;
+  leg.position.y = 0.6;
   g.add(leg);
-  const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.34, 4, 10), red);
+  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 12), red);
+  heel.scale.z = D;
+  heel.position.y = 0.25;
+  g.add(heel);
+  const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.3, 6, 16), red);
   foot.rotation.z = Math.PI / 2;
-  foot.position.set(0.18, 0.15, 0);
+  foot.scale.z = D;
+  foot.position.set(0.2, 0.18, 0);
   g.add(foot);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.2, 18, 1, true), std('#f6f3ea', { roughness: 1, side: THREE.DoubleSide }));
-  cuff.scale.set(1, 1, 0.55);
-  cuff.position.y = 1.03;
+  const toe = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), white);
+  toe.rotation.z = -Math.PI / 2;
+  toe.scale.set(1, 0.8, D * 1.04);
+  toe.position.set(0.41, 0.18, 0);
+  g.add(toe);
+  const heelPatch = new THREE.Mesh(new THREE.SphereGeometry(0.195, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), white);
+  heelPatch.rotation.z = Math.PI / 2;
+  heelPatch.scale.set(1, 0.55, D * 1.04);
+  heelPatch.position.set(-0.04, 0.24, 0);
+  g.add(heelPatch);
+  // 폭신한 흰 목: 통 + 위아래 둥근 테
+  const cuff = new THREE.Group();
+  cuff.position.y = 1.04;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.245, 0.2, 22, 1, true), std('#f6f3ea', { roughness: 1, side: THREE.DoubleSide }));
+  cuff.add(band);
+  for (const y of [-0.1, 0.1]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.045, 8, 26), white);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = y;
+    cuff.add(rim);
+  }
+  cuff.scale.z = D;
   g.add(cuff);
+  // 거는 고리(뒤쪽 목에)
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 6, 14), std('#e9c35a', { metalness: 0.4, roughness: 0.5 }));
+  loop.position.set(-0.2, 1.2, 0);
+  loop.rotation.y = Math.PI / 2;
+  g.add(loop);
+  // 수놓은 얼굴(앞면 조각)
+  const face = canvasTex(256, 256, (c) => {
+    c.clearRect(0, 0, 256, 256);
+    santaFace(c, 128, 150, 56);
+  });
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), new THREE.MeshStandardMaterial({ map: face, transparent: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }));
+  patch.position.set(0, 0.66, 0.2 * D + 0.012);
+  g.add(patch);
   // 입구 안쪽(벌리면 텅 빈 어둠이 보인다)
-  const inside = new THREE.Mesh(new THREE.CircleGeometry(0.26, 18), new THREE.MeshBasicMaterial({ color: '#2a0d10' }));
+  const inside = new THREE.Mesh(new THREE.CircleGeometry(0.24, 22), new THREE.MeshBasicMaterial({ color: '#1a0709' }));
   inside.rotation.x = -Math.PI / 2;
   inside.position.y = 1.1;
-  inside.scale.set(1, 0.3, 1);
+  inside.scale.set(1, D, 1);
   g.add(inside);
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), new THREE.MeshBasicMaterial({ color: '#1b2433', transparent: true, opacity: 0.22, depthWrite: false }));
+  const mouth = new THREE.Object3D();
+  mouth.position.y = 1.12;
+  g.add(mouth);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16), new THREE.MeshBasicMaterial({ color: '#1b2433', transparent: true, opacity: 0.22, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.01;
+  shadow.position.set(0.1, 0.01, 0);
   g.add(shadow);
   return {
     group: g,
+    mouth,
     setOpen(k) {
-      const z = 0.55 + 0.6 * k;
-      cuff.scale.set(1 + 0.12 * k, 1, z);
-      inside.scale.set(1, 0.3 + 0.9 * k, 1);
+      const z = D * (1 + 0.75 * k);
+      cuff.scale.set(1 + 0.1 * k, 1, z);
+      inside.scale.set(1 + 0.08 * k, z * 0.95, 1);
+      shadow.visible = g.position.y < 0.05;
     },
   };
 }

@@ -39,6 +39,36 @@ export function timerBlinkOn(left: number): boolean {
   return (left * rate) % 1 < 0.35;
 }
 
+/**
+ * 빈 양말(둘이 다 들여다본 순간, 2026-12-05 사용자: 「산타의 양말이 비어있는 연출이 부실해」):
+ * 사진기가 양말 앞으로 다가간다 → 한 요정이 두 손으로 들어 올린다(수놓은 산타 얼굴) → 입구를 벌려 들여다보면 텅 빈 어둠 →
+ * 거꾸로 들고 흔들어도 보푸라기 몇 올만 내려앉는다 → 친구가 다가와 둘이 눈을 마주친다 → 둘이 썰매 너머 산타를 본다
+ * (등을 돌리고 허리를 두드리며 날을 살핀다) → 양말을 제자리에 살며시 내려놓는다.
+ */
+export const CH5_STOCKING = {
+  close: [0, 1.2] as Span,
+  lift: [1.0, 2.0] as Span,
+  peek: [2.0, 3.5] as Span,
+  shake: [3.5, 5.3] as Span,
+  eyes: [5.3, 6.7] as Span,
+  santa: [6.7, 8.3] as Span,
+  back: [8.3, 9.4] as Span,
+  end: 9.6,
+} as const;
+
+export type StockingBeat = 'close' | 'lift' | 'peek' | 'shake' | 'eyes' | 'santa' | 'back' | 'done';
+export function stockingBeat(t: number): StockingBeat {
+  const S = CH5_STOCKING;
+  if (t >= S.end) return 'done';
+  if (t < S.lift[0]) return 'close';
+  if (t < S.peek[0]) return 'lift';
+  if (t < S.shake[0]) return 'peek';
+  if (t < S.eyes[0]) return 'shake';
+  if (t < S.santa[0]) return 'eyes';
+  if (t < S.back[0]) return 'santa';
+  return 'back';
+}
+
 export const CH5_LIGHTS = {
   /** 한 요정은 산타 쪽을 살피고, 다른 요정은 가방을 끌어당긴다 */
   pull: [0, 1.4] as Span,

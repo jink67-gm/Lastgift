@@ -94,6 +94,16 @@ test('5장: 방울 걸기·썰매 날 눈 털기·자루 함께 싣기 → 빈 �
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
   expect((await H(page, (h) => h.finale())).peeked.sort()).toEqual(['p0', 'p1']);
+  // 빈 양말 연출: 들어 올려 → 들여다보고 → 거꾸로 흔들고 → 눈이 마주치고 → 산타를 보고 → 제자리에(그동안 놀이는 멈춘다)
+  await wait(page, '(h) => h.cut().cut === "stocking"', 5_000);
+  const sbeats: string[] = [];
+  for (const t of [1.5, 2.6, 4.2, 5.8, 7.4, 8.8]) {
+    await page.evaluate((t) => (window as unknown as { __lastgift: Hook }).__lastgift.seekCut(t), t);
+    await page.waitForTimeout(120);
+    sbeats.push((await H(page, (h) => h.cut())).beat ?? 'none');
+  }
+  expect(sbeats).toEqual(['lift', 'peek', 'shake', 'eyes', 'santa', 'back']);
+  await wait(page, '(h) => h.cut().cut === null', 8_000);
   // 2P가 가방을 연다 → 네 빛 연출
   await place(page, 'p1', sp.bag.x, sp.bag.z + 0.8);
   await page.waitForTimeout(200);

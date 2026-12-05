@@ -213,3 +213,15 @@ describe('6장 끝 시간표', () => {
     for (const m of E.memories) expect(m.file).toMatch(/^ch6-memory-\d-[a-z]+\.mp4$/);
   });
 });
+
+describe('빈 양말 연출 시간표', () => {
+  it('들어 올리기 → 들여다보기 → 거꾸로 흔들기 → 눈 마주침 → 산타 → 제자리, 차례대로 겹치지 않고 끝난다', async () => {
+    const { CH5_STOCKING, stockingBeat } = await import('../../src/core/finaleScenes');
+    const seen: string[] = [];
+    for (let t = 0; t <= CH5_STOCKING.end + 0.1; t += 0.05) {
+      const b = stockingBeat(t);
+      if (seen[seen.length - 1] !== b) seen.push(b);
+    }
+    expect(seen).toEqual(['close', 'lift', 'peek', 'shake', 'eyes', 'santa', 'back', 'done']);
+  });
+});

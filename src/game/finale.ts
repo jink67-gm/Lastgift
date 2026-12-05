@@ -10,7 +10,7 @@ import { isAdmin } from '../ui/admin';
 import { addHaze, createBackdrop } from '../scene/backdrop';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
 import { createFinale, holdProgress, planAction, rudolphAt, santaAt, stageOf, step, timerLeft, CAMERA_YAW, type FinaleAction, type FinaleEvent, type FinaleSetup, type FinaleState, type PrepHold } from '../core/finale';
-import { CH5_ARRIVE, CH5_LIGHTS, CH5_SNAP, CH6_END, endingBeat, lightsBeat, timerBlinkOn } from '../core/finaleScenes';
+import { CH5_ARRIVE, CH5_LIGHTS, CH5_SNAP, CH5_STOCKING, CH6_END, endingBeat, lightsBeat, stockingBeat, timerBlinkOn } from '../core/finaleScenes';
 import { photoLineup, seg, type PhotoSetup } from '../core/prologue';
 import { AutoQuality, effectiveQuality, snowCount, type Quality } from '../core/quality';
 import type { SewingInput } from '../core/sewing';
@@ -39,7 +39,7 @@ import { createSnowfall } from '../scene/snowfall';
 import { createWinterLight, setShadows } from '../scene/winterLight';
 import { LocalRun } from '../session/localRun';
 import { createPlayMeter } from '../session/playMeter';
-import { sfxEvent } from '../audio/sfx';
+import { playSfx, sfxEvent } from '../audio/sfx';
 import type { TeamRun } from '../session/mirrorRun';
 import { playerBack, playerGone } from '../core/presence';
 import { IDLE_INTENT } from '../input/intent';
@@ -312,12 +312,24 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
   let elapsed = 0;
   const peekAt = new Map<string, number>();
   let checkedAt = -9;
+  // 빈 양말 연출: 든 요정(처음 들여다본 요정)과 친구, 시작 때 요정 자리, 끝에 선 자리, 사진기(부드럽게 따라간다), 떨어지는 보푸라기
+  let stockShown = false;
+  let stockPair: string[] = [];
+  const stockFrom: { x: number; z: number; yaw: number }[] = [];
+  const stockEnd: { x: number; z: number; facing: number }[] = [];
+  const stockCam = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 46, set: false };
+  const lint = Array.from({ length: 5 }, () => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 4), new THREE.MeshBasicMaterial({ color: '#f4eee4', transparent: true, depthWrite: false }));
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
   let hungAt = -9;
   let loadedAt = -9;
   /** 산타가 보이는 자리(걸어서 따라간다) */
   const santaShown = { x: SANTA_SPOT.x, z: SANTA_SPOT.z, yaw: SANTA_SPOT.facing };
   /** 연출: 'arrive' 돌아오기, 'lights' 가방 열기, 'snap' 찰칵·사진 나눠 주기, 'deliver' 건넨 뒤(06b), null 놀이 */
-  let cut: 'arrive' | 'lights' | 'snap' | 'deliver' | null = null;
+  let cut: 'arrive' | 'stocking' | 'lights' | 'snap' | 'deliver' | null = null;
   let cutT = 0;
   let ui: PrologueUi | null = null;
   let opener = 'p0';
@@ -413,6 +425,21 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       return;
     }
     if (guest) state = net!.remote<FinaleState>() ?? state;
+    if (cut === 'stocking') {
+      cutT += frame;
+      // 참가자: 방장이 이미 가방을 열었으면 따라 끝낸다
+      if (guest && (state.opened || state.chapter === 6)) cutT = Math.max(cutT, CH5_STOCKING.end);
+      drawStocking(frame);
+      if (cutT >= CH5_STOCKING.end) {
+        cut = null;
+        for (const m of lint) m.visible = false;
+        document.body.classList.remove('cutscene');
+        // 연출에서 선 자리 그대로 놀이를 잇는다(방장만, 참가자는 방장 상태를 받는다)
+        if (!guest) state = { ...state, players: state.players.map((p, i) => (stockEnd[i] ? { ...p, ...stockEnd[i]! } : p)) };
+        for (const [i, p] of stockEnd.entries()) if (p) shown.set(PLAYERS[i]!, { x: p.x, z: p.z, yaw: p.facing });
+      }
+      return;
+    }
     if (cut === 'lights') {
       cutT += frame;
       // 참가자: 방장 연출이 이미 끝났으면(사진 놀이를 하거나 6장) 따라 끝낸다(느린 기기가 뒤처지지 않게)
@@ -474,7 +501,10 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       peekAt.set(e.playerId, elapsed);
       elves[PLAYERS.indexOf(e.playerId)]?.act?.('Interact', { once: true });
     }
-    if (e.type === 'stockingChecked') checkedAt = elapsed;
+    if (e.type === 'stockingChecked') {
+      checkedAt = elapsed;
+      if (!stockShown && state.chapter === 5 && cut === null) startStocking();
+    }
     if (e.type === 'hung') hungAt = elapsed;
     if (e.type === 'loaded') loadedAt = elapsed;
     if (e.type === 'opened' && !lightsShown) {
@@ -756,6 +786,152 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
     fader.update(fpts, frame);
     elves.forEach((e, i) => (e.root.visible ? tracks.walk(`p${i}`, e.root.position.x, e.root.position.z, false) : tracks.forget(`p${i}`)));
     renderer.render(scene, camera);
+  }
+
+  // ── 빈 양말: 들어 올려 → 들여다보고 → 거꾸로 흔들어도 텅 → 눈이 마주침 → 산타를 본다 → 제자리에 ──
+  function startStocking(): void {
+    stockShown = true;
+    cut = 'stocking';
+    cutT = 0;
+    stockCam.set = false;
+    document.body.classList.add('cutscene');
+    const order = [...state.peeked, ...[...peekAt.keys()].filter((id) => !state.peeked.includes(id))];
+    stockPair = order.length ? order.slice(0, 2) : [ME];
+    stockEnd.length = 0;
+    stockFrom.length = 0;
+    elves.forEach((e) => stockFrom.push({ x: e.root.position.x, z: e.root.position.z, yaw: e.root.rotation.y }));
+  }
+
+  function drawStocking(frame: number): void {
+    const t = cutT;
+    const C = CH5_STOCKING;
+    const beat = stockingBeat(t);
+    for (const r of rings) r.visible = false;
+    for (const r of spotRings) r.visible = false;
+    for (const b of bars) b.set(0, false, false);
+    controls.update('none');
+    drawPrepProps();
+    drawReindeer(frame);
+    // 산타: 썰매 앞코 너머로 걸어가 등을 돌리고 날을 살핀다(허리를 두드린다)
+    const sMoving = walkSanta(frame, SANTA_AWAY, SANTA_AWAY.facing);
+    santa.act?.(sMoving ? null : 'Inspect');
+    santa.look?.(0);
+    santa.animate(elapsed, sMoving, { carry: 'none', act: 0, tired: false });
+    const S = STOCKING;
+    const aSpot = { x: S.x + 0.2, z: S.z + 0.95 };
+    const bSpot = { x: S.x + 0.85, z: S.z + 0.25 }; // 사진기에서 보아 든 요정 오른쪽 뒤(앞을 가리지 않게)
+    const ia = Math.max(0, PLAYERS.indexOf(stockPair[0]!));
+    const ib = stockPair[1] ? PLAYERS.indexOf(stockPair[1]) : -1;
+    const santaP = { x: santaShown.x, z: santaShown.z };
+    const toCam = { x: 0.82, z: 0.57 }; // 사진기 쪽(남동: 가운데 트리를 피한다)
+    // 양말 자세: 바닥(처음 자리) → 손에(위로 들어 가슴 앞) → 기울여 입구를 보인다 → 거꾸로 흔든다 → 축 늘어뜨린다 → 제자리
+    const sc = 0.62;
+    const hold = { x: aSpot.x + toCam.x * 0.34, z: aSpot.z + toCam.z * 0.34 };
+    const handY = 0.7 * ELF_SCALE;
+    const lift = ez(seg(t, C.lift));
+    const tilt = ez(seg(t, [C.peek[0], C.peek[0] + 0.5])) * (1 - ez(seg(t, [C.shake[0], C.shake[0] + 0.35])));
+    const flip = ez(seg(t, [C.shake[0], C.shake[0] + 0.45])) * (1 - ez(seg(t, [C.shake[1] - 0.35, C.shake[1]])));
+    const shaking = t > C.shake[0] + 0.45 && t < C.shake[1] - 0.35;
+    const put = ez(seg(t, [C.back[0] + 0.3, C.back[1]]));
+    const held = lift * (1 - put);
+    const grip = new THREE.Vector3(hold.x, handY + 0.12 * flip + (shaking ? Math.abs(Math.sin(t * 17)) * 0.07 : 0), hold.z);
+    // 손에 든 자세(손이 목을 쥔다): 목(1.04) 가운데가 손에. 거꾸로면 발끝이 손에 오도록 위로
+    const qHeld = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.75 * tilt, Math.atan2(toCam.x, toCam.z) - 0.25, (shaking ? Math.sin(t * 17) * 0.18 : 0) + Math.PI * flip, 'YXZ'));
+    const anchor = new THREE.Vector3(0.12, 1.04 - 0.7 * flip, 0).multiplyScalar(sc).applyQuaternion(qHeld);
+    const heldPos = grip.clone().sub(anchor);
+    const qGround = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, 0.2, 0));
+    const groundPos = new THREE.Vector3(S.x, 0, S.z);
+    stocking.group.position.copy(groundPos).lerp(heldPos, held);
+    stocking.group.quaternion.copy(qGround).slerp(qHeld, held);
+    stocking.group.scale.setScalar(1 + (sc - 1) * held);
+    stocking.setOpen(Math.max(ez(seg(t, [C.peek[0], C.peek[0] + 0.6])) * (1 - ez(seg(t, [C.eyes[0], C.eyes[0] + 0.8]))) , 0.25 * ez(seg(t, C.eyes)) * (1 - put)));
+    stocking.group.updateMatrixWorld(true);
+    const mouth = stocking.mouth.getWorldPosition(new THREE.Vector3());
+    // 보푸라기: 흔들 때 입구에서 몇 올 떨어져 천천히 내려앉는다(그 밖엔 아무것도 없다)
+    lint.forEach((m, i) => {
+      const t0 = C.shake[0] + 0.7 + i * 0.22;
+      const d = t - t0;
+      m.visible = d > 0 && d < 3.2;
+      if (!m.visible) return;
+      const fall = Math.min(1, d / 2.6);
+      m.position.set(mouth.x + Math.sin(d * 2.2 + i) * 0.12 + (i - 2) * 0.03, Math.max(0.02, mouth.y - fall * mouth.y), mouth.z + Math.cos(d * 1.7 + i * 2) * 0.08);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.min(1, (3.2 - d) / 0.8);
+    });
+    if (Math.abs(t - (C.shake[0] + 0.5)) < frame) playSfx('drop');
+    // 요정들
+    const close = ez(seg(t, C.close));
+    elves.forEach((e, i) => {
+      const from = stockFrom[i] ?? { x: e.root.position.x, z: e.root.position.z, yaw: e.root.rotation.y };
+      const isA = i === ia;
+      const isB = i === ib;
+      const target = isA ? aSpot : isB ? (t < C.eyes[0] ? { x: bSpot.x + 0.45, z: bSpot.z - 0.05 } : bSpot) : { x: from.x, z: from.z };
+      const kb = isB ? ez(seg(t, [C.eyes[0], C.eyes[0] + 0.7])) : 0;
+      const p = isB ? lerpP(lerpP(from, { x: bSpot.x + 0.45, z: bSpot.z - 0.05 }, close), bSpot, kb) : lerpP(from, target, close);
+      const moving = (close > 0 && close < 1) || (kb > 0 && kb < 1);
+      let yaw = moving ? yawTo(from, target) : yawTo(p, S);
+      if (isA) {
+        if (t >= C.lift[0]) yaw = yawTo(p, { x: p.x + toCam.x, z: p.z + toCam.z });
+        if (t >= C.peek[0] && t < C.shake[0]) yaw = yawTo(p, { x: p.x + toCam.x - 0.3, z: p.z + toCam.z + 0.2 });
+      }
+      if (isB && t >= C.lift[0]) yaw = yawTo(p, hold);
+      if (t >= C.eyes[0] + 0.5 && t < C.santa[0] && ib >= 0 && (isA || isB)) yaw = yawTo(p, isA ? bSpot : aSpot); // 눈이 마주친다
+      if (t >= C.santa[0] && t < C.back[0]) yaw = yawTo(p, santaP); // 썰매 너머 산타를 본다
+      if (isA && t >= C.back[0]) yaw = yawTo(p, S);
+      if (!isA && !isB && t >= C.lift[0]) yaw = t >= C.santa[0] && t < C.back[0] ? yawTo(p, santaP) : yawTo(p, hold);
+      e.root.position.set(p.x, 0, p.z);
+      e.root.rotation.set(0, yaw, 0);
+      e.look?.(isA && t >= C.peek[0] && t < C.shake[0] ? 0.6 : isB && t >= C.peek[0] && t < C.eyes[0] ? 0.35 : t >= C.eyes[0] && t < C.santa[0] ? 0.25 : 0);
+      e.animate(elapsed, moving, { carry: isA && held > 0.3 ? 'light' : 'none', act: 0, tired: false, span: 0.35 });
+      e.act?.(null);
+      stockEnd[i] = { x: p.x, z: p.z, facing: yaw };
+    });
+    // 사진기(트리에 가리지 않게 모두 남동쪽에서): 양말 앞 → 위에서 입구 속 → 흔드는 요정 → 둘의 눈 → 높이서 썰매 너머 산타 → 넓게
+    const want = new THREE.Vector3();
+    const look = new THREE.Vector3();
+    const D = { x: toCam.x, z: toCam.z };
+    let fov = 44;
+    if (beat === 'close' || beat === 'lift') {
+      want.set(S.x + D.x * 3.0 + 0.2, 1.3, S.z + D.z * 3.0);
+      look.set(S.x + 0.35, 0.6 + 0.25 * lift, S.z + 0.45);
+    } else if (beat === 'peek') {
+      want.set(mouth.x + D.x * 0.6, mouth.y + 1.0, mouth.z + D.z * 0.6);
+      look.copy(mouth);
+      fov = 36;
+    } else if (beat === 'shake') {
+      want.set(aSpot.x + D.x * 2.5, 1.1, aSpot.z + D.z * 2.5);
+      look.set(aSpot.x, 0.72, aSpot.z);
+    } else if (beat === 'eyes') {
+      const m = ib >= 0 ? lerpP(aSpot, bSpot, 0.5) : aSpot;
+      want.set(m.x + D.x * 2.6, 1.05, m.z + D.z * 2.6);
+      look.set(m.x, 0.75, m.z);
+      fov = 40;
+    } else if (beat === 'santa') {
+      // 두 요정 뒷모습 너머로, 썰매 뒤에서 등을 돌린 산타
+      const m = ib >= 0 ? lerpP(aSpot, bSpot, 0.5) : aSpot;
+      want.set(m.x + 0.6, 2.9, m.z + 3.4);
+      look.set((m.x + santaP.x) / 2 + 0.4, 1.0, (m.z + santaP.z) / 2);
+      fov = 50;
+    } else {
+      want.set(S.x + D.x * 4.2 + 0.4, 2.3, S.z + D.z * 4.2);
+      look.set(S.x + 0.6, 0.6, S.z + 0.6);
+      fov = 46;
+    }
+    if (!stockCam.set) {
+      stockCam.pos.set(S.x + 4.6, 3.2, S.z + 3.6);
+      stockCam.look.set(S.x + 0.4, 0.6, S.z + 0.6);
+      stockCam.set = true;
+    }
+    const kc = 1 - Math.exp(-frame * 3.2);
+    stockCam.pos.lerp(want, kc);
+    stockCam.look.lerp(look, kc);
+    stockCam.fov += (fov - stockCam.fov) * kc;
+    cine.position.copy(stockCam.pos);
+    cine.lookAt(stockCam.look);
+    cine.fov = stockCam.fov;
+    cine.aspect = aspect;
+    cine.updateProjectionMatrix();
+    snow.update(frame, S.x, S.z, 14);
+    renderer.render(scene, cine);
   }
 
   // ── ① 돌아오기: 산타가 빈 자루를 혼자 못 싣는다 → 허리를 펴고 썰매를 둘러본다 → 요정들에게 손을 흔든다 ──
@@ -1176,7 +1352,7 @@ export function startFinale(models: Models, startChapter: 5 | 6, opts?: StoryOpt
       },
       run: () => ({ ...run.state }),
       playLog: () => meter.current(),
-      cut: () => ({ cut, t: cutT, beat: cut === 'lights' ? lightsBeat(cutT) : null }),
+      cut: () => ({ cut, t: cutT, beat: cut === 'lights' ? lightsBeat(cutT) : cut === 'stocking' ? stockingBeat(cutT) : null }),
       seekCut: (t: number) => {
         if (cut) cutT = t;
       },
