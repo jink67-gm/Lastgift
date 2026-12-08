@@ -46,19 +46,27 @@ func test_recorded_calls_match_web() -> void:
 		var mod: String = f.get_basename().get_slice("__", 1)
 		var cls: String = CLASSES.get(mod, "")
 		var script: GDScript = _script_of(cls) if cls != "" else null
+		# 웹판 run.spec-examples.test.ts는 beforeAll에서 timeLimit.on = true로 둔다
+		Run.time_limit_on = f.begins_with("run.spec-examples__")
 		var recs: Array = JSON.parse_string(FileAccess.get_file_as_string(DIR + "/" + f))
 		for r: Dictionary in recs:
 			# createChapter1 → create_chapter1(Godot to_snake_case는 create_chapter_1을 만든다)
-			var method: String = _DIGIT.sub(String(r["fn"]).to_snake_case(), "$1", true)
+			var method: String = _digit_re.sub(String(r["fn"]).to_snake_case(), "$1", true)
 			if script == null or not _has_static(script, method):
 				var k: String = "%s.%s" % [mod, r["fn"]]
 				missing[k] = missing.get(k, 0) + 1
 				continue
-			var out: Variant = script.callv(method, r["args"])
+			# JS는 남는 인자를 버린다(.map(fn)이 (값, 번호, 배열)로 부른 기록)
+			var args: Array = r["args"]
+			var n_args: int = _arg_count(script, method)
+			if args.size() > n_args:
+				args = args.slice(0, n_args)
+			var out: Variant = script.callv(method, args)
 			checked += 1
 			if not close_deep(out, r["out"], "%s %s.%s" % [f.get_basename(), mod, r["fn"]]):
 				failures.append("  입력: %s" % JSON.stringify(r["args"]).left(400))
 				return
+	Run.time_limit_on = false
 	print("    기록 대조 %d건 일치" % checked)
 	if not missing.is_empty():
 		var keys: Array = missing.keys()
@@ -66,7 +74,14 @@ func test_recorded_calls_match_web() -> void:
 		print("    아직 옮기지 않은 함수 %d종: %s" % [keys.size(), ", ".join(PackedStringArray(keys))])
 
 
-static var _DIGIT: RegEx = RegEx.create_from_string("_(\\d)")
+static var _digit_re: RegEx = RegEx.create_from_string("_(\\d)")
+
+
+static func _arg_count(script: GDScript, method: String) -> int:
+	for m: Dictionary in script.get_script_method_list():
+		if m["name"] == method:
+			return (m["args"] as Array).size()
+	return 0
 
 
 static func _has_static(script: GDScript, method: String) -> bool:

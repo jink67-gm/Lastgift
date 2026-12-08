@@ -83,8 +83,12 @@ static func aim_throw(s: Dictionary, p: Dictionary) -> Dictionary:
 	if not pick.is_empty():
 		var c: Dictionary = DataLane.w(pick["s"], pick["t"])
 		return {
-			"x": c["x"], "z": c["z"], "y": pick["y"],
-			"dist": XZ.hypot(float(c["x"]) - px, float(c["z"]) - pz), "target": pick["id"], "wall": false,
+			"x": c["x"],
+			"z": c["z"],
+			"y": pick["y"],
+			"dist": XZ.hypot(float(c["x"]) - px, float(c["z"]) - pz),
+			"target": pick["id"],
+			"wall": false,
 		}
 	var walls: Array = COLLIDERS_OPEN if s["gateOpen"] else COLLIDERS_SHUT
 	var dx: float = sin(yaw)
@@ -193,11 +197,19 @@ static func create_chapter1(player_ids: Array, seed: float = 1.0) -> Dictionary:
 	var players: Array = []
 	for i: int in player_ids.size():
 		var sp: Dictionary = spawns[i % spawns.size()]
-		players.append(
-			{
-				"id": player_ids[i], "x": sp["x"], "z": sp["z"], "facing": PI + PI / 4.0,
-				"moving": false, "connected": true, "mapOpen": false,
-			}
+		(
+			players
+			. append(
+				{
+					"id": player_ids[i],
+					"x": sp["x"],
+					"z": sp["z"],
+					"facing": PI + PI / 4.0,
+					"moving": false,
+					"connected": true,
+					"mapOpen": false,
+				}
+			)
 		)
 	var items: Array = []
 	var start_items: Array = CH1_START["items"]
@@ -205,14 +217,17 @@ static func create_chapter1(player_ids: Array, seed: float = 1.0) -> Dictionary:
 		var it: Dictionary = start_items[k]
 		var holder: Variant = player_ids[k] if k < player_ids.size() else null
 		var sp: Dictionary = spawns[k % spawns.size()]
-		items.append(
-			{
-				"id": it["id"],
-				"x": sp["x"] if holder != null else it["x"],
-				"z": sp["z"] if holder != null else it["z"],
-				"light": true,
-				"carriedBy": holder,
-			}
+		(
+			items
+			. append(
+				{
+					"id": it["id"],
+					"x": sp["x"] if holder != null else it["x"],
+					"z": sp["z"] if holder != null else it["z"],
+					"light": true,
+					"carriedBy": holder,
+				}
+			)
 		)
 	return {
 		"players": players,
@@ -266,7 +281,10 @@ static func plan_action(s: Dictionary, player_id: String) -> Dictionary:
 		return {"kind": "throw"}
 	var yard: bool = DataCh1.in_yunas_yard(p)
 	var l: Dictionary = DataLane.to_lane(p)
-	if yard and XZ.hypot(float(l["s"]) - float(PORCH_SWITCH["s"]), float(l["t"]) - float(PORCH_SWITCH["t"])) <= float(PORCH_SWITCH["reach"]):
+	if (
+		yard
+		and XZ.hypot(float(l["s"]) - float(PORCH_SWITCH["s"]), float(l["t"]) - float(PORCH_SWITCH["t"])) <= float(PORCH_SWITCH["reach"])
+	):
 		return {"kind": "porchSwitch"}
 	var held: Dictionary = JS.find_by(s["items"], "carriedBy", player_id)
 	if not held.is_empty():
@@ -333,12 +351,8 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 					players.append(p)
 					continue
 				var side: float = 1.0 if k % 2 != 0 else -1.0
-				var to: Dictionary = DataLane.w(
-					float(OUTSIDE_GATE["s"]) - 0.3 * k, float(OUTSIDE_GATE["t"]) + side * 0.7 * ceilf(k / 2.0)
-				)
-				var np: Dictionary = JS.with_(
-					p, {"x": to["x"], "z": to["z"], "moving": false, "mapOpen": false, "facing": PI + PI / 4.0}
-				)
+				var to: Dictionary = DataLane.w(float(OUTSIDE_GATE["s"]) - 0.3 * k, float(OUTSIDE_GATE["t"]) + side * 0.7 * ceilf(k / 2.0))
+				var np: Dictionary = JS.with_(p, {"x": to["x"], "z": to["z"], "moving": false, "mapOpen": false, "facing": PI + PI / 4.0})
 				players.append(_erase(np, ["charge", "aimYaw"]))
 			s = JS.with_(s, {"players": players})
 			var items: Array = []
@@ -405,11 +419,22 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 				else:
 					players2.append(q)
 			var balls: Array = (s.get("balls", []) as Array).duplicate()
-			balls.append(
-				{
-					"from": pid, "x0": p["x"], "z0": p["z"], "x1": tg["x"], "z1": tg["z"], "t": 0,
-					"dur": 0.4 + float(tg["dist"]) * 0.04, "target": tg["target"], "y1": tg["y"], "wall": tg["wall"],
-				}
+			(
+				balls
+				. append(
+					{
+						"from": pid,
+						"x0": p["x"],
+						"z0": p["z"],
+						"x1": tg["x"],
+						"z1": tg["z"],
+						"t": 0,
+						"dur": 0.4 + float(tg["dist"]) * 0.04,
+						"target": tg["target"],
+						"y1": tg["y"],
+						"wall": tg["wall"],
+					}
+				)
 			)
 			s = JS.with_(s, {"players": players2, "balls": balls})
 			fx.append({"type": "throw", "playerId": pid, "power": minf(1.0, float(tg["dist"]) / float(THROW["max"]))})
@@ -442,11 +467,17 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 				continue
 			var land: Dictionary = DataLane.to_lane(XZ.of(n["x1"], n["z1"]))
 			var target: Variant = n.get("target")
-			fx.append(
-				{
-					"type": "splat", "x": n["x1"], "z": n["z1"], "y": _num(n.get("y1")),
-					"wall": _truthy(n.get("wall")) or _truthy(target),
-				}
+			(
+				fx
+				. append(
+					{
+						"type": "splat",
+						"x": n["x1"],
+						"z": n["z1"],
+						"y": _num(n.get("y1")),
+						"wall": _truthy(n.get("wall")) or _truthy(target),
+					}
+				)
 			)
 			var near_bucket: bool = (
 				not _truthy(target)
@@ -486,13 +517,16 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 				break
 	# 5) 유나 시선
 	s = JS.with_(s, {"time": float(s["time"]) + dt})
-	s = JS.with_(
-		s,
-		{
-			"switchOff": maxf(0.0, _num(s.get("switchOff")) - dt),
-			"lightOn": maxf(0.0, _num(s.get("lightOn")) - dt),
-			"lightCool": maxf(0.0, _num(s.get("lightCool")) - dt),
-		}
+	s = (
+		JS
+		. with_(
+			s,
+			{
+				"switchOff": maxf(0.0, _num(s.get("switchOff")) - dt),
+				"lightOn": maxf(0.0, _num(s.get("lightOn")) - dt),
+				"lightCool": maxf(0.0, _num(s.get("lightCool")) - dt),
+			}
+		)
 	)
 	var n_gifts: int = (CH1_START["items"] as Array).size()
 	if not s["complete"] and not _truthy(s["yunaAway"]) and not _truthy(s["caughtPause"]) and (s["placed"] as Array).size() == n_gifts:
@@ -504,8 +538,11 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 			s = JS.with_(s, {"yunaAway": YUNA_AWAY, "peer": 0})
 	# 5-0) 현관 센서등
 	if (
-		not s["complete"] and not _truthy(s["yunaAway"]) and not _truthy(s["peer"])
-		and not _truthy(s["switchOff"]) and not _truthy(s["lightCool"])
+		not s["complete"]
+		and not _truthy(s["yunaAway"])
+		and not _truthy(s["peer"])
+		and not _truthy(s["switchOff"])
+		and not _truthy(s["lightCool"])
 	):
 		for p: Dictionary in s["players"]:
 			if p["connected"] and DataCh1.in_yunas_yard(p) and near_sensor(p):
@@ -543,9 +580,7 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 				if focus == "doorbell":
 					watched = t < float(PEER["sideT"])
 				else:
-					var edge: float = (
-						float(BUCKET["t"]) - float(BUCKET["snowRadius"]) if focus == "bucket" else float(PEER["sideT"])
-					)
+					var edge: float = float(BUCKET["t"]) - float(BUCKET["snowRadius"]) if focus == "bucket" else float(PEER["sideT"])
 					watched = t > edge
 				if p["connected"] and p["moving"] and watched and not hidden_from_window(p):
 					caught.append(p["id"])

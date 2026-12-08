@@ -20,10 +20,6 @@ static func step_player(p: Dictionary, move: Dictionary, dt_sec: float, world: D
 			return q
 		return p
 	var nxt: Dictionary = Collision.move_circle(
-		XZ.of(p["x"], p["z"]),
-		XZ.of(dx * ELF_SPEED * dt_sec, dz * ELF_SPEED * dt_sec),
-		ELF_RADIUS,
-		world["colliders"],
-		world["bounds"]
+		XZ.of(p["x"], p["z"]), XZ.of(dx * ELF_SPEED * dt_sec, dz * ELF_SPEED * dt_sec), ELF_RADIUS, world["colliders"], world["bounds"]
 	)
 	return {"x": nxt["x"], "z": nxt["z"], "facing": atan2(dx, dz), "moving": true}

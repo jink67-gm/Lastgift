@@ -67,6 +67,7 @@ func test_framing_examples() -> void:
 
 # ── 정답 기록 대조 ──
 
+
 func test_parity_screen() -> void:
 	for c: Dictionary in fixture("base")["screen"]:
 		var s: Dictionary = c["s"]

@@ -32,9 +32,7 @@ static var LAYOUTS: Dictionary = GameData.get_value("data_sewingLayouts", "SEWIN
 static var BOX_TOP: float = float(DataCh2.CH2["climbBox"]["h"])
 const VAULT_Y: float = 1.08
 ## 작업실이 확정된 뒤 다시 들어온 요정이 설 안전 위치(웹판 WORKSHOP_SAFE)
-const WORKSHOP_SAFE: Array[Dictionary] = [
-	{"x": -0.8, "z": -3.2}, {"x": 0.8, "z": -3.2}, {"x": -0.8, "z": -4.6}, {"x": 0.8, "z": -4.6}
-]
+const WORKSHOP_SAFE: Array[Dictionary] = [{"x": -0.8, "z": -3.2}, {"x": 0.8, "z": -3.2}, {"x": -0.8, "z": -4.6}, {"x": 0.8, "z": -4.6}]
 
 # ── 기하 ────────────────────────────────────────────────
 
@@ -83,15 +81,18 @@ static func create_sewing(player_ids: Array, layout: String = "ch2") -> Dictiona
 		var sp: Dictionary = spawns[i % spawns.size()]
 		var p: Dictionary = {"id": ids[i]}
 		p.merge(sp, true)
-		p.merge(
-			{
-				"facing": PI,
-				"moving": false,
-				"stamina": STAMINA_MAX,
-				"holding": null,
-				"connected": true,
-			},
-			true
+		(
+			p
+			. merge(
+				{
+					"facing": PI,
+					"moving": false,
+					"stamina": STAMINA_MAX,
+					"holding": null,
+					"connected": true,
+				},
+				true
+			)
 		)
 		players.append(p)
 	var crate: Dictionary = (lay["crateStart"] as Dictionary).duplicate()
@@ -523,9 +524,7 @@ static func bench_alignment(s: Dictionary) -> String:
 	if lay.has("spaces") and s["space"] != "workshop":
 		return "blocked"
 	var crate: Dictionary = s["crate"]
-	var away: bool = (
-		not _bench_inside(crate) if _bench_has_inside(s) else _dist(crate, bench) > float(bench["zone"])
-	)
+	var away: bool = not _bench_inside(crate) if _bench_has_inside(s) else _dist(crate, bench) > float(bench["zone"])
 	if away:
 		return "approach"
 	if _angle_diff_mod(crate["yaw"], bench["yaw"], PI) > float(bench["yawTolerance"]):
@@ -654,12 +653,8 @@ static func _move_crate(s: Dictionary, inputs: Dictionary, dt: float) -> Diction
 			if pivot_is0
 			else XZ.of(float(h0["x"]) + float(u0["x"]), float(h0["z"]) + float(u0["z"]))
 		)
-		var tx: float = (
-			float(mover["x"]) - float(pivot["x"]) if pivot_is0 else float(pivot["x"]) - float(mover["x"])
-		)
-		var tz: float = (
-			float(mover["z"]) - float(pivot["z"]) if pivot_is0 else float(pivot["z"]) - float(mover["z"])
-		)
+		var tx: float = float(mover["x"]) - float(pivot["x"]) if pivot_is0 else float(pivot["x"]) - float(mover["x"])
+		var tz: float = float(mover["z"]) - float(pivot["z"]) if pivot_is0 else float(pivot["z"]) - float(mover["z"])
 		var target: float = atan2(tx, tz)
 		var sgn: float = 1.0 if pivot_is0 else -1.0
 		var d: float = JS.angle_delta(target, cyaw)
@@ -694,9 +689,7 @@ static func _move_crate(s: Dictionary, inputs: Dictionary, dt: float) -> Diction
 	]
 	var kk: float = 0.5
 	while kk > 0.05:
-		tries.append(
-			{"x": cx0 + (cx - cx0) * kk, "z": cz0 + (cz - cz0) * kk, "yaw": cyaw + JS.angle_delta(nyaw, cyaw) * kk}
-		)
+		tries.append({"x": cx0 + (cx - cx0) * kk, "z": cz0 + (cz - cz0) * kk, "yaw": cyaw + JS.angle_delta(nyaw, cyaw) * kk})
 		kk /= 2.0
 	for t: Dictionary in tries:
 		if _fits(s, cur, t, carriers):
@@ -719,24 +712,28 @@ static func _done(s: Dictionary, cur: Dictionary, t: Dictionary) -> Dictionary:
 ## 운반자를 손잡이 위치에 붙이고 상자 쪽을 보게 한다
 static func _snap_carriers(s: Dictionary, before: Dictionary) -> Dictionary:
 	var c: Dictionary = s["crate"]
-	var moved: bool = (
-		float(before["x"]) != float(c["x"]) or float(before["z"]) != float(c["z"]) or float(before["yaw"]) != float(c["yaw"])
-	)
+	var moved: bool = float(before["x"]) != float(c["x"]) or float(before["z"]) != float(c["z"]) or float(before["yaw"]) != float(c["yaw"])
 	var players: Array = []
 	for p: Dictionary in s["players"]:
 		if p["holding"] == null:
 			players.append(p)
 			continue
 		var g: Dictionary = grip_pos(c, int(p["holding"]))
-		players.append(
-			JS.with_(
-				p,
-				{
-					"x": g["x"],
-					"z": g["z"],
-					"facing": atan2(float(c["x"]) - float(g["x"]), float(c["z"]) - float(g["z"])),
-					"moving": moved and _dist(p, g) > 1e-6,
-				}
+		(
+			players
+			. append(
+				(
+					JS
+					. with_(
+						p,
+						{
+							"x": g["x"],
+							"z": g["z"],
+							"facing": atan2(float(c["x"]) - float(g["x"]), float(c["z"]) - float(g["z"])),
+							"moving": moved and _dist(p, g) > 1e-6,
+						}
+					)
+				)
 			)
 		)
 	return JS.with_(s, {"players": players})
@@ -816,13 +813,16 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 			var at: Dictionary = brace_spot_pos(s["route"]["box"], b)
 			var brace: Array = (s["route"]["brace"] as Array).duplicate()
 			brace.append(b)
-			s = JS.with_(
-				s,
-				{
-					"route": JS.with_(s["route"], {"brace": brace}),
-					"players":
-					_map_player(s, p["id"], {"x": at["x"], "z": at["z"], "facing": atan2(b["dx"], b["dz"]), "moving": false}),
-				}
+			s = (
+				JS
+				. with_(
+					s,
+					{
+						"route": JS.with_(s["route"], {"brace": brace}),
+						"players":
+						_map_player(s, p["id"], {"x": at["x"], "z": at["z"], "facing": atan2(b["dx"], b["dz"]), "moving": false}),
+					}
+				)
 			)
 			fx.append({"type": "brace", "playerId": p["id"]})
 		elif kind == "search" and s.has("route"):
@@ -848,13 +848,15 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 			fx.append({"type": "keyThrown", "playerId": p["id"]})
 		elif kind == "unlock" and s.has("route"):
 			var lock: Dictionary = DataCh2.CH2["lock"]
-			s = JS.with_(
-				s,
-				{
-					"route": JS.with_(s["route"], {"key": {"at": "lock"}, "unlock": {"id": p["id"], "t": 0.0}}),
-					"players":
-					_map_player(s, p["id"], {"x": lock["x"], "z": lock["standZ"], "facing": 0.0, "moving": false}),
-				}
+			s = (
+				JS
+				. with_(
+					s,
+					{
+						"route": JS.with_(s["route"], {"key": {"at": "lock"}, "unlock": {"id": p["id"], "t": 0.0}}),
+						"players": _map_player(s, p["id"], {"x": lock["x"], "z": lock["standZ"], "facing": 0.0, "moving": false}),
+					}
+				)
 			)
 			fx.append({"type": "unlock", "playerId": p["id"]})
 		elif kind == "latch":
@@ -891,9 +893,7 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 	for p: Dictionary in s["players"]:
 		var bearing: bool = p["holding"] != null and lifted
 		var st: float = p["stamina"]
-		var stamina: float = (
-			maxf(0.0, st - STAMINA_DRAIN * dt) if bearing else minf(STAMINA_MAX, st + STAMINA_REGEN * dt)
-		)
+		var stamina: float = maxf(0.0, st - STAMINA_DRAIN * dt) if bearing else minf(STAMINA_MAX, st + STAMINA_REGEN * dt)
 		players.append(p if stamina == st else JS.with_(p, {"stamina": stamina}))
 	s = JS.with_(s, {"players": players})
 	for p: Dictionary in players:

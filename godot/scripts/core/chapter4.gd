@@ -339,9 +339,7 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 			fx.append({"type": "notYet", "playerId": pid})
 		elif kind == "switch":
 			var first: bool = s["timerAt"] == null
-			s = JS.with_(
-				s, {"switches": JS.with_(s["switches"], {a["id"]: true}), "timerAt": s["time"] if first else s["timerAt"]}
-			)
+			s = JS.with_(s, {"switches": JS.with_(s["switches"], {a["id"]: true}), "timerAt": s["time"] if first else s["timerAt"]})
 			fx.append({"type": "switch", "id": a["id"], "playerId": pid, "first": first})
 			if s["switches"]["A"] and s["switches"]["B"] and not s["complete"]:
 				s = JS.with_(s, {"complete": true})
@@ -403,8 +401,16 @@ static func hold_progress(s: Dictionary, player_id: String) -> Variant:
 
 static func steps_done(s: Dictionary) -> int:
 	var flags: Array = [
-		s["shed"]["open"], s["box"] != null, s["mounds"][BREAK_MOUND], s["cord"]["joined"], s["cord"]["taped"],
-		s["fuse"], s["clear"], s["plugged"], s["found"], s["bulb"],
+		s["shed"]["open"],
+		s["box"] != null,
+		s["mounds"][BREAK_MOUND],
+		s["cord"]["joined"],
+		s["cord"]["taped"],
+		s["fuse"],
+		s["clear"],
+		s["plugged"],
+		s["found"],
+		s["bulb"],
 	]
 	return flags.count(true)
 

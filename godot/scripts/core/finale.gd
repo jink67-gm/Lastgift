@@ -67,7 +67,8 @@ static func create_finale(chapter: Variant, players: Array, globe_holder: Varian
 		"lift": 0,
 		"hold": {},
 		"peeked": [],
-		"craft": {
+		"craft":
+		{
 			"scraps": scraps,
 			"wrap": CRAFT["wrap"] if done else 0,
 			"wrinkle": 0,
@@ -299,14 +300,17 @@ static func _tie(s: Dictionary, fx: Array, neat: bool, by: Variant) -> Dictionar
 	var p: Dictionary = JS.find_by(s["players"], "id", by)
 	if p.is_empty():
 		p = s["players"][0]
-	s = JS.with_(
-		s,
-		{
-			"craft": JS.with_(s["craft"], {"bow": "neat" if neat else "lopsided"}),
-			"opened": true,
-			"opener": p["id"],
-			"globe": {"holder": p["id"], "x": p["x"], "z": p["z"]},
-		}
+	s = (
+		JS
+		. with_(
+			s,
+			{
+				"craft": JS.with_(s["craft"], {"bow": "neat" if neat else "lopsided"}),
+				"opened": true,
+				"opener": p["id"],
+				"globe": {"holder": p["id"], "x": p["x"], "z": p["z"]},
+			}
+		)
 	)
 	s = _stop_kind(s, null, fx)
 	fx.append({"type": "tied", "neat": neat})
@@ -519,7 +523,9 @@ static func leave(s: Dictionary, player_id: String) -> Dictionary:
 	for i: Dictionary in s["items"]:
 		if i["carriedBy"] == player_id:
 			items.append(
-				JS.with_(i, {"carriedBy": null, "x": me["x"] if not me.is_empty() else i["x"], "z": me["z"] if not me.is_empty() else i["z"]})
+				JS.with_(
+					i, {"carriedBy": null, "x": me["x"] if not me.is_empty() else i["x"], "z": me["z"] if not me.is_empty() else i["z"]}
+				)
 			)
 		else:
 			items.append(i)
@@ -529,4 +535,6 @@ static func leave(s: Dictionary, player_id: String) -> Dictionary:
 	var sc: Dictionary = s["craft"]["scraps"]
 	for k: Variant in sc:
 		scraps[k] = "bag" if sc[k] == player_id else sc[k]
-	return JS.with_(s, {"players": players, "globe": globe, "items": items, "hold": hold, "craft": JS.with_(s["craft"], {"scraps": scraps})})
+	return JS.with_(
+		s, {"players": players, "globe": globe, "items": items, "hold": hold, "craft": JS.with_(s["craft"], {"scraps": scraps})}
+	)

@@ -81,10 +81,7 @@ static func in_entry_crawl(p: Dictionary) -> bool:
 	if s < float(g["s"]) or s > float(n["s"]):
 		return false
 	var u: float = (s - float(g["s"])) / (float(n["s"]) - float(g["s"]))
-	return (
-		t >= float(g["t0"]) + (float(n["t0"]) - float(g["t0"])) * u
-		and t <= float(g["t1"]) + (float(n["t1"]) - float(g["t1"])) * u
-	)
+	return t >= float(g["t0"]) + (float(n["t0"]) - float(g["t0"])) * u and t <= float(g["t1"]) + (float(n["t1"]) - float(g["t1"])) * u
 
 
 static func in_porch(p: Dictionary) -> bool:

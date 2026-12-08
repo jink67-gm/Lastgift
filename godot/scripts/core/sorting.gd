@@ -37,33 +37,39 @@ static var DOTO: Dictionary = CH0["dotoFix"]
 static func create_sorting(player_ids: Array) -> Dictionary:
 	var items: Array = []
 	for g: Dictionary in SORT_GIFTS:
-		items.append(
-			{
-				"id": g["id"],
-				"x": g["x"],
-				"z": g["z"],
-				"light": g["light"],
-				"carriedBy": null,
-				"dest": g["dest"],
-				"homeX": g["x"],
-				"homeZ": g["z"],
-				"sorted": false,
-			}
+		(
+			items
+			. append(
+				{
+					"id": g["id"],
+					"x": g["x"],
+					"z": g["z"],
+					"light": g["light"],
+					"carriedBy": null,
+					"dest": g["dest"],
+					"homeX": g["x"],
+					"homeZ": g["z"],
+					"sorted": false,
+				}
+			)
 		)
 	for q: Dictionary in PARTS:
-		items.append(
-			{
-				"id": q["id"],
-				"x": q["x"],
-				"z": q["z"],
-				"light": true,
-				"carriedBy": null,
-				"dest": "sleigh",
-				"part": q["kind"],
-				"homeX": q["x"],
-				"homeZ": q["z"],
-				"sorted": false,
-			}
+		(
+			items
+			. append(
+				{
+					"id": q["id"],
+					"x": q["x"],
+					"z": q["z"],
+					"light": true,
+					"carriedBy": null,
+					"dest": "sleigh",
+					"part": q["kind"],
+					"homeX": q["x"],
+					"homeZ": q["z"],
+					"sorted": false,
+				}
+			)
 		)
 	var rudolphs: Array = []
 	for id: String in RUDOLPH_IDS:
@@ -348,9 +354,7 @@ static func _apply_ice(before: Dictionary, s: Dictionary, dt: float) -> Dictiona
 		if not p["connected"] or p["holding"] != null or not on_ice(b):
 			players.append(p)
 			continue
-		var want: Dictionary = {
-			"vx": (float(p["x"]) - float(b["x"])) / dt, "vz": (float(p["z"]) - float(b["z"])) / dt
-		}
+		var want: Dictionary = {"vx": (float(p["x"]) - float(b["x"])) / dt, "vz": (float(p["z"]) - float(b["z"])) / dt}
 		var v0: Dictionary = before["slide"].get(p["id"], want)
 		var k: float = 1.0 - exp(-dt * 1.6)
 		var vx: float = float(v0["vx"]) + (float(want["vx"]) - float(v0["vx"])) * k
@@ -452,9 +456,7 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 		var has_inp: bool = inputs.has(pid) and inputs[pid] != null
 		var inp: Dictionary = inputs[pid] if has_inp else {}
 		sew_inputs[pid] = (
-			JS.with_(inp, {"actionDown": false})
-			if has_inp
-			else {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
+			JS.with_(inp, {"actionDown": false}) if has_inp else {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
 		)
 		var held_now: bool = inp.get("actionHeld", false) == true
 		var down_now: bool = inp.get("actionDown", false) == true
@@ -556,7 +558,10 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 			var crate: Dictionary = JS.with_(c, {"x": RUG_CRATE["x"], "z": RUG_CRATE["z"], "yaw": float(RUG_CRATE["yaw"]) + flip})
 			s = JS.with_(
 				s,
-				{"crateSorted": true, "sewing": JS.with_(s["sewing"], {"crate": crate, "players": _push_out(s["sewing"]["players"], crate)})}
+				{
+					"crateSorted": true,
+					"sewing": JS.with_(s["sewing"], {"crate": crate, "players": _push_out(s["sewing"]["players"], crate)})
+				}
 			)
 			fx.append({"type": "sorted", "itemId": "sewing", "dest": "tailor", "from": {"x": c["x"], "z": c["z"], "yaw": c["yaw"]}})
 
@@ -654,13 +659,19 @@ static func _push_out(players: Array, crate: Dictionary) -> Array:
 			qa = signf(a if a != 0.0 else 1.0) * (ha + 0.4)
 		else:
 			qb = signf(b if b != 0.0 else 1.0) * (hb + 0.4)
-		out.append(
-			JS.with_(
-				p,
-				{
-					"x": float(crate["x"]) + float(ax["x"]) * qa + float(bx["x"]) * qb,
-					"z": float(crate["z"]) + float(ax["z"]) * qa + float(bx["z"]) * qb,
-				}
+		(
+			out
+			. append(
+				(
+					JS
+					. with_(
+						p,
+						{
+							"x": float(crate["x"]) + float(ax["x"]) * qa + float(bx["x"]) * qb,
+							"z": float(crate["z"]) + float(ax["z"]) * qa + float(bx["z"]) * qb,
+						}
+					)
+				)
 			)
 		)
 	return out
@@ -678,13 +689,16 @@ static func drop_all_of(s: Dictionary, player_id: String) -> Dictionary:
 	var items: Array = []
 	for i: Dictionary in s["items"]:
 		items.append(JS.with_(i, {"carriedBy": null, "x": i["homeX"], "z": i["homeZ"]}) if i["carriedBy"] == player_id else i)
-	return JS.with_(
-		s,
-		{
-			"charge": _without(s["charge"], player_id),
-			"aim": _without(s["aim"], player_id),
-			"rudolphs": rudolphs,
-			"snowballs": sb,
-			"items": items,
-		}
+	return (
+		JS
+		. with_(
+			s,
+			{
+				"charge": _without(s["charge"], player_id),
+				"aim": _without(s["aim"], player_id),
+				"rudolphs": rudolphs,
+				"snowballs": sb,
+				"items": items,
+			}
+		)
 	)

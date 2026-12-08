@@ -25,19 +25,33 @@ static func _start_players(ids: Array, prev: Array = []) -> Array:
 	for i: int in ids.size():
 		var sp: Dictionary = spawns[i % spawns.size()]
 		var was: Dictionary = JS.find_by(prev, "id", ids[i])
-		out.append(
-			{
-				"id": ids[i], "x": sp["x"], "z": sp["z"], "facing": PI + PI / 4.0, "moving": false,
-				"connected": was["connected"] if not was.is_empty() else true, "handUp": false,
-			}
+		(
+			out
+			. append(
+				{
+					"id": ids[i],
+					"x": sp["x"],
+					"z": sp["z"],
+					"facing": PI + PI / 4.0,
+					"moving": false,
+					"connected": was["connected"] if not was.is_empty() else true,
+					"handUp": false,
+				}
+			)
 		)
 	return out
 
 
 static func _sleeping_kongi() -> Dictionary:
 	return {
-		"x": KONGI_DEN["x"], "z": KONGI_DEN["z"], "facing": PI / 4.0, "mode": "sleep",
-		"left": 0, "biting": null, "spin": 0, "moving": false,
+		"x": KONGI_DEN["x"],
+		"z": KONGI_DEN["z"],
+		"facing": PI / 4.0,
+		"mode": "sleep",
+		"left": 0,
+		"biting": null,
+		"spin": 0,
+		"moving": false,
 	}
 
 
@@ -47,8 +61,14 @@ static func _start_ball() -> Dictionary:
 
 static func create_chapter3(player_ids: Array, seed: float = 1.0) -> Dictionary:
 	return {
-		"players": _start_players(player_ids), "ball": _start_ball(), "kongi": _sleeping_kongi(),
-		"time": 0, "seed": seed, "complete": false, "passes": 0, "restarts": 0,
+		"players": _start_players(player_ids),
+		"ball": _start_ball(),
+		"kongi": _sleeping_kongi(),
+		"time": 0,
+		"seed": seed,
+		"complete": false,
+		"passes": 0,
+		"restarts": 0,
 	}
 
 
@@ -106,19 +126,28 @@ static func _finish(s: Dictionary, fx: Array) -> Dictionary:
 		e["playerId"] = s["ball"]["carriedBy"]
 	fx.append(e)
 	var k: Dictionary = s["kongi"]
-	return JS.with_(
-		s,
-		{
-			"complete": true,
-			"ball": {"x": spot["x"], "z": spot["z"], "carriedBy": null, "flight": null},
-			"kongi": JS.with_(
-				k,
-				{
-					"mode": "circle", "biting": null, "left": 0,
-					"spin": atan2(float(k["x"]) - float(spot["x"]), float(k["z"]) - float(spot["z"])),
-				}
-			),
-		}
+	return (
+		JS
+		. with_(
+			s,
+			{
+				"complete": true,
+				"ball": {"x": spot["x"], "z": spot["z"], "carriedBy": null, "flight": null},
+				"kongi":
+				(
+					JS
+					. with_(
+						k,
+						{
+							"mode": "circle",
+							"biting": null,
+							"left": 0,
+							"spin": atan2(float(k["x"]) - float(spot["x"]), float(k["z"]) - float(spot["z"])),
+						}
+					)
+				),
+			}
+		)
 	)
 
 
@@ -145,12 +174,16 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 			var to: Dictionary = JS.find_by(s["players"], "id", a["to"])
 			var dd: float = XZ.dist(me, to)
 			var flight: Dictionary = {
-				"x0": me["x"], "z0": me["z"], "x1": to["x"], "z1": to["z"], "t": 0,
-				"dur": float(PASS["base"]) + float(PASS["per"]) * dd, "from": pid, "to": to["id"],
+				"x0": me["x"],
+				"z0": me["z"],
+				"x1": to["x"],
+				"z1": to["z"],
+				"t": 0,
+				"dur": float(PASS["base"]) + float(PASS["per"]) * dd,
+				"from": pid,
+				"to": to["id"],
 			}
-			s = JS.with_(
-				s, {"passes": int(s["passes"]) + 1, "ball": {"x": me["x"], "z": me["z"], "carriedBy": null, "flight": flight}}
-			)
+			s = JS.with_(s, {"passes": int(s["passes"]) + 1, "ball": {"x": me["x"], "z": me["z"], "carriedBy": null, "flight": flight}})
 			if s["kongi"]["mode"] == "chase":
 				s = JS.with_(s, {"kongi": JS.with_(s["kongi"], {"mode": "look", "left": KONGI["look"], "moving": false})})
 			fx.append({"type": "throw", "playerId": pid, "to": to["id"]})
@@ -182,18 +215,25 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 		)
 		if float(f["t"]) < float(f["dur"]):
 			var k: float = float(f["t"]) / float(f["dur"])
-			s = JS.with_(
-				s,
-				{
-					"ball": JS.with_(
-						b,
-						{
-							"x": float(f["x0"]) + (float(f["x1"]) - float(f["x0"])) * k,
-							"z": float(f["z0"]) + (float(f["z1"]) - float(f["z0"])) * k,
-							"flight": f,
-						}
-					)
-				}
+			s = (
+				JS
+				. with_(
+					s,
+					{
+						"ball":
+						(
+							JS
+							. with_(
+								b,
+								{
+									"x": float(f["x0"]) + (float(f["x1"]) - float(f["x0"])) * k,
+									"z": float(f["z0"]) + (float(f["z1"]) - float(f["z0"])) * k,
+									"flight": f,
+								}
+							)
+						)
+					}
+				)
 			)
 		elif live:
 			s = JS.with_(s, {"ball": {"x": to["x"], "z": to["z"], "carriedBy": to["id"], "flight": null}})
@@ -237,12 +277,16 @@ static func _step_kongi(s: Dictionary, dt: float, fx: Array) -> Dictionary:
 			k = JS.with_(k, {"mode": "chase"})
 			fx.append({"type": "wake"})
 	elif mode == "look":
-		k = JS.with_(
-			k,
-			{
-				"left": float(k["left"]) - dt, "moving": false,
-				"facing": atan2(float(goal["x"]) - float(k["x"]), float(goal["z"]) - float(k["z"])),
-			}
+		k = (
+			JS
+			. with_(
+				k,
+				{
+					"left": float(k["left"]) - dt,
+					"moving": false,
+					"facing": atan2(float(goal["x"]) - float(k["x"]), float(goal["z"]) - float(k["z"])),
+				}
+			)
 		)
 		if float(k["left"]) <= 0.0:
 			k = JS.with_(k, {"mode": "chase"})
@@ -254,37 +298,51 @@ static func _step_kongi(s: Dictionary, dt: float, fx: Array) -> Dictionary:
 		var bite: float = KONGI["bite"]
 		if (not carrier.is_empty() and XZ.dist(k, carrier) <= bite) or (on_ground and XZ.dist(k, goal) <= bite):
 			var who: Variant = carrier["id"] if not carrier.is_empty() else null
-			k = JS.with_(
-				k,
-				{
-					"mode": "tug", "left": KONGI["tugSec"], "biting": who, "moving": false,
-					"facing": atan2(float(goal["x"]) - float(k["x"]), float(goal["z"]) - float(k["z"])),
-				}
+			k = (
+				JS
+				. with_(
+					k,
+					{
+						"mode": "tug",
+						"left": KONGI["tugSec"],
+						"biting": who,
+						"moving": false,
+						"facing": atan2(float(goal["x"]) - float(k["x"]), float(goal["z"]) - float(k["z"])),
+					}
+				)
 			)
 			fx.append({"type": "bite", "playerId": who})
 		else:
 			k = _move_kongi(k, goal, KONGI["speed"], dt, bite * 0.6)
 	elif mode == "tug":
 		var fc: float = k["facing"]
-		k = JS.with_(
-			k,
-			{
-				"left": float(k["left"]) - dt,
-				"x": float(k["x"]) - sin(fc) * 0.35 * dt,
-				"z": float(k["z"]) - cos(fc) * 0.35 * dt,
-			}
+		k = (
+			JS
+			. with_(
+				k,
+				{
+					"left": float(k["left"]) - dt,
+					"x": float(k["x"]) - sin(fc) * 0.35 * dt,
+					"z": float(k["z"]) - cos(fc) * 0.35 * dt,
+				}
+			)
 		)
 		if float(k["left"]) <= 0.0:
 			fx.append({"type": "restart"})
 			var ids: Array = []
 			for q: Dictionary in s["players"]:
 				ids.append(q["id"])
-			return JS.with_(
-				s,
-				{
-					"players": _start_players(ids, s["players"]), "ball": _start_ball(),
-					"kongi": _sleeping_kongi(), "restarts": int(s["restarts"]) + 1,
-				}
+			return (
+				JS
+				. with_(
+					s,
+					{
+						"players": _start_players(ids, s["players"]),
+						"ball": _start_ball(),
+						"kongi": _sleeping_kongi(),
+						"restarts": int(s["restarts"]) + 1,
+					}
+				)
 			)
 	elif mode == "circle":
 		var cr: float = KONGI["circleR"]

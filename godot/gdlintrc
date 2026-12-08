@@ -1,3 +1,7 @@
 max-line-length: 140
-max-returns: 12
+max-returns: 14
 class-variable-name: '(_?[a-z][a-z0-9]*(_[a-z0-9]+)*|[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)'
+max-file-lines: 1400
+function-name: '(_on_[A-Za-z0-9_]+|_?[a-z][a-z0-9]*(_[a-z0-9]+)*_?)'
+disable:
+- class-definitions-order

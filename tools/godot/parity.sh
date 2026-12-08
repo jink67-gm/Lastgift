@@ -12,3 +12,6 @@ npx vitest run --config tools/godot/vitest.record.config.ts --reporter=dot
 # 콘솔 에러 0건 확인(스크립트 오류·리소스 없음 등)
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error' /tmp/godot-tests.log; then echo '콘솔 에러 있음'; exit 1; fi
 grep -q '실패 0' /tmp/godot-tests.log
+# 1단계 끝: 웹판 시험이 부른 코어 함수는 모두 옮겨져 있어야 한다
+if grep -q '아직 옮기지 않은 함수' /tmp/godot-tests.log; then echo '옮기지 않은 코어 함수 있음'; exit 1; fi
+(cd godot && gdlint scripts tests >/dev/null)

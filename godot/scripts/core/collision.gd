@@ -92,9 +92,7 @@ static func clamp_to_bounds(px: float, pz: float, radius: float, b: Dictionary) 
 
 ## 원을 delta만큼 옮기고 충돌을 풀어 최종 위치를 돌려준다.
 ## 한 번에 반지름의 절반 이상 움직이지 않도록 쪼개서 얇은 충돌체를 뚫지 않게 한다.
-static func move_circle(
-	from: Dictionary, delta: Dictionary, radius: float, colliders: Array, bounds: Dictionary
-) -> Dictionary:
+static func move_circle(from: Dictionary, delta: Dictionary, radius: float, colliders: Array, bounds: Dictionary) -> Dictionary:
 	var dlx: float = delta["x"]
 	var dlz: float = delta["z"]
 	var dist: float = XZ.hypot(dlx, dlz)
@@ -125,9 +123,7 @@ static func move_circle(
 
 static func _rect_of(c: Dictionary) -> Dictionary:
 	if c["kind"] == "box":
-		return {
-			"x": c["x"], "z": c["z"], "ax": [1.0, 0.0], "bx": [0.0, 1.0], "ha": c["hx"], "hb": c["hz"]
-		}
+		return {"x": c["x"], "z": c["z"], "ax": [1.0, 0.0], "bx": [0.0, 1.0], "ha": c["hx"], "hb": c["hz"]}
 	var yaw: float = c["yaw"]
 	return {
 		"x": c["x"],
@@ -153,14 +149,8 @@ static func _rects_overlap(p: Dictionary, q: Dictionary) -> bool:
 	for axis: Array in [pa, pb, qa, qb]:
 		var nx: float = axis[0]
 		var nz: float = axis[1]
-		var rp: float = (
-			pha * absf(float(pa[0]) * nx + float(pa[1]) * nz)
-			+ phb * absf(float(pb[0]) * nx + float(pb[1]) * nz)
-		)
-		var rq: float = (
-			qha * absf(float(qa[0]) * nx + float(qa[1]) * nz)
-			+ qhb * absf(float(qb[0]) * nx + float(qb[1]) * nz)
-		)
+		var rp: float = pha * absf(float(pa[0]) * nx + float(pa[1]) * nz) + phb * absf(float(pb[0]) * nx + float(pb[1]) * nz)
+		var rq: float = qha * absf(float(qa[0]) * nx + float(qa[1]) * nz) + qhb * absf(float(qb[0]) * nx + float(qb[1]) * nz)
 		if absf(dx * nx + dz * nz) >= rp + rq:
 			return false
 	return true
