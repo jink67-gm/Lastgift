@@ -8,8 +8,8 @@ static var ELF_RADIUS: float = GameData.num("core_player", "ELF_RADIUS")
 static var ELF_SPEED: float = GameData.num("core_player", "ELF_SPEED")
 
 
-static func step_player(p: Dictionary, mx: float, my: float, dt_sec: float, world: Dictionary) -> Dictionary:
-	var dir: Dictionary = ScreenSpace.screen_to_ground(mx, my, world["cameraYaw"])
+static func step_player(p: Dictionary, move: Dictionary, dt_sec: float, world: Dictionary) -> Dictionary:
+	var dir: Dictionary = ScreenSpace.screen_to_ground(move, world["cameraYaw"])
 	var dx: float = dir["x"]
 	var dz: float = dir["z"]
 	var speed: float = XZ.hypot(dx, dz)

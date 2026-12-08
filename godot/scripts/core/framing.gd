@@ -20,7 +20,7 @@ static func base_view_h(aspect: float) -> float:
 
 ## 요정들(과 다음 목표)을 담는 구도 {x, z, viewH}. goal이 비었으면 목표 없음
 static func frame_for(
-	players: Array, goal: Dictionary, aspect: float, yaw: float, pitch: float
+	players: Array, goal: Variant, aspect: float, yaw: float, pitch: float
 ) -> Dictionary:
 	var n: int = maxi(players.size(), 1)
 	var sx_sum: float = 0.0
@@ -30,7 +30,7 @@ static func frame_for(
 		sz_sum += float(p["z"])
 	var x: float = sx_sum / n
 	var z: float = sz_sum / n
-	if not goal.is_empty():
+	if goal != null and not (goal as Dictionary).is_empty():
 		var dx: float = float(goal["x"]) - x
 		var dz: float = float(goal["z"]) - z
 		var d: float = XZ.hypot(dx, dz)

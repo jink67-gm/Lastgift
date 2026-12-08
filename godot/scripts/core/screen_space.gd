@@ -5,7 +5,9 @@ extends RefCounted
 
 
 ## screen: {x, y}(오른쪽 +, 위쪽 +, 길이 0~1) → 바닥 {x, z}
-static func screen_to_ground(sx_in: float, sy_in: float, camera_yaw: float) -> Dictionary:
+static func screen_to_ground(screen: Dictionary, camera_yaw: float) -> Dictionary:
+	var sx_in: float = screen["x"]
+	var sy_in: float = screen["y"]
 	var n: float = XZ.hypot(sx_in, sy_in)
 	if n == 0.0:
 		return XZ.of(0.0, 0.0)

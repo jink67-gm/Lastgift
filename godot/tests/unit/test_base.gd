@@ -6,13 +6,13 @@ const YAW: float = PI / 4.0
 
 
 func test_screen_to_ground_examples() -> void:
-	close_deep(ScreenSpace.screen_to_ground(0.0, 0.0, 0.0), XZ.of(0.0, 0.0), "멈춤")
-	close_deep(ScreenSpace.screen_to_ground(0.0, 1.0, 0.0), XZ.of(0.0, -1.0), "위", 1e-6)
-	close_deep(ScreenSpace.screen_to_ground(1.0, 0.0, 0.0), XZ.of(1.0, 0.0), "오른쪽", 1e-6)
-	close_deep(ScreenSpace.screen_to_ground(0.0, 1.0, YAW), XZ.of(-sin(YAW), -cos(YAW)), "45°", 1e-6)
-	var d: Dictionary = ScreenSpace.screen_to_ground(1.0, 1.0, YAW)
+	close_deep(ScreenSpace.screen_to_ground({"x": 0.0, "y": 0.0}, 0.0), XZ.of(0.0, 0.0), "멈춤")
+	close_deep(ScreenSpace.screen_to_ground({"x": 0.0, "y": 1.0}, 0.0), XZ.of(0.0, -1.0), "위", 1e-6)
+	close_deep(ScreenSpace.screen_to_ground({"x": 1.0, "y": 0.0}, 0.0), XZ.of(1.0, 0.0), "오른쪽", 1e-6)
+	close_deep(ScreenSpace.screen_to_ground({"x": 0.0, "y": 1.0}, YAW), XZ.of(-sin(YAW), -cos(YAW)), "45°", 1e-6)
+	var d: Dictionary = ScreenSpace.screen_to_ground({"x": 1.0, "y": 1.0}, YAW)
 	near(XZ.hypot(d["x"], d["z"]), 1.0, "대각선", 6)
-	var h: Dictionary = ScreenSpace.screen_to_ground(0.5, 0.0, 1.1)
+	var h: Dictionary = ScreenSpace.screen_to_ground({"x": 0.5, "y": 0.0}, 1.1)
 	near(XZ.hypot(h["x"], h["z"]), 0.5, "반 속도", 6)
 
 
@@ -35,12 +35,12 @@ func test_step_player_examples() -> void:
 	var world: Dictionary = {"colliders": [], "bounds": BIG, "cameraYaw": 0.0}
 	var p: Dictionary = {"x": 0.0, "z": 0.0, "facing": 0.0, "moving": false}
 	for i: int in 60:
-		p = Player.step_player(p, 1.0, 0.0, 1.0 / 60.0, world)
+		p = Player.step_player(p, {"x": 1.0, "y": 0.0}, 1.0 / 60.0, world)
 	near(p["x"], Player.ELF_SPEED, "1초", 5)
 	eq(p["moving"], true)
-	var s: Dictionary = Player.step_player({"x": 0.0, "z": 0.0, "facing": 0.0, "moving": false}, 1.0, 0.0, 1.0 / 60.0, world)
+	var s: Dictionary = Player.step_player({"x": 0.0, "z": 0.0, "facing": 0.0, "moving": false}, {"x": 1.0, "y": 0.0}, 1.0 / 60.0, world)
 	var f: float = s["facing"]
-	s = Player.step_player(s, 0.0, 0.0, 1.0 / 60.0, world)
+	s = Player.step_player(s, {"x": 0.0, "y": 0.0}, 1.0 / 60.0, world)
 	eq(s["moving"], false)
 	eq(s["facing"], f)
 
@@ -70,7 +70,7 @@ func test_framing_examples() -> void:
 func test_parity_screen() -> void:
 	for c: Dictionary in fixture("base")["screen"]:
 		var s: Dictionary = c["s"]
-		var g: Dictionary = ScreenSpace.screen_to_ground(s["x"], s["y"], c["yaw"])
+		var g: Dictionary = ScreenSpace.screen_to_ground({"x": s["x"], "y": s["y"]}, c["yaw"])
 		if not close_deep(g, c["g"], "g"):
 			return
 		if not close_deep(ScreenSpace.ground_to_screen(g, c["yaw"]), c["back"], "back"):
@@ -111,8 +111,8 @@ func test_parity_walk_plaza_30s() -> void:
 	var b: Dictionary = {"x": float(sp["x"]) - 1.5, "z": sp["z"], "facing": 0.0, "moving": false}
 	var t: int = 0
 	for c: Dictionary in fixture("base")["walk"]:
-		a = Player.step_player(a, c["ia"]["x"], c["ia"]["y"], 1.0 / 60.0, world)
-		b = Player.step_player(b, c["ib"]["x"], c["ib"]["y"], 1.0 / 60.0, world)
+		a = Player.step_player(a, {"x": c["ia"]["x"], "y": c["ia"]["y"]}, 1.0 / 60.0, world)
+		b = Player.step_player(b, {"x": c["ib"]["x"], "y": c["ib"]["y"]}, 1.0 / 60.0, world)
 		if not close_deep(a, c["a"], "틱 %d 1P" % t) or not close_deep(b, c["b"], "틱 %d 2P" % t):
 			return
 		t += 1
