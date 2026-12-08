@@ -48,7 +48,8 @@ func test_recorded_calls_match_web() -> void:
 		var script: GDScript = _script_of(cls) if cls != "" else null
 		var recs: Array = JSON.parse_string(FileAccess.get_file_as_string(DIR + "/" + f))
 		for r: Dictionary in recs:
-			var method: String = String(r["fn"]).to_snake_case()
+			# createChapter1 → create_chapter1(Godot to_snake_case는 create_chapter_1을 만든다)
+			var method: String = _DIGIT.sub(String(r["fn"]).to_snake_case(), "$1", true)
 			if script == null or not _has_static(script, method):
 				var k: String = "%s.%s" % [mod, r["fn"]]
 				missing[k] = missing.get(k, 0) + 1
@@ -63,6 +64,9 @@ func test_recorded_calls_match_web() -> void:
 		var keys: Array = missing.keys()
 		keys.sort()
 		print("    아직 옮기지 않은 함수 %d종: %s" % [keys.size(), ", ".join(PackedStringArray(keys))])
+
+
+static var _DIGIT: RegEx = RegEx.create_from_string("_(\\d)")
 
 
 static func _has_static(script: GDScript, method: String) -> bool:
