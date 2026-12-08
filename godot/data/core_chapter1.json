@@ -1,0 +1,41 @@
+{
+ "CAMERA_YAW": 0.7853981633974483,
+ "TARGETS": [
+  {
+   "id": "doorbell",
+   "s": 59.4,
+   "t": 1.68,
+   "y": 3.44625,
+   "r": 1.1
+  },
+  {
+   "id": "bucket",
+   "s": 52,
+   "t": 12,
+   "y": 0.65,
+   "r": 1.25,
+   "snowRadius": 3
+  },
+  {
+   "id": "window",
+   "s": 59.42,
+   "t": 3.86,
+   "y": 4.175,
+   "r": 1.5
+  }
+ ],
+ "YUNA_AWAY": 9.5,
+ "DOOR_GRACE": 0.4,
+ "CAUGHT_PAUSE": 1.6,
+ "GAZE": {
+  "awayMin": 4.2,
+  "awayRand": 2.2,
+  "turn": 1,
+  "lookMin": 2.6,
+  "lookRand": 1,
+  "back": 0.6
+ },
+ "CROUCH_SPEED": 0.5,
+ "LOOK_GRACE": 0.3,
+ "SNOW_REACH": 0.9
+}

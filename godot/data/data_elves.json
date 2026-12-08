@@ -1,0 +1,28 @@
+{
+ "ELF_LOOKS": [
+  {
+   "slot": 0,
+   "hat": "#d23a3a",
+   "pattern": "stripes",
+   "accent": "#ffffff"
+  },
+  {
+   "slot": 1,
+   "hat": "#2f6fd0",
+   "pattern": "dots",
+   "accent": "#ffffff"
+  },
+  {
+   "slot": 2,
+   "hat": "#2f9a4a",
+   "pattern": "stars",
+   "accent": "#fff3a8"
+  },
+  {
+   "slot": 3,
+   "hat": "#e0b021",
+   "pattern": "checks",
+   "accent": "#5a3b12"
+  }
+ ]
+}

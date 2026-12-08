@@ -1,0 +1,51 @@
+{
+ "RUN_MS": 1800000,
+ "CHAPTERS": [
+  {
+   "id": 0,
+   "floorMs": 180000,
+   "memory": null,
+   "lightResetKeys": []
+  },
+  {
+   "id": 1,
+   "floorMs": 300000,
+   "memory": 1,
+   "lightResetKeys": []
+  },
+  {
+   "id": 2,
+   "floorMs": 300000,
+   "memory": 2,
+   "lightResetKeys": []
+  },
+  {
+   "id": 3,
+   "floorMs": 300000,
+   "memory": 3,
+   "lightResetKeys": []
+  },
+  {
+   "id": 4,
+   "floorMs": 300000,
+   "memory": 4,
+   "lightResetKeys": [
+    "switchA",
+    "switchB",
+    "switchTimerAt"
+   ]
+  },
+  {
+   "id": 5,
+   "floorMs": 120000,
+   "memory": null,
+   "lightResetKeys": []
+  },
+  {
+   "id": 6,
+   "floorMs": 180000,
+   "memory": null,
+   "lightResetKeys": []
+  }
+ ]
+}

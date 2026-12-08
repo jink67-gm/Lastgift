@@ -1,0 +1,11 @@
+{
+ "FRAMING": {
+  "baseH": 9.5,
+  "minWidth": 8,
+  "maxH": 15,
+  "margin": 2.4,
+  "lead": 0.3,
+  "leadMax": 3.5,
+  "dead": 0.8
+ }
+}

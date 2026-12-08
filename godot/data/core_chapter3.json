@@ -1,0 +1,20 @@
+{
+ "CAMERA_YAW": 0.7853981633974483,
+ "PASS": {
+  "min": 0.8,
+  "max": 9.5,
+  "base": 0.5,
+  "per": 0.04
+ },
+ "CARRY_SPEED": 0.85,
+ "KONGI": {
+  "speed": 3,
+  "wake": 8,
+  "bite": 0.7,
+  "look": 0.5,
+  "tugSec": 1.6,
+  "circleR": 1.1,
+  "radius": 0.32
+ },
+ "CH3_ELF_RADIUS": 0.35
+}

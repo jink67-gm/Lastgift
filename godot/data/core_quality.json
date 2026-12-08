@@ -1,0 +1,7 @@
+{
+ "AUTO_QUALITY": {
+  "warmupSec": 2,
+  "windowSec": 3,
+  "minFps": 24
+ }
+}

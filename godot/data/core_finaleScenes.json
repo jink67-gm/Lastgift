@@ -1,0 +1,185 @@
+{
+ "CH5_ARRIVE": {
+  "tug": [
+   0,
+   2.6
+  ],
+  "drop": 2.6,
+  "look": [
+   3,
+   5.4
+  ],
+  "arrive": [
+   2.2,
+   6.4
+  ],
+  "wave": [
+   5.6,
+   7.4
+  ],
+  "end": 8
+ },
+ "CH5_SNAP": {
+  "card": [
+   0.2,
+   3.2
+  ],
+  "handout": [
+   0.6,
+   4.4
+  ],
+  "toSleigh": [
+   4.4,
+   6.4
+  ],
+  "end": 6.6
+ },
+ "CH5_STOCKING": {
+  "close": [
+   0,
+   1.2
+  ],
+  "lift": [
+   1,
+   2
+  ],
+  "peek": [
+   2,
+   3.5
+  ],
+  "shake": [
+   3.5,
+   5.3
+  ],
+  "eyes": [
+   5.3,
+   6.7
+  ],
+  "santa": [
+   6.7,
+   8.3
+  ],
+  "back": [
+   8.3,
+   9.4
+  ],
+  "end": 9.6
+ },
+ "CH5_LIGHTS": {
+  "look": [
+   0,
+   2.2
+  ],
+  "glow": [
+   2.2,
+   3
+  ],
+  "sketchbook": [
+   3,
+   5.6
+  ],
+  "sewing": [
+   5.1,
+   7.3
+  ],
+  "ball": [
+   6.8,
+   9
+  ],
+  "tree": [
+   8.5,
+   10.8
+  ],
+  "merge": [
+   11.2,
+   13.6
+  ],
+  "globe": [
+   13.4,
+   14.4
+  ],
+  "glimpse": [
+   14.6,
+   17
+  ],
+  "stocking": [
+   17,
+   18.6
+  ],
+  "hide": [
+   18.6,
+   20
+  ],
+  "end": 20.4
+ },
+ "CH6_END": {
+  "give": [
+   0,
+   1.6
+  ],
+  "look": [
+   1.6,
+   3.4
+  ],
+  "memories": [
+   {
+    "id": "yuna",
+    "file": "ch6-memory-1-yuna.mp4",
+    "span": [
+     3.4,
+     8.6
+    ]
+   },
+   {
+    "id": "tailor",
+    "file": "ch6-memory-2-tailor.mp4",
+    "span": [
+     8.6,
+     13.8
+    ]
+   },
+   {
+    "id": "kongi",
+    "file": "ch6-memory-3-kongi.mp4",
+    "span": [
+     13.8,
+     19
+    ]
+   },
+   {
+    "id": "tree",
+    "file": "ch6-memory-4-tree.mp4",
+    "span": [
+     19,
+     24.2
+    ]
+   },
+   {
+    "id": "glove",
+    "file": "ch6-memory-5-glove.mp4",
+    "span": [
+     24.2,
+     30.4
+    ]
+   }
+  ],
+  "settle": [
+   30.4,
+   31.6
+  ],
+  "place": [
+   31.6,
+   34
+  ],
+  "boneReveal": 33.6,
+  "bone": [
+   34,
+   36.6
+  ],
+  "thumb": [
+   36.6,
+   40
+  ],
+  "end": 41
+ }
+}

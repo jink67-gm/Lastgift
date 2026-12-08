@@ -1,0 +1,43 @@
+{
+ "PLAZA_GIFTS": [
+  {
+   "id": "sketchbook",
+   "kind": "sketchbook",
+   "x": 5.5,
+   "z": 1.5,
+   "light": true
+  },
+  {
+   "id": "pencils",
+   "kind": "pencils",
+   "x": -2.5,
+   "z": 5,
+   "light": true
+  },
+  {
+   "id": "sewing",
+   "kind": "sewing",
+   "x": -7,
+   "z": 0,
+   "light": false
+  },
+  {
+   "id": "ball",
+   "kind": "ball",
+   "x": 8.5,
+   "z": -2.5,
+   "light": true
+  },
+  {
+   "id": "repair",
+   "kind": "repair",
+   "x": -1.5,
+   "z": -6.5,
+   "light": true
+  }
+ ],
+ "SEWING_SIZE": {
+  "w": 1.6,
+  "d": 0.8
+ }
+}
