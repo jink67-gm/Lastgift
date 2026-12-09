@@ -7,6 +7,11 @@ const DIR: String = "res://tests/unit"
 
 
 func _initialize() -> void:
+	# 뿌리가 장면 트리에 들어간 뒤에 돈다(캐릭터 씬 시험이 월드 좌표를 쓴다)
+	_run_all.call_deferred()
+
+
+func _run_all() -> void:
 	var failed: int = 0
 	var passed: int = 0
 	var files: PackedStringArray = DirAccess.get_files_at(DIR)

@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://dvbjo6ajfe7sy" path="res://assets/models/custom/little-elf.glb" id="1_glb"]
+[ext_resource type="Script" path="res://scripts/view/little_elf_view.gd" id="2_view"]
+
+[node name="LittleElf" instance=ExtResource("1_glb")]
+script = ExtResource("2_view")
+rig_path = NodePath("Elf_Rig")
