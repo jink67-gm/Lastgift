@@ -18,7 +18,7 @@ godot --path godot                              # 실행
 | 0 | 프로젝트 뼈대·InputMap(웹판 키 배치)·키 상태(KeyState)·60Hz 고정 간격·시험 실행기 | 완료 |
 | 1 | 규칙 코어(`src/core`·`src/data`) → GDScript | 완료: 웹판 단위 시험이 부른 코어 함수 기록 13,108건 일치, 옮기지 않은 함수 0 |
 | 2 | 캐릭터 GLB 상속 씬 | 완료: 캐릭터 13명(2장 코트 소녀·재봉사 포함. 루돌프 무리 걷기·빛 끈은 장면 단계에서) |
-| 3 | 배경·소품 GLB + 충돌 데이터 | |
+| 3 | 배경·소품 GLB + 충돌 데이터 | 완료: 소품 25개·통나무집 조립·충돌체 표시(장면에 놓기는 4단계부터) |
 | 4 | 광장 + 0장(카메라 구도) | |
 | 5 | 1~4장 | |
 | 6 | 5·6장·연출·소리 | |
@@ -59,3 +59,11 @@ godot --path godot                              # 실행
 - 도토(`RiggedView`, 후드 모험가 모델): 뼈 크기 바꾸기, 키 1.2·발바닥 원점, 부위별 색, 비행 모자·귀·장화·콧수염·렌치(`RigProps`), 팔 자세·고개 숙이기. 같은 모델로 만들던 미니 요정·산타는 웹판에서도 대체물이라 옮기지 않았다.
 - 2장 수선집 두 사람(`PersonView` role `coat_girl`·`seamstress`, 2026-12-09 받은 에셋, Godot판에만 있음): 자세 표 + 연출용 `clip`(BeforeRepair·SnipThread 등). 받기·손 내밀기·실 끊기·건네기는 한 번, 소매 박기는 되풀이. 재봉사 박기·실 끊기는 앉은 자세. 놀이 중 작업실 배치와 끝 장면 3D는 장면 단계에서 한다(빨간 코트 영상과 함께). 정해진 것(2026-12-09): 소녀는 놀이 중 소매가 긴 상태(clip `BeforeRepair`)로 작업실에 서 있고, 작업실 옷걸이의 코드 빨간 코트는 Godot판 2장에서 뺀다(웹판은 그대로).
 - 시험 `tests/unit/test_characters.gd`, `tests/unit/test_people_animals.gd`. 시험 실행기는 뿌리가 장면 트리에 들어간 뒤(`call_deferred`)에 돈다.
+
+## 3단계: 배경·소품 GLB + 충돌 데이터
+
+- Kenney Holiday Kit 21개(+ `Textures/colormap.png`)와 Tiny Treats 4개(.gltf + .bin + 공용 텍스처)를 `public/models`에서 `godot/assets/models/<출처>/`로 그대로 복사했다.
+- `PropKit`(웹판 `models.ts` 소품 칸 + `kenney.ts`): 웹판 소품 이름 그대로 `clone`·`prop(이름, 배율)`(바닥 원점, 기본 ×2), `build_cabin`(2 × N칸 통나무집: 문·창·모서리·박공·눈 지붕, 안쪽으로 열린 문짝·사람 손 높이 손잡이·문턱, 창·문 불빛, 문 앞 빛 웅덩이, 통나무 색 곱하기), `warm_pool`.
+- 웹판과 다른 점 하나: 박공을 좌우로 뒤집을 때 음수 배율 대신 x를 뒤집은 메시를 만든다(`mirror_x`). GL Compatibility에서 음수 배율 면이 어둡게 나왔다.
+- 충돌 데이터는 1단계에서 옮긴 규칙 데이터(`data_plaza.json` 등의 box·circle·obb·경계)를 그대로 쓴다. `ColliderView`는 그것을 바닥 위 선으로 그려 판정 자리와 화면 자리를 맞춰 보는 개발 도구다.
+- 시험 `tests/unit/test_props.gd`: 소품 25개 바닥·높이, 집 둘레·조각 수·손잡이 높이·화환·색 곱하기·뒤집은 박공, 충돌체 윤곽이 판정(`Collision.push_out`)과 같은 모양인지.
