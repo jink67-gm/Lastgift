@@ -118,7 +118,7 @@ function startLocal(models: Models, opts?: StoryOptions): void {
   run.onEffect((e) => {
     if (e.type === 'retry') sewing = createSewing(PLAYERS);
   });
-  // 장 시작 영상(사용자가 준 그림 애니메이션: 수선집 할머니와 빨간 코트 소매 → 재봉틀 상자를 나르는 요정들).
+  // 장 시작 영상(사용자가 준 그림 애니메이션: 수선집 아주머니와 빨간 코트 소매 → 재봉틀 상자를 나르는 요정들).
   // 이야기 모드는 이 시도에서 2장에 처음 들어올 때만, 시험은 &intro일 때만. 못 틀면 바로 놀이(2장은 대신할 그림책이 없다)
   const wantStory = sto.story ? !sto.introSeen(run.state.runId, 2) && (!params.has('test') || params.has('intro')) : !hadSave && (!params.has('test') || params.has('intro'));
   const noBook = (): Storybook => ({ update: () => true, t: 0, skip() {}, dispose() {} });

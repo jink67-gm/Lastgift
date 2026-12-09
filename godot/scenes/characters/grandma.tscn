@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://dqiqp8ma787eg" path="res://assets/models/custom/grandma.glb" id="1_glb"]
+[ext_resource type="Script" path="res://scripts/view/person_view.gd" id="2_view"]
+
+[node name="Grandma" instance=ExtResource("1_glb")]
+script = ExtResource("2_view")
+rig_path = NodePath("Grandma")
+role = "grandma"

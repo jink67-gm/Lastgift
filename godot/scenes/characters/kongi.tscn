@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://uv5icim30xpr" path="res://assets/models/quaternius/shiba-inu.glb" id="1_glb"]
+[ext_resource type="Script" path="res://scripts/view/dog_view.gd" id="2_view"]
+
+[node name="Kongi" instance=ExtResource("1_glb")]
+script = ExtResource("2_view")
+rig_path = NodePath("RootNode")
+

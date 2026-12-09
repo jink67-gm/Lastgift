@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://mgglo2pja46j" path="res://assets/models/custom/yuna.glb" id="1_glb"]
+[ext_resource type="Script" path="res://scripts/view/yuna_view.gd" id="2_view"]
+
+[node name="Yuna" instance=ExtResource("1_glb")]
+script = ExtResource("2_view")
+rig_path = NodePath("Yuna")
+

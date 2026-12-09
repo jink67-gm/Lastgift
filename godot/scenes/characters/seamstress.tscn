@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://250x60ejcn8i" path="res://assets/models/custom/seamstress.glb" id="1_glb"]
+[ext_resource type="Script" path="res://scripts/view/person_view.gd" id="2_view"]
+
+[node name="Seamstress" instance=ExtResource("1_glb")]
+script = ExtResource("2_view")
+rig_path = NodePath("Seamstress")
+role = "seamstress"

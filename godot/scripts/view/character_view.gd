@@ -21,6 +21,7 @@ var skeleton: Skeleton3D
 var anim: AnimationPlayer
 var shadow: MeshInstance3D
 
+var _meshes: Array[MeshInstance3D] = []
 var _clean_bones: PackedInt32Array = PackedInt32Array()
 var _clean_rot: Array[Quaternion] = []
 var _clean_pos: PackedVector3Array = PackedVector3Array()
@@ -32,6 +33,7 @@ func setup_view() -> void:
 	skeleton = rig.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	anim = find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	_own_animations()
+	meshes()
 
 
 ## 동작을 이 인스턴스 것으로 복사한다(반복 설정이 다른 인스턴스로 번지지 않게). 기본은 반복(웹판 LoopRepeat)
@@ -48,11 +50,12 @@ func _own_animations() -> void:
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 
 
+## 모델에 원래 있던 메시(나중에 붙인 소품·빛은 빼고). 처음 부를 때 모아 둔다
 func meshes() -> Array[MeshInstance3D]:
-	var out: Array[MeshInstance3D] = []
-	for n: Node in rig.find_children("*", "MeshInstance3D", true, false):
-		out.append(n as MeshInstance3D)
-	return out
+	if _meshes.is_empty():
+		for n: Node in rig.find_children("*", "MeshInstance3D", true, false):
+			_meshes.append(n as MeshInstance3D)
+	return _meshes
 
 
 ## 재질을 인스턴스 것으로 복사해 고친다(웹판 metalness = 0 등). roughness < 0이면 그대로.
@@ -73,10 +76,10 @@ func own_materials(metallic: float, roughness: float = -1.0) -> void:
 
 
 ## 발밑 그림자(웹판 CircleGeometry(radius, 24), 땅 위 0.01)
-func add_shadow(radius: float) -> void:
+func add_shadow(radius: float, opacity: float = 0.25, segments: int = 24) -> void:
 	var verts: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
-	var seg: int = 24
+	var seg: int = segments
 	for i: int in seg:
 		var a0: float = TAU * i / seg
 		var a1: float = TAU * (i + 1) / seg
@@ -91,7 +94,7 @@ func add_shadow(radius: float) -> void:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = SHADOW_COLOR
+	mat.albedo_color = Color(SHADOW_COLOR, opacity)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	shadow = MeshInstance3D.new()
 	shadow.name = "Shadow"
@@ -153,12 +156,57 @@ func step_animation(dt: float) -> void:
 		_clean_pos[i] = skeleton.get_bone_pose_position(_clean_bones[i])
 
 
-## 지금 뼈 자세로 피부를 입힌 몸의 경계 상자(space 기준). 웹판 Box3.setFromObject(뼈대 있는 몸)와 같다
-func skinned_bounds(space: Node3D) -> AABB:
+## 뼈를 월드 축(world_axis)으로 angle만큼 더 돌린다(웹판: 월드 방향에 회전을 앞곱해 부모 기준으로 되돌리기)
+func turn_world(b: int, world_axis: Vector3, angle: float) -> void:
+	if b < 0:
+		return
+	var q_parent: Quaternion = skeleton.global_basis.get_rotation_quaternion()
+	var parent: int = skeleton.get_bone_parent(b)
+	if parent >= 0:
+		q_parent = q_parent * skeleton.get_bone_global_pose(parent).basis.get_rotation_quaternion()
+	var a: Vector3 = (q_parent.inverse() * world_axis).normalized()
+	skeleton.set_bone_pose_rotation(b, Quaternion(a, angle) * skeleton.get_bone_pose_rotation(b))
+
+
+## 뼈의 월드 변환(뼈 크기 포함)
+func bone_xform(b: int) -> Transform3D:
+	return skeleton.global_transform * skeleton.get_bone_global_pose(b)
+
+
+## 노드의 월드 변환. 뼈에 붙은 노드(BoneAttachment3D 아래)는 지금 뼈 자세로 바로 계산한다(화면 갱신 전에도 맞게)
+func node_xform(n: Node3D) -> Transform3D:
+	if n is BoneAttachment3D:
+		var ba: BoneAttachment3D = n as BoneAttachment3D
+		var b: int = ba.bone_idx if ba.bone_idx >= 0 else skeleton.find_bone(ba.bone_name)
+		return bone_xform(b)
+	var p: Node = n.get_parent()
+	if p is Node3D and p != get_parent():
+		return node_xform(p as Node3D) * n.transform
+	return n.global_transform
+
+
+## 지금 뼈 자세로 피부를 입힌 몸의 경계 상자(space 기준). 웹판 Box3.setFromObject와 같다:
+## 뼈 없는 메시(칼·뿔)는 형상 상자 여덟 꼭짓점으로 넣는다. pick(mi, 면 번호) → false인 면은 뺀다
+func skinned_bounds(space: Node3D, pick: Callable = Callable()) -> AABB:
 	var lo: Vector3 = Vector3(INF, INF, INF)
 	var hi: Vector3 = Vector3(-INF, -INF, -INF)
-	var to_space: Transform3D = space.global_transform.affine_inverse() * skeleton.global_transform
+	var inv_space: Transform3D = node_xform(space).affine_inverse()
+	var to_space: Transform3D = inv_space * skeleton.global_transform
 	for mi: MeshInstance3D in meshes():
+		if mi.skin == null:
+			if pick.is_valid():
+				var any: bool = false
+				for s: int in mi.mesh.get_surface_count():
+					any = any or pick.call(mi, s)
+				if not any:
+					continue
+			var ab: AABB = mi.mesh.get_aabb()
+			var xf_r: Transform3D = inv_space * node_xform(mi)
+			for c: int in 8:
+				var p_r: Vector3 = xf_r * ab.get_endpoint(c)
+				lo = lo.min(p_r)
+				hi = hi.max(p_r)
+			continue
 		var skin: Skin = mi.skin
 		var xf: Array[Transform3D] = []
 		for i: int in skin.get_bind_count():
@@ -167,6 +215,8 @@ func skinned_bounds(space: Node3D) -> AABB:
 				b = skeleton.find_bone(skin.get_bind_name(i))
 			xf.append(to_space * skeleton.get_bone_global_pose(b) * skin.get_bind_pose(i))
 		for s: int in mi.mesh.get_surface_count():
+			if pick.is_valid() and not pick.call(mi, s):
+				continue
 			var arr: Array = mi.mesh.surface_get_arrays(s)
 			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 			var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
@@ -189,6 +239,53 @@ func clip_done() -> bool:
 		return true
 	var a: Animation = anim.get_animation(anim.current_animation)
 	return anim.current_animation_position >= a.length - 1e-3
+
+
+## 뼈에 붙는 자리(BoneAttachment3D)를 만들거나 있는 것을 쓴다
+func attachment(b: int) -> BoneAttachment3D:
+	var nm: String = "At_%s" % skeleton.get_bone_name(b).replace(".", "_")
+	var ba: BoneAttachment3D = skeleton.get_node_or_null(nm) as BoneAttachment3D
+	if ba == null:
+		ba = BoneAttachment3D.new()
+		ba.name = nm
+		skeleton.add_child(ba)
+		ba.bone_name = skeleton.get_bone_name(b)
+	return ba
+
+
+## 둥근 빛 번짐(가운데 밝고 가장자리로 사라짐, 더하기 섞기, 늘 카메라를 본다). 크기 1 = 지름 1
+static func glow_quad(color: Color, opacity: float) -> MeshInstance3D:
+	var g: Gradient = Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.25, 0.6, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.12), Color(1, 1, 1, 0)])
+	var tex: GradientTexture2D = GradientTexture2D.new()
+	tex.gradient = g
+	tex.width = 64
+	tex.height = 64
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.billboard_keep_scale = true  # 웹판 Sprite: 부모 크기·자기 크기를 따른다
+	mat.albedo_texture = tex
+	mat.albedo_color = Color(color, opacity)
+	var q: QuadMesh = QuadMesh.new()
+	q.size = Vector2.ONE
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 4.0
+	return mi
+
+
+static func glow_set(mi: MeshInstance3D, opacity: float) -> void:
+	var mat: StandardMaterial3D = mi.material_override as StandardMaterial3D
+	mat.albedo_color.a = opacity
 
 
 static func ease_to(k: float, want: float, dt: float, rate: float) -> float:
