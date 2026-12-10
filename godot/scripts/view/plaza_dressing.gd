@@ -206,7 +206,7 @@ static func packed_path_texture(with_cobble: bool) -> ImageTexture:
 			for y: int in h:
 				for x: int in w:
 					var s: Color = stones.get_pixel(x, y)
-					stones.set_pixel(x, y, Color(s.lerp(tint, 0.68), 1.0))
+					stones.set_pixel(x, y, Color(s.lerp(tint, 0.8), 1.0))  # Godot판: 웹판(0.68)보다 옅게. 진하면 눈길에 얼룩처럼 보였다
 		else:
 			stones.fill(Color(C["stone"]))
 		# 3) 돌 자리(가장자리 부드러운 둥근 덩이, 위아래로 이어지게)
@@ -223,7 +223,7 @@ static func packed_path_texture(with_cobble: bool) -> ImageTexture:
 						var t: float = Vector2(x + 0.5 - cx, y + 0.5 - cy - dy).length() / r
 						if t >= 1.0:
 							continue
-						var a: float = lerpf(0.9, 0.6, t / 0.7) if t < 0.7 else lerpf(0.6, 0.0, (t - 0.7) / 0.3)
+						var a: float = lerpf(0.7, 0.45, t / 0.7) if t < 0.7 else lerpf(0.45, 0.0, (t - 0.7) / 0.3)
 						var k: int = y * w + x
 						mask[k] = mask[k] + a * (1.0 - mask[k])
 		# 4) 길 위에 돌(마스크만큼) → 돌 윗면 아래 3 px 그늘(웹판: 검은 마스크를 3 px 올려 35%로 덮기)
@@ -239,7 +239,7 @@ static func packed_path_texture(with_cobble: bool) -> ImageTexture:
 					base = Color(rgb.r, rgb.g, rgb.b, oa)
 				var below: int = y + 3
 				if below < h:
-					var sh: float = 0.35 * mask[below * w + x]
+					var sh: float = 0.18 * mask[below * w + x]
 					base = Color(base.r * (1.0 - sh), base.g * (1.0 - sh), base.b * (1.0 - sh), base.a)
 				img.set_pixel(x, y, base)
 		return Shapes.texture(img))
@@ -277,8 +277,8 @@ static func print_texture() -> ImageTexture:
 			var left: bool = i % 2 == 0
 			var x: float = (10.0 if left else 22.0) + (rnd.next() - 0.5) * 3.0
 			var rot: float = (-0.12 if left else 0.12) + (rnd.next() - 0.5) * 0.2
-			var col: Color = Color8(120, 138, 170)
-			col.a = 0.5 + rnd.next() * 0.3
+			var col: Color = Color8(150, 166, 196)  # Godot판: 옅게(진하면 흙얼룩처럼 보인다)
+			col.a = 0.3 + rnd.next() * 0.2
 			var rx: float = 3.6 + rnd.next() * 0.8
 			var ry: float = 6.2 + rnd.next() * 1.2
 			Shapes.fill_ellipse(img, x, y, rx, ry, col, rot)
@@ -584,7 +584,8 @@ static func in_collect(x: float, z: float, margin: float = 0.0) -> bool:
 static func paving() -> MeshInstance3D:
 	var rnd: Park = Park.new(5)
 	var tones: Array[Color] = []
-	for h: String in ["#ddd8cf", "#d6d0c5", "#e2ded6", "#d3cdc1"]:
+	# Godot판: 웹판(#ddd8cf 등)보다 밝게. 그대로면 눈 위에 회색 얼룩이 뭉친 것처럼 보였다
+	for h: String in ["#ece7de", "#e7e1d6", "#f0ece5", "#e4ded3"]:
 		tones.append(Color(h))  # GL Compatibility는 정점 색을 sRGB로 읽는다(웹판 선형 값과 같은 화면 색)
 	var ring_r: float = float(_data("PLAZA_DRESSING")["ring"]["r"])
 	var patches: Array = []

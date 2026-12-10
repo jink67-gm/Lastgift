@@ -5,7 +5,10 @@
 # 옮긴 것: 광장·거리, 요정 둘(걸음 기울기·발밑 눈가루·손 동작·마법 빛줄기), 선물·부품·재봉틀(손 위·깔개로 미끄러짐·통 튐),
 #   놀거리(눈더미 파기·차양 흔들기·축구공·눈뭉치 힘 모아 던지기·얼음판·트리 종), 루돌프 둘(달래기·빛 끈·고삐),
 #   산타·도토, 모으는 곳 안내 빛·고리들, 화면 흔들림, 구도(처음 광장 전체 → 두 요정 + 다음 목표), 끝 장면(빛길 따라 유나네 거리로).
-# 아직: 프롤로그(불시착 연출), 팀 시간·체크포인트, 체력 막대·교대 표시, 효과음, 터치 단추, 여러 기기.
+# 효과음: Kenney 소리(CC0, scripts/audio/sfx.gd). 사건마다 웹판과 같은 짝.
+# 체력·힘 막대와 교대 표시는 화면 위 2D(scripts/view/stamina_bar.gd·swap_sign.gd).
+# 프롤로그(밤하늘 비행 → 불시착, 30초)는 scenes/prologue0.gd: 도는 동안 이 장면은 판정·그리기를 멈추고, 끝나면 놀이 시작 자리에서 이어진다.
+# 아직: 팀 시간·체크포인트, 터치 단추, 여러 기기.
 # F3: 충돌체 선 켜고 끄기(개발 도구).
 extends Node3D
 
@@ -39,6 +42,12 @@ var elves: Array[LittleElfView] = []
 var rings: Array[MeshInstance3D] = []
 var hand_balls: Array[MeshInstance3D] = []
 var aim_rings: Array[MeshInstance3D] = []
+## 머리 위 2D: 체력·힘 막대, 교대 표시(카메라가 움직인 뒤 화면 자리를 잡는다)
+var hud: CanvasLayer
+var bars: Array[StaminaBar] = []
+var swaps: Array[SwapSign] = []
+var bar_at: Array[Vector3] = []
+var swap_at: Array = []
 var gifts: Dictionary = {}  # id → {v, span, base}
 var crate: Node3D
 var crate_ring: MeshInstance3D
@@ -54,6 +63,7 @@ var markers: Chapter0Props.Markers
 var trail: Chapter0Props.GuideTrail
 var dig_mound: Chapter0Props.DigMound
 var fx: PlayFx
+var sfx: Sfx
 var tracks: SnowTracks
 var snow: Snowfall
 var fader: OcclusionFader
@@ -61,6 +71,11 @@ var plaza: Node3D
 var camera: Camera3D
 var colliders_view: MeshInstance3D
 var hold_tween: GiftModels.HoldTween = GiftModels.HoldTween.new()
+var env: Environment
+var skids: Node3D
+## 처음에 프롤로그를 보여 줄까(시험은 끈다). add_child 전에 정한다
+var with_prologue: bool = true
+var prologue: Prologue0 = null
 
 var cam_target: Vector3 = Vector3(ESTABLISH["x"], 0, ESTABLISH["z"])
 var cam_offset: Vector3
@@ -108,7 +123,7 @@ func _ready() -> void:
 	tracks = SnowTracks.new()
 	add_child(tracks)
 	snow = Snowfall.new()
-	snow.set_count(Quality.snow_count("normal", false))
+	snow.set_count(Quality.snow_count("normal", false) * Snowfall.PLAY_K)
 	add_child(snow)
 	var col: Dictionary = D0["COLLECT"]
 	var mouth: Dictionary = GameData.get_value("data_plaza", "PLAZA_DRESSING")["alleyMouth"]
@@ -138,6 +153,9 @@ func _ready() -> void:
 	_resize()
 	_place_crew()
 	_draw(0.0)
+	if with_prologue:
+		prologue = Prologue0.new(self)
+		add_child(prologue)
 
 
 func _exit_tree() -> void:
@@ -147,7 +165,7 @@ func _exit_tree() -> void:
 
 ## 웹판: 반구광(하늘 #acbfe2) + 달빛 + 짙은 밤하늘(plaza_walk와 같다)
 func _light() -> void:
-	var env: Environment = Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#17243a")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -177,7 +195,8 @@ func _skid_trails() -> void:
 			to.append(g)
 	to.append_array(D0["PARTS"])
 	to.append((D0["CH0"] as Dictionary)["crateStart"])
-	add_child(Chapter0Props.skid_trails(sleigh_at, to))
+	skids = Chapter0Props.skid_trails(sleigh_at, to)
+	add_child(skids)
 
 
 func _ring(color: Color, scale: float) -> MeshInstance3D:
@@ -189,6 +208,9 @@ func _ring(color: Color, scale: float) -> MeshInstance3D:
 
 
 func _build_actors() -> void:
+	hud = CanvasLayer.new()
+	hud.name = "Hud"
+	add_child(hud)
 	var looks: Array = GameData.get_value("data_elves", "ELF_LOOKS")
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
 	for i: int in PLAYERS.size():
@@ -206,6 +228,16 @@ func _build_actors() -> void:
 		var ar: MeshInstance3D = _ring(Color("#ffd84a"), 1.1)
 		ar.name = "AimRing"
 		aim_rings.append(ar)
+		var bar: StaminaBar = StaminaBar.new()
+		bar.visible = false
+		hud.add_child(bar)
+		bars.append(bar)
+		var sw: SwapSign = SwapSign.new()
+		sw.visible = false
+		hud.add_child(sw)
+		swaps.append(sw)
+		bar_at.append(Vector3.ZERO)
+		swap_at.append(null)
 	# 가벼운 선물 넷을 다 모으고 재봉틀만 남으면 재봉틀 둘레에 금빛 고리
 	crate_ring = _ring(GOLD, 2.1)
 	crate = GiftModels.create("sewing")
@@ -238,6 +270,8 @@ func _build_actors() -> void:
 	add_child(patch)
 	fx = PlayFx.new()
 	add_child(fx)
+	sfx = Sfx.new()
+	add_child(sfx)
 	doto_ring = _ring(GOLD, 1.8)
 	# 산타(썰매 앞쪽을 받친다)·도토(썰매 날을 살핀다)
 	santa = (load("res://scenes/characters/santa.tscn") as PackedScene).instantiate()
@@ -325,7 +359,19 @@ func _ease_inputs(src: Dictionary) -> Dictionary:
 	return out
 
 
+## 프롤로그가 끝났다: 놀이 사진기로 돌아와 처음 광장 전체 구도부터
+func _prologue_done() -> void:
+	camera.current = true
+	establish = ESTABLISH["sec"]
+	cam_target = Vector3(ESTABLISH["x"], 0, ESTABLISH["z"])
+	view_h = ESTABLISH["viewH"]
+	snap_camera = true
+	_draw(0.0)
+
+
 func _process(delta: float) -> void:
+	if prologue != null and prologue.running:
+		return
 	var frame: float = minf(delta, 0.25)
 	frame_dt = frame
 	acc += frame
@@ -414,6 +460,7 @@ func _motion(id: String, clip: String, face: Vector3, color: Color, gather: Vari
 
 func _on_event(e: Dictionary) -> void:
 	events.append(e)
+	sfx.play(Sfx.for_event(e))
 	var t: String = e["type"]
 	if t == "pick" or t == "drop":
 		act_at[e["playerId"]] = elapsed
@@ -558,10 +605,12 @@ func _throw(e: Dictionary) -> void:
 	var sec: float = from.distance_to(to) / (float(D0["THROW"]["speed"]) * (0.75 + 0.45 * power))
 	fx.throw_ball(from, to, sec, func() -> void:
 		fx.puff(to.x, to.y, to.z, 20 if tg != null else 12, 2.0 if tg != null else 1.4)
+		sfx.play("thud" if tg != null else "drop")
 		if tg != null:
 			_kick(0.07)
 		if tg == "tree":
 			react["tree"] = elapsed
+			sfx.play("chime")
 			for k: int in 3:
 				fx.puff(randf_range(-1.2, 1.2), 2.6 + k * 0.5, randf_range(-1.2, 1.2), 6, 0.6)
 		elif tg is String:
@@ -640,10 +689,25 @@ func _draw(frame: float) -> void:
 	markers.update(frame)
 	trail.update(float(ending["clock"]) - float(ENDING["trail"]) if not ending.is_empty() else -1.0, elapsed)
 	_draw_camera(frame)
+	_place_hud(frame)
 	tracks.update(elapsed)
 	var vh: float = maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	snow.update(frame, cam_target.x, cam_target.z, camera.size * 1.3, camera.size / vh)
 	fader.update(_guard_points(), -camera.global_basis.z, frame)
+
+
+## 머리 위 막대·교대 표시를 화면 자리에(카메라를 옮긴 뒤)
+func _place_hud(frame: float) -> void:
+	for i: int in bars.size():
+		var bar: StaminaBar = bars[i]
+		var behind: bool = camera.is_position_behind(bar_at[i])
+		if bar.visible and not behind:
+			bar.place(camera.unproject_position(bar_at[i]), frame)
+		var sw: SwapSign = swaps[i]
+		sw.visible = swap_at[i] != null
+		if sw.visible:
+			# 막대 바로 위에 꼬리가 오게(지친 요정을 가리킨다. 웹판은 손잡이 위였는데 머리·막대와 겹쳐 올렸다)
+			sw.place(camera.unproject_position(bar_at[i]) + Vector2(0, -StaminaBar.H / 2.0 - 3.0))
 
 
 ## 요정 하나. 돌려줌: [재봉틀 든 손 높이 합, 든 손 수]
@@ -663,7 +727,7 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 		else:
 			# 손끝에서 대상으로 빛줄기(꾹 누를수록 굵게)
 			var u: float = t / float(mo["dur"])
-			var rate: float = 6.0 + 22.0 * u if mo["hold"] else 22.0
+			var rate: float = 4.0 + 10.0 * u if mo["hold"] else 10.0  # 초당 빛 수(웹판 절반 남짓. 많으면 정신없다)
 			var on: bool = u > 0.08 if mo["hold"] else (u > 0.22 and u < 0.6)
 			var h: Array[Vector3] = e.hands()
 			if on and not h.is_empty():
@@ -683,6 +747,8 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 		rings[i].visible = false
 		hand_balls[i].visible = false
 		aim_rings[i].visible = false
+		bars[i].visible = false
+		swap_at[i] = null
 		return [0.0, 0]
 	# 눈뭉치에 맞으면 통 튀고, 얼음판 위를 걸으면 휘청인다
 	e.position.y = _hop("elf:" + id, 0.25)
@@ -698,6 +764,7 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 			gt["dist"] = 0.0
 			if not _on_ice(p):
 				fx.puff(float(ps["x"]) - sin(ps["yaw"]) * 0.15, 0.04, float(ps["z"]) - cos(ps["yaw"]) * 0.15, 2, 0.45)
+			sfx.play("step")
 	gt["px"] = ps["x"]
 	gt["pz"] = ps["z"]
 	gait[id] = gt
@@ -747,6 +814,17 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 		ar.scale = Vector3.ONE * (0.9 + sin(elapsed * 10.0) * 0.08) * 1.1
 		var hit: bool = path["target"] != null and path["target"] != "wall"
 		(ar.material_override as StandardMaterial3D).albedo_color = Color(Color("#7ee08a") if hit else Color("#ffd84a"), 0.85)
+	# 머리 위 막대: 꾹 누르는 중이면 힘 모으기(마법: 하늘색, 눈뭉치 힘: 노랑), 아니면 체력(들었거나 덜 찼을 때만)
+	bar_at[i] = Vector3(ps["x"], 2.2 * ELF_SCALE, ps["z"])
+	var ch: Dictionary = (sort["charge"] as Dictionary).get(id, {})
+	var tired: bool = Sewing.needs_swap(sort["sewing"], p)
+	if not ch.is_empty():
+		bars[i].set_bar(float(ch["t"]) / float(D0["HOLD"]["sec"]) * 100.0, false, true, FROST)
+	elif am != null:
+		bars[i].set_bar(float(am) * 100.0, false, true, Color("#ffd84a"))
+	else:
+		bars[i].set_bar(float(p["stamina"]), tired, p["holding"] != null or float(p["stamina"]) < 100.0)
+	swap_at[i] = true if tired else null
 	# 대상 고리: 지금 행동하면 무엇을 하는지
 	var a: Dictionary = Sorting.plan_action(sort, id)
 	var at: Variant = null

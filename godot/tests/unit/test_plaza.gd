@@ -210,7 +210,7 @@ func test_snow_tracks() -> void:
 	t.free()
 
 
-## 눈 내림: 수는 0~600, 눈송이는 화면 중심 상자 안에 머문다, 크기는 최대 16 px
+## 눈 내림: 수는 0~600, 눈송이는 화면 중심 상자 안에 고르게 머문다, 크기는 최대 12 px
 func test_snowfall() -> void:
 	var s: Snowfall = Snowfall.new()
 	s.set_count(9999)
@@ -225,8 +225,14 @@ func test_snowfall() -> void:
 		if absf(p.x - 100.0) > 15.6 or absf(p.z + 50.0) > 15.6 or p.y < 0.0 or p.y > Snowfall.ORTHO_TOP:
 			inside = false
 	truthy(inside, "상자 안")
+	# 고르게: 상자를 넷으로 나눈 칸마다 눈송이 수가 비슷하다(접혀서 한쪽만 촘촘하지 않다)
+	var quad: Array[int] = [0, 0, 0, 0]
+	for i: int in s.count():
+		var p: Vector3 = s.pos[i]
+		quad[(1 if p.x > 100.0 else 0) + (2 if p.z > -50.0 else 0)] += 1
+	truthy(quad.min() > s.count() / 4.0 * 0.7, "고르게 %s" % [quad])
 	var w: float = s.size_m[0]
-	truthy(w <= 16.0 * 0.02 + 1e-5 and w >= 7.0 * 0.6 * 0.02 - 1e-5, "눈송이 크기 %.4f" % w)
+	truthy(w <= 12.0 * 0.02 + 1e-5 and w >= 5.0 * 0.7 * 0.02 - 1e-5, "눈송이 크기 %.4f" % w)
 	s.set_count(0)
 	eq(s.visible, false, "0이면 끔")
 	s.free()

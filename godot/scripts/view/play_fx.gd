@@ -1,5 +1,7 @@
 # 0장 놀거리 효과(웹판 src/scene/ch0Play.ts createPlayFx): 눈가루·반짝이·마법 줄기·눈 모으기·날아가는 눈뭉치.
 # 짧게 살다 사라진다. 판정과 무관. 무작위는 화면 꾸밈이라 기기마다 달라도 된다(웹판 Math.random과 같다).
+# Godot판은 눈가루를 작은 공 대신 부드러운 가루 판으로 그린다: 퍼지며 커지고, 공기에 늦춰지고, 땅에 쌓이기 전에 옅어진다
+# (공은 땅에 모여 자갈처럼 뭉쳐 보였다). 반짝이·빛줄기 수도 웹판보다 줄였다.
 class_name PlayFx
 extends Node3D
 
@@ -7,17 +9,21 @@ extends Node3D
 var bits: Array[Dictionary] = []
 ## 날아가는 것: {o, from, to, sec, t, land, trail, own}
 var flies: Array[Dictionary] = []
-var _flake: SphereMesh
 var _spark_tex: ImageTexture
+var _powder_tex: ImageTexture
+## 반짝이 수 비율(웹판 수 × 이 값). 많으면 화면이 정신없다
+const SPARKLE_K: float = 0.55
 
 
 func _init() -> void:
 	name = "PlayFx"
-	_flake = Shapes.sphere(0.05, 6, 4)
 	var holder: Resource = load("res://scripts/view/play_fx.gd")
 	if not holder.has_meta("spark"):
 		holder.set_meta("spark", Shapes.radial(64, [[0.0, Color8(255, 250, 220, 255)], [0.3, Color8(255, 214, 120, 204)], [1.0, Color8(255, 200, 90, 0)]]))
 	_spark_tex = holder.get_meta("spark")
+	if not holder.has_meta("powder"):
+		holder.set_meta("powder", Shapes.radial(48, [[0.0, Color(1, 1, 1, 0.95)], [0.4, Color(1, 1, 1, 0.55)], [1.0, Color(1, 1, 1, 0)]]))
+	_powder_tex = holder.get_meta("powder")
 
 
 func _add(b: Dictionary) -> void:
@@ -36,10 +42,21 @@ func _glint(color: Color, size: float) -> MeshInstance3D:
 	return mi
 
 
-func _snow_bit() -> MeshInstance3D:
+## 눈가루 한 줌(사진기를 보는 부드러운 판, 알파 섞기). 재질은 옅어지게 하나씩
+func _powder(size: float) -> MeshInstance3D:
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.mesh = _flake
-	mi.material_override = Chapter0Props.snow_mat()
+	mi.mesh = QuadMesh.new()
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.albedo_texture = _powder_tex
+	m.albedo_color = Color(0.97, 0.99, 1.0, 0.0)
+	m.render_priority = 19
+	mi.material_override = m
+	mi.scale = Vector3.ONE * size
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
@@ -62,8 +79,8 @@ func dart(from: Vector3, to: Vector3, color: Color = Color("#bfe8ff"), sec: floa
 func gather(c: Dictionary, at: Callable, sec: float = 0.6, n: int = 16) -> void:
 	var cx: float = c["x"]
 	var cz: float = c["z"]
-	for i: int in n:
-		var o: MeshInstance3D = _snow_bit()
+	for i: int in int(ceil(n * 0.6)):
+		var o: MeshInstance3D = _powder(0.1 + randf() * 0.06)
 		var a0: float = randf() * TAU
 		var r0: float = float(c["r"]) * (0.5 + randf() * 0.5)
 		var y0: float = 0.1 + randf() * 0.4
@@ -76,22 +93,25 @@ func gather(c: Dictionary, at: Callable, sec: float = 0.6, n: int = 16) -> void:
 			var ang: float = a0 + spin * PI * e
 			var rad: float = r0 * (1.0 - e)
 			return Vector3(cx + cos(ang) * rad, y0 + sin(PI * u) * 0.5, cz + sin(ang) * rad).lerp(g, e)
-		_add({"o": o, "v": Vector3.ZERO, "life": life, "age": 0.0, "grav": 0.0, "size": 1.0, "path": path})
+		_add({"o": o, "v": Vector3.ZERO, "life": life, "age": 0.0, "grav": 0.0, "size": o.scale.x, "path": path, "powder": 0.85, "fade": o.material_override})
 
 
-## 눈가루가 퍼진다(파기·맞힘·떨어짐)
+## 눈가루가 퍼진다(파기·맞힘·떨어짐·발걸음): 몇 줌이 부풀며 흩어지고 공기에 늦춰져 옅어진다
 func puff(x: float, y: float, z: float, n: int = 10, power: float = 1.6) -> void:
-	for i: int in n:
-		var o: MeshInstance3D = _snow_bit()
-		o.position = Vector3(x, y, z)
+	var k: int = maxi(1, int(round(n * 0.5)))
+	for i: int in k:
+		var size0: float = (0.14 + randf() * 0.1) * clampf(0.5 + power * 0.35, 0.5, 1.3)
+		var o: MeshInstance3D = _powder(size0)
+		o.position = Vector3(x, maxf(0.06, y), z)
 		var a: float = randf() * TAU
-		var v: Vector3 = Vector3(cos(a) * power * (0.4 + randf() * 0.6), power * (0.8 + randf() * 0.8), sin(a) * power * (0.4 + randf() * 0.6))
-		_add({"o": o, "v": v, "life": 0.7 + randf() * 0.3, "age": 0.0, "grav": 6.0})
+		var out: float = power * (0.35 + randf() * 0.5)
+		var v: Vector3 = Vector3(cos(a) * out, power * (0.35 + randf() * 0.45), sin(a) * out)
+		_add({"o": o, "v": v, "life": 0.5 + randf() * 0.35 + power * 0.1, "age": 0.0, "grav": 1.2, "drag": 3.2, "size": size0, "grow": 1.8 + power * 0.4, "powder": 0.75, "fade": o.material_override})
 
 
 ## 반짝이가 피어오른다(고침·드러남·종)
 func sparkle(x: float, y: float, z: float, n: int = 12, size: float = 0.5, color: Color = Color.WHITE) -> void:
-	for i: int in n:
+	for i: int in maxi(1, int(round(n * SPARKLE_K))):
 		var o: MeshInstance3D = _glint(color, size * (0.6 + randf() * 0.6))
 		o.position = Vector3(x + (randf() - 0.5) * 0.6, y + randf() * 0.4, z + (randf() - 0.5) * 0.6)
 		var a: float = randf() * TAU
@@ -141,25 +161,38 @@ func update(dt: float) -> void:
 		var o: Node3D = b["o"]
 		var age: float = b["age"]
 		var life: float = b["life"]
+		var u: float = minf(1.0, age / life)
 		var has_path: bool = b.has("path")
 		if has_path:
-			o.position = (b["path"] as Callable).call(minf(1.0, age / life))
+			o.position = (b["path"] as Callable).call(u)
 		else:
 			var v: Vector3 = b["v"]
 			v.y -= float(b["grav"]) * dt
+			v *= exp(-float(b.get("drag", 0.0)) * dt)
 			b["v"] = v
 			o.position += v * dt
 		if b.get("twinkle", false):
-			o.scale = Vector3.ONE * float(b["size"]) * (0.75 + 0.35 * sin(age * 40.0 + float(b["size"]) * 50.0))
-		if not has_path and o.position.y < 0.02 and float(b["grav"]) > 0.0:
-			o.position.y = 0.02
-			b["v"] = Vector3.ZERO
+			# 살짝 숨 쉬듯(빠르게 깜박이면 정신없다)
+			o.scale = Vector3.ONE * float(b["size"]) * (0.85 + 0.15 * sin(age * 14.0 + float(b["size"]) * 50.0))
 		var fade: StandardMaterial3D = b.get("fade")
-		if fade != null:
-			# 은은하게(과하지 않게)
-			fade.albedo_color.a = 0.7 * (minf(1.0, 3.0 * (1.0 - age / life)) if has_path else maxf(0.0, 1.0 - age / life))
-		elif not has_path:
-			o.scale = Vector3.ONE * maxf(0.01, 1.0 - age / life)
+		if b.has("powder"):
+			# 눈가루: 퍼지며 커지고, 들어올 때 잠깐 짙어졌다가 옅어진다. 땅에 닿으면 미끄러지듯 멈춘다
+			if not has_path:
+				o.scale = Vector3.ONE * float(b["size"]) * (1.0 + float(b["grow"]) * (1.0 - (1.0 - u) * (1.0 - u)))
+				if o.position.y < 0.06:
+					o.position.y = 0.06
+					var vv: Vector3 = b["v"]
+					b["v"] = Vector3(vv.x * 0.5, 0.0, vv.z * 0.5)
+			fade.albedo_color.a = float(b["powder"]) * minf(1.0, u / 0.12) * (1.0 - u) * (1.0 - u * 0.3)
+		else:
+			if not has_path and o.position.y < 0.02 and float(b["grav"]) > 0.0:
+				o.position.y = 0.02
+				b["v"] = Vector3.ZERO
+			if fade != null:
+				# 은은하게(과하지 않게)
+				fade.albedo_color.a = 0.6 * (minf(1.0, 3.0 * (1.0 - u)) if has_path else maxf(0.0, 1.0 - u))
+			elif not has_path:
+				o.scale = Vector3.ONE * maxf(0.01, 1.0 - u)
 		if age >= life:
 			o.queue_free()
 			bits.remove_at(i)

@@ -4,6 +4,7 @@ extends TestCase
 
 func _scene() -> Node3D:
 	var s: Node3D = (load("res://scenes/chapter0.tscn") as PackedScene).instantiate() as Node3D
+	s.with_prologue = false
 	Engine.get_main_loop().root.add_child(s)
 	return s
 
@@ -48,6 +49,7 @@ func test_pick_and_sort() -> void:
 	_tick(s, 2)
 	eq(s._item("repair")["carriedBy"], "p0", "집었다")
 	truthy(s.events.any(func(e: Dictionary) -> bool: return e["type"] == "pick"), "집기 사건")
+	truthy(s.sfx.played.has("pick"), "집기 소리")
 	_tick(s, 20)
 	var v: Node3D = s.gifts["repair"]["v"]
 	truthy(v.position.y > 0.3, "손 위에 든다 (%.2f)" % v.position.y)
@@ -60,6 +62,7 @@ func test_pick_and_sort() -> void:
 	_tick(s, 40)
 	truthy(s._item("repair")["sorted"], "깔개에 놓으면 모았다")
 	truthy(s.events.any(func(e: Dictionary) -> bool: return e["type"] == "sorted"), "모으기 사건")
+	truthy(s.sfx.played.has("ok"), "모으기 소리")
 	truthy(DataCh0.in_collect({"x": v.position.x, "z": v.position.z}), "선물이 깔개 위에 보인다")
 	s.free()
 
@@ -76,4 +79,58 @@ func test_ending_walks_to_street() -> void:
 	truthy(XZ.hypot(e.position.x, e.position.z) > pr, "광장 둘레를 넘어 거리로 (%.1f, %.1f)" % [e.position.x, e.position.z])
 	truthy(XZ.hypot(e.position.x - float(mouth["x"]), e.position.z - float(mouth["z"])) < 6.0, "유나네 거리 입구 쪽")
 	truthy(s.trail.visible, "빛길이 켜졌다")
+	s.free()
+
+
+## 머리 위 막대: 체력이 덜 차면 보이고, 둘이 재봉틀을 든 채 지치면 손잡이 위에 교대 표시
+func test_stamina_and_swap() -> void:
+	var s: Node3D = _scene()
+	_tick(s, 5)
+	truthy(not s.bars[0].visible, "다 찬 빈손은 막대 없음")
+	var sw: Dictionary = s.sort["sewing"]
+	var c: Dictionary = sw["crate"]
+	var ps: Array = []
+	for i: int in (sw["players"] as Array).size():
+		var p: Dictionary = sw["players"][i]
+		var g: Dictionary = Sewing.grip_pos(c, i)
+		ps.append(JS.with_(p, {"x": g["x"], "z": g["z"], "holding": i, "stamina": 12.0 if i == 0 else 90.0}))
+	s.sort = JS.with_(s.sort, {"sewing": JS.with_(sw, {"players": ps, "crate": JS.with_(c, {"lifted": true})})})
+	_tick(s, 2)
+	truthy(s.bars[0].visible, "든 요정은 막대")
+	truthy(s.swaps[0].visible, "지친 요정 쪽에 교대 표시")
+	truthy(not s.swaps[1].visible, "기운 있는 요정 쪽은 없음")
+	s.free()
+
+
+## 프롤로그: 하늘을 나는 썰매(요정·산타·루돌프가 함께) → 땅에서 누운 요정들 → 건너뛰면 모두 놀이 시작 자리, 놀이 사진기로
+func test_prologue() -> void:
+	var s: Node3D = (load("res://scenes/chapter0.tscn") as PackedScene).instantiate() as Node3D
+	Engine.get_main_loop().root.add_child(s)
+	var p: Prologue0 = s.prologue
+	truthy(p != null and p.running, "처음에 프롤로그")
+	truthy(p.cam.current, "프롤로그 사진기")
+	var sleigh: Node3D = s.plaza.find_child("sleigh", true, false)
+	var sleigh0: Transform3D = p.sleigh_xf0
+	while p.t < 5.0:
+		p.step(1.0 / 30.0)
+	truthy(sleigh.global_position.y > 15.0, "하늘을 난다 (y %.1f)" % sleigh.global_position.y)
+	truthy(s.elves[0].visible and s.elves[0].global_position.distance_to(sleigh.global_position) < 4.0, "요정이 썰매에 탔다")
+	truthy((s.rd_views["a"] as Node3D).visible, "루돌프가 끈다")
+	var elapsed0: float = s.elapsed
+	s._process(1.0 / 60.0)
+	eq(s.elapsed, elapsed0, "프롤로그 동안 0장은 멈춤")
+	while p.t < 23.0:
+		p.step(1.0 / 30.0)
+	truthy(p.laid_down, "까만 화면 뒤 요정들이 눈밭에")
+	truthy(not (s.rd_views["a"] as Node3D).visible or (s.rd_views["a"] as Node3D).global_position.y < 0.5, "루돌프는 땅에")
+	p.skip()
+	truthy(not p.running, "건너뛰면 끝")
+	truthy(s.camera.current, "놀이 사진기로")
+	truthy(sleigh.transform.is_equal_approx(sleigh0), "썰매는 놀이 자리")
+	var ps: Array = s.sort["sewing"]["players"]
+	near(s.elves[0].position.x, float(ps[0]["x"]), "요정 놀이 시작 자리 x")
+	near(s.elves[0].position.z, float(ps[0]["z"]), "요정 놀이 시작 자리 z")
+	eq(s.env.fog_enabled, false, "안개 끔")
+	s._process(1.0 / 60.0)
+	truthy(s.elapsed > elapsed0, "0장이 이어진다")
 	s.free()

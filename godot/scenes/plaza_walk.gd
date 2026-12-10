@@ -48,7 +48,7 @@ func _ready() -> void:
 	tracks = SnowTracks.new()
 	add_child(tracks)
 	snow = Snowfall.new()
-	snow.set_count(Quality.snow_count("normal", false))
+	snow.set_count(Quality.snow_count("normal", false) * Snowfall.PLAY_K)
 	add_child(snow)
 	var spawn: Dictionary = GameData.get_value("data_plaza", "ELF_SPAWN")
 	var cols: Array = (GameData.get_value("data_village", "VILLAGE_COLLIDERS") as Array).duplicate()

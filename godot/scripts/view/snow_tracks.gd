@@ -24,7 +24,7 @@ static func print_texture() -> ImageTexture:
 	if not holder.has_meta("tex"):
 		var img: Image = Image.create(48, 80, false, Image.FORMAT_RGBA8)
 		for e: Array in [[29.0, 17.0, 22.0], [58.0, 13.0, 11.0]]:
-			for layer: Array in [[2.0, Color("#e7eff9")], [0.0, Color("#8c9bb3")]]:
+			for layer: Array in [[2.0, Color("#e7eff9")], [0.0, Color("#a9b8cf")]]:
 				Shapes.fill_ellipse(img, 24.0 + float(layer[0]), float(e[0]) + float(layer[0]), e[1], e[2], layer[1])
 		holder.set_meta("tex", Shapes.texture(img))
 	return holder.get_meta("tex")
@@ -43,7 +43,7 @@ func _init() -> void:
 	multimesh = mm
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.albedo_texture = print_texture()
-	mat.albedo_color = Color(1, 1, 1, 0.82)
+	mat.albedo_color = Color(1, 1, 1, 0.5)  # 옅게(진하면 흙얼룩처럼 보인다)
 	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
