@@ -35,6 +35,11 @@ export const MODEL_FILES = {
   cabinWreath: 'kenney-holiday/cabin-wall-wreath.glb',
   cabinGable: 'kenney-holiday/cabin-wall-roof.glb',
   cabinRoof: 'kenney-holiday/cabin-roof-snow.glb',
+  // 마을 꾸밈(2026-12-10): 창문 두 종류, 굴뚝 지붕, 처마에 거는 등불
+  cabinWindowB: 'kenney-holiday/cabin-window-b.glb',
+  cabinWindowC: 'kenney-holiday/cabin-window-c.glb',
+  cabinRoofChimney: 'kenney-holiday/cabin-roof-snow-chimney.glb',
+  lanternHanging: 'kenney-holiday/lantern-hanging.glb',
   treeSnowA: 'kenney-holiday/tree-snow-a.glb',
   treeSnowB: 'kenney-holiday/tree-snow-b.glb',
   treeDecorated: 'kenney-holiday/tree-decorated-snow.glb',

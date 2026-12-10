@@ -16,6 +16,11 @@ const FILES: Dictionary = {
 	"cabinWreath": "kenney-holiday/cabin-wall-wreath.glb",
 	"cabinGable": "kenney-holiday/cabin-wall-roof.glb",
 	"cabinRoof": "kenney-holiday/cabin-roof-snow.glb",
+	# 마을 꾸밈(2026-12-10): 창문 두 종류, 굴뚝 지붕, 처마에 거는 등불
+	"cabinWindowB": "kenney-holiday/cabin-window-b.glb",
+	"cabinWindowC": "kenney-holiday/cabin-window-c.glb",
+	"cabinRoofChimney": "kenney-holiday/cabin-roof-snow-chimney.glb",
+	"lanternHanging": "kenney-holiday/lantern-hanging.glb",
 	"treeSnowA": "kenney-holiday/tree-snow-a.glb",
 	"treeSnowB": "kenney-holiday/tree-snow-b.glb",
 	"treeDecorated": "kenney-holiday/tree-decorated-snow.glb",
@@ -134,6 +139,7 @@ static func warm_pool(r: float) -> MeshInstance3D:
 
 ## 2 × depth 칸 통나무집(웹판 buildCabin). 원점 = 바닥 가운데, 앞 = +z. 조각이 없으면 null(기본 도형으로 대신)
 ## opt: depth(칸 수), wreath(옆벽 끝 칸에 화환), scale(기본 KENNEY_SCALE), knob(문손잡이 높이, 게임 단위), warm(창·문 불빛 색), tint(통나무 색 곱하기)
+## village: {seed, low} 마을 꾸밈(옆·뒷벽 여러 모양 창과 불빛, 굴뚝·연기, 전구 줄·고드름, 문 옆 등불. CabinDressing). 둘레는 그대로
 static func build_cabin(opt: Dictionary) -> Node3D:
 	for n: String in ["cabinWall", "cabinCorner", "cabinDoorway", "cabinWindow", "cabinGable", "cabinRoof"]:
 		if not has(n):
@@ -152,6 +158,19 @@ static func build_cabin(opt: Dictionary) -> Node3D:
 		o.transform = Transform3D(b, Vector3(x, y, z))
 		o.name = "%s_%d" % [n, pieces.get_child_count()]  # 같은 조각이 여럿이라 번호를 붙인다
 		pieces.add_child(o)
+	var vil: Variant = opt.get("village", null)
+	var vrnd: CabinDressing.Rng = CabinDressing.Rng.new(int((vil as Dictionary)["seed"]) if vil != null else 1)
+	var windows: Array = []
+	var kinds: Array[String] = []
+	for kn: String in ["cabinWindowB", "cabinWindowC", "cabinWindow"]:
+		if has(kn):
+			kinds.append(kn)
+	# 마을 꾸밈이면 벽 대신 창(여러 모양), 아니면 그대로
+	var wall_or_window: Callable = func(x: float, z: float, ry: float) -> String:
+		if vil == null or kinds.is_empty():
+			return "cabinWall"
+		windows.append({"x": x, "z": z, "ry": ry})
+		return kinds[int(floor(vrnd.next() * kinds.size()))]
 	var d: int = int(opt.get("depth", 2))
 	var zs: Array[float] = []
 	for j: int in d:
@@ -163,11 +182,13 @@ static func build_cabin(opt: Dictionary) -> Node3D:
 	put.call("cabinDoorway", -0.5, 0.0, front, R_PZ)
 	put.call("cabinWindow", 0.5, 0.0, front, R_PZ)
 	put.call("cabinWall", -0.5, 0.0, back, R_NZ)
-	put.call("cabinWall", 0.5, 0.0, back, R_NZ)
+	put.call(wall_or_window.call(0.5, back, R_NZ), 0.5, 0.0, back, R_NZ)
+	if vil != null:
+		windows.append({"x": 0.5, "z": front, "ry": R_PZ})
 	# 옆벽
 	for j: int in d:
-		put.call("cabinWreath" if j == 0 and wreath else "cabinWall", 0.5, 0.0, zs[j], R_PX)
-		put.call("cabinWreath" if j == d - 1 and wreath else "cabinWall", -0.5, 0.0, zs[j], R_NX)
+		put.call("cabinWreath" if j == 0 and wreath else wall_or_window.call(0.5, zs[j], R_PX), 0.5, 0.0, zs[j], R_PX)
+		put.call("cabinWreath" if j == d - 1 and wreath else wall_or_window.call(-0.5, zs[j], R_NX), -0.5, 0.0, zs[j], R_NX)
 	# 모서리 기둥
 	put.call("cabinCorner", 0.5, 0.0, front, 0.0)
 	put.call("cabinCorner", 0.5, 0.0, back, PI / 2)
@@ -179,12 +200,17 @@ static func build_cabin(opt: Dictionary) -> Node3D:
 	put.call("cabinGable", 0.5, 1.0, back, R_NZ, true)
 	put.call("cabinGable", -0.5, 1.0, back, R_NZ)
 	# 지붕 조각을 칸마다 길이 1.4로 놓으면 이웃과 같은 면이 겹쳐 깜빡인다 → 가운데 칸은 1, 앞·뒤 끝 칸만 바깥 처마 0.2를 남긴다
+	# 마을 꾸밈: +x 쪽 지붕 한 칸에 굴뚝(조각 모양만 다르고 크기는 같다)
+	var chimney_j: int = int(floor(vrnd.next() * d)) if vil != null and has("cabinRoofChimney") else -1
+	var chimney_z: Variant = null
 	for j: int in d:
 		var is_back: bool = d > 1 and j == 0
 		var is_front: bool = d > 1 and j == d - 1
 		var roof_len: float = ROOF_L if d == 1 else (1.2 if is_back or is_front else 1.0)
 		var zc: float = zs[j] + (0.1 if is_front else (-0.1 if is_back else 0.0))
-		put.call("cabinRoof", 0.5, 1.0, zc, 0.0, false, roof_len / ROOF_L)
+		if j == chimney_j:
+			chimney_z = zc
+		put.call("cabinRoofChimney" if j == chimney_j else "cabinRoof", 0.5, 1.0, zc, 0.0, false, roof_len / ROOF_L)
 		put.call("cabinRoof", -0.5, 1.0, zc, PI, false, roof_len / ROOF_L)
 	# 사람이 사는 집: 창과 문 안쪽에 따뜻한 불빛, 문 앞 눈 위에 빛 웅덩이
 	var edge: float = front + 0.5
@@ -235,6 +261,9 @@ static func build_cabin(opt: Dictionary) -> Node3D:
 	g.add_child(pool)
 	if opt.has("tint"):
 		_tint(pieces, Color(String(opt["tint"])))
+	if vil != null:
+		var vd: Dictionary = vil
+		CabinDressing.dress(g, {"depth": d, "front": front, "back": back, "windows": windows, "chimney_z": chimney_z, "warm": String(opt.get("warm", "#ffc47e")), "seed": int(vd["seed"]), "low": bool(vd.get("low", false))})
 	g.scale = Vector3.ONE * s
 	return g
 

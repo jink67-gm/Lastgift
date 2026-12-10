@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { KENNEY_SCALE, type ModelName, type Models } from './models';
 import { TOWN } from '../data/townScale';
 import { warmPool } from './winterLight';
+import { dressCabin, type CabinWindow } from './cabinDressing';
 
 /** 창·문 안쪽의 살구색 불빛(빛을 받지 않는 재질 = 밤에도 밝게 보인다) */
 const WARM = new THREE.MeshBasicMaterial({ color: '#ffc47e' });
@@ -29,6 +30,11 @@ export interface CabinOptions {
   warm?: string;
   /** 통나무 색을 중간 밝기 갈색으로 누르는 곱하기 색(재질을 이 집만 따로 만든다) */
   tint?: string;
+  /**
+   * 마을 꾸밈(2026-12-10): 옆·뒷벽에 여러 모양 창과 불빛, 굴뚝과 연기, 처마 전구 줄·고드름, 문 옆 등불(`cabinDressing.ts`).
+   * seed가 같으면 같은 모양. low면 연기·고드름·빛무리를 뺀다. 집 둘레(판정 상자)는 그대로다
+   */
+  village?: { seed: number; low?: boolean };
 }
 
 /** 2 × depth 칸 통나무집. 원점 = 바닥 가운데, 앞 = +z */
@@ -36,6 +42,18 @@ export function buildCabin(models: Models, opt: CabinOptions): THREE.Group | nul
   const need: ModelName[] = ['cabinWall', 'cabinCorner', 'cabinDoorway', 'cabinWindow', 'cabinGable', 'cabinRoof'];
   if (!need.every((n) => models.has(n))) return null;
   const g = new THREE.Group();
+  const vil = opt.village;
+  let vs = ((vil?.seed ?? 1) * 2246822519) >>> 0 || 1;
+  const vr = () => ((vs = (vs * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const windows: CabinWindow[] = [];
+  // 큰 창(cabin-window-large)은 유리가 막힌 판이라 안쪽 불빛이 비치지 않는다 → 구멍 난 창 셋만
+  const kinds = (['cabinWindowB', 'cabinWindowC', 'cabinWindow'] as const).filter((n) => models.has(n));
+  /** 마을 꾸밈이면 벽 대신 창(여러 모양), 아니면 그대로 */
+  const wallOrWindow = (x: number, z: number, ry: number): ModelName => {
+    if (!vil || !kinds.length) return 'cabinWall';
+    windows.push({ x, z, ry });
+    return kinds[Math.floor(vr() * kinds.length)]!;
+  };
   const put = (n: ModelName, x: number, y: number, z: number, ry: number, mirror = false) => {
     const o = models.clone(n)!;
     o.position.set(x, y, z);
@@ -51,11 +69,12 @@ export function buildCabin(models: Models, opt: CabinOptions): THREE.Group | nul
   put('cabinDoorway', -0.5, 0, front, R.pz);
   put('cabinWindow', 0.5, 0, front, R.pz);
   put('cabinWall', -0.5, 0, back, R.nz);
-  put('cabinWall', 0.5, 0, back, R.nz);
+  put(wallOrWindow(0.5, back, R.nz), 0.5, 0, back, R.nz);
+  if (vil) windows.push({ x: 0.5, z: front, ry: R.pz });
   // 옆벽
   zs.forEach((z, j) => {
-    put(j === 0 && opt.wreath && models.has('cabinWreath') ? 'cabinWreath' : 'cabinWall', 0.5, 0, z, R.px);
-    put(j === d - 1 && opt.wreath && models.has('cabinWreath') ? 'cabinWreath' : 'cabinWall', -0.5, 0, z, R.nx);
+    put(j === 0 && opt.wreath && models.has('cabinWreath') ? 'cabinWreath' : wallOrWindow(0.5, z, R.px), 0.5, 0, z, R.px);
+    put(j === d - 1 && opt.wreath && models.has('cabinWreath') ? 'cabinWreath' : wallOrWindow(-0.5, z, R.nx), -0.5, 0, z, R.nx);
   });
   // 모서리 기둥
   put('cabinCorner', 0.5, 0, front, 0);
@@ -70,12 +89,16 @@ export function buildCabin(models: Models, opt: CabinOptions): THREE.Group | nul
   // 지붕 조각은 길이 1.4(앞뒤로 0.2씩 처마)라 칸(1)마다 놓으면 이웃 조각과 같은 면이 겹쳐 멀리서 눈이 깜빡인다(z-fighting) →
   // 가운데 칸은 칸 길이(1)로 줄이고, 앞·뒤 끝 칸만 바깥쪽 처마(0.2)를 남긴다
   const ROOF_L = 1.4;
+  // 마을 꾸밈: +x 쪽 지붕 한 칸에 굴뚝(조각 모양만 다르고 크기는 같다)
+  const chimneyJ = vil && models.has('cabinRoofChimney') ? Math.floor(vr() * d) : -1;
+  let chimneyZ: number | null = null;
   zs.forEach((z, j) => {
     const back = d > 1 && j === 0, front = d > 1 && j === d - 1;
     const len = d === 1 ? ROOF_L : back || front ? 1.2 : 1;
     const zc = z + (front ? 0.1 : back ? -0.1 : 0);
+    if (j === chimneyJ) chimneyZ = zc;
     for (const [x, ry] of [[0.5, 0], [-0.5, Math.PI]] as const) {
-      put('cabinRoof', x, 1, zc, ry);
+      put(j === chimneyJ && x > 0 ? 'cabinRoofChimney' : 'cabinRoof', x, 1, zc, ry);
       g.children[g.children.length - 1]!.scale.z = len / ROOF_L;
     }
   });
@@ -128,6 +151,7 @@ export function buildCabin(models: Models, opt: CabinOptions): THREE.Group | nul
       m.material = own;
     });
   }
+  if (vil) dressCabin(g, { depth: d, front, back, windows, chimneyZ, warm: opt.warm ?? '#ffc47e', seed: vil.seed, low: !!vil.low, models });
   g.scale.setScalar(s);
   return g;
 }

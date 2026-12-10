@@ -24,7 +24,11 @@ export type SfxName =
   | 'timeout'
   | 'tick'
   | 'join'
-  | 'shutter';
+  | 'shutter'
+  /** 눈 밟는 발소리(아주 작게) */
+  | 'step'
+  /** 눈뭉치가 맞았을 때 퍽 */
+  | 'thud';
 
 type Ctx = AudioContext;
 
@@ -162,6 +166,11 @@ const RECIPES: Record<SfxName, (c: Ctx, t: number) => void> = {
     tone(c, t, NOTE(81), NOTE(81), 0.3, 'sine', 0.2);
     tone(c, t + 0.1, NOTE(88), NOTE(88), 0.4, 'sine', 0.16);
   },
+  step: (c, t) => noise(c, t, 0.07, 700 + Math.random() * 300, 1.4, 0.09, 380),
+  thud: (c, t) => {
+    noise(c, t, 0.16, 900, 0.9, 0.45, 220);
+    tone(c, t, 180, 70, 0.14, 'sine', 0.3);
+  },
   shutter: (c, t) => {
     noise(c, t, 0.05, 2000, 2, 0.45);
     noise(c, t + 0.07, 0.07, 1200, 2, 0.35);
@@ -169,7 +178,7 @@ const RECIPES: Record<SfxName, (c: Ctx, t: number) => void> = {
 };
 
 /** 같은 소리를 이 간격(초)보다 촘촘히 내지 않는다 */
-const GAP: Partial<Record<SfxName, number>> = { crank: 0.12, tick: 0.5, click: 0.05 };
+const GAP: Partial<Record<SfxName, number>> = { crank: 0.12, tick: 0.5, click: 0.05, step: 0.1 };
 
 export function playSfx(name: SfxName): void {
   const now = performance.now() / 1000;

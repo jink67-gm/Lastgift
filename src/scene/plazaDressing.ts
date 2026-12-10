@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PLAZA_DRESSING, PLAZA_PROPS, WORKSHOP, type Prop } from '../data/plaza';
+import { VILLAGE_DRESSING, VILLAGE_PROPS, nearStreet } from '../data/village';
 import { inCollect } from '../data/chapter0';
 import { FENCE_SCALE, KENNEY_HOUSE_SCALE, MAILBOX_SCALE, TOWN } from '../data/townScale';
 import type { Models } from './models';
@@ -601,9 +602,11 @@ function fishMailbox(models: Models): THREE.Object3D {
 // ─── 둥근 광장 둘레 ──────────────────────────────────────────────────
 
 /** 둥근 광장 둘레의 낮은 눈둑(골목 입구는 비운다). 판정은 data/plaza 둘레 벽 */
-function ringBerm(): THREE.Group {
+function ringBerm(village = false): THREE.Group {
   const g = new THREE.Group();
-  const { r, alleys } = PLAZA_DRESSING.ring;
+  const { r } = PLAZA_DRESSING.ring;
+  // 마을 거리를 열면 입구를 거리 폭만큼 비운다
+  const alleys = PLAZA_DRESSING.ring.alleys.map((a) => ({ ...a, width: village ? VILLAGE_DRESSING.streets.find((s) => s.dest === a.dest)?.mouthWidth ?? a.width : a.width }));
   const R = r + 0.55;
   const sorted = [...alleys].sort((a, b) => a.deg - b.deg);
   sorted.forEach((a, i) => {
@@ -684,7 +687,7 @@ function pavingRings(): THREE.Group {
 }
 
 /** 카메라 쪽(남동) 둘레의 낮은 돌담: 눈둑 위 무릎 높이(요정을 가리지 않는다). 골목 입구는 비운다 */
-function cameraSideWall(): THREE.Group {
+function cameraSideWall(village = false): THREE.Group {
   const g = new THREE.Group();
   const stone = new THREE.MeshStandardMaterial({ color: '#9c968c', roughness: 0.95 });
   const snow = new THREE.MeshStandardMaterial({ color: '#f6f8fc', roughness: 1 });
@@ -697,6 +700,7 @@ function cameraSideWall(): THREE.Group {
   for (let deg = 26; deg <= 118; deg += 3.2) {
     if (alleys.some((a) => Math.abs(deg - a.deg) < 13)) continue;
     const a = (deg * Math.PI) / 180;
+    if (village && nearStreet(Math.cos(a) * R, Math.sin(a) * R, 5.5)) continue;
     const len = ((Math.PI * 2 * R) / 360) * 3.2 * 0.96;
     stones.push(new THREE.BoxGeometry(0.5, 0.55, len).applyMatrix4(m4.makeRotationY(-a).setPosition(Math.cos(a) * R, 0.27, Math.sin(a) * R)));
     caps.push(new THREE.BoxGeometry(0.58, 0.12, len).applyMatrix4(m4.makeRotationY(-a).setPosition(Math.cos(a) * R, 0.6, Math.sin(a) * R)));
@@ -746,7 +750,7 @@ function marketStall(): THREE.Group {
 // ─── 먼 마을 ──────────────────────────────────────────────────────────
 
 /** 화면 위쪽(광장 너머)으로 겹겹이 이어지는 지붕 실루엣 세 줄. 창은 아주 약한 살구색 점 */
-function farTown(): THREE.Group {
+function farTown(village = false): THREE.Group {
   const g = new THREE.Group();
   const rows: { line: (t: number) => { x: number; z: number }; n: number; shade: number }[] = [
     // 북쪽(-z) 줄: 골목 집 뒤
@@ -766,6 +770,8 @@ function farTown(): THREE.Group {
       const p = r.line((i + rnd() * 0.4) / r.n);
       // 사람 집 크기(벽 약 6, 폭 약 10)
       const w = 8 + rnd() * 5, d = 9 + rnd() * 4, h = 5.5 + rnd() * 3 + r.shade * 2;
+      // 마을 거리 자리는 비운다(난수 차례는 그대로)
+      const skip = village && nearStreet(p.x, p.z, VILLAGE_DRESSING.clearHalf - 6);
       const house = new THREE.Group();
       const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMats[r.shade]!);
       wall.position.y = h / 2;
@@ -782,7 +788,7 @@ function farTown(): THREE.Group {
       }
       house.position.set(p.x, 0, p.z);
       house.rotation.y = (rnd() < 0.5 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.3;
-      g.add(house);
+      if (!skip) g.add(house);
     }
   }
   return g;
@@ -790,7 +796,8 @@ function farTown(): THREE.Group {
 
 // ─── 모두 ────────────────────────────────────────────────────────────
 
-export function createPlazaDressing(models: Models, base: string, detail: Detail): THREE.Group {
+/** village: 마을 거리 넷을 연 광장(0장). 거리 바닥·앞마당 울타리를 깔고, 둘레 눈둑·돌담·먼 마을은 거리 자리를 비운다 */
+export function createPlazaDressing(models: Models, base: string, detail: Detail, village = false): THREE.Group {
   const root = new THREE.Group();
   root.name = 'plazaDressing';
   root.add(packedPath(base, detail));
@@ -798,7 +805,13 @@ export function createPlazaDressing(models: Models, base: string, detail: Detail
   for (const f of PLAZA_DRESSING.footprints) root.add(footprints(f));
   const sleigh = PLAZA_PROPS.find((p) => p.kind === 'sleigh');
   if (sleigh) root.add(sleighTrail(sleigh));
-  for (const p of PLAZA_PROPS) {
+  if (village) {
+    for (const st of VILLAGE_DRESSING.streets) {
+      root.add(packedPath(base, detail, st.path));
+      for (const f of st.fences) root.add(edgeFence(models, f.from, f.to));
+    }
+  }
+  for (const p of (village ? VILLAGE_PROPS : PLAZA_PROPS) as readonly Prop[]) {
     if (p.kind === 'cabin') root.add(cabinBase(p, KENNEY_HOUSE_SCALE));
     if (p.kind === 'workshop') root.add(cabinBase(p, WORKSHOP.scale));
     if (p.kind === 'workbench' || p.kind === 'shed') {
@@ -818,15 +831,19 @@ export function createPlazaDressing(models: Models, base: string, detail: Detail
       root.add(berm([{ x: p.x - h, z: p.z + h }, { x: p.x + h, z: p.z + h }], 1.4, 0.45, 3));
     }
   }
-  for (const f of PLAZA_DRESSING.fences) root.add(edgeFence(models, f.from, f.to));
+  for (const f of PLAZA_DRESSING.fences) {
+    // 거리가 난 골목(수선집·민재네)의 옛 입구 울타리는 거리 한가운데라 뺀다
+    if (village && nearStreet((f.from.x + f.to.x) / 2, (f.from.z + f.to.z) / 2, 6)) continue;
+    root.add(edgeFence(models, f.from, f.to));
+  }
   // 길 북쪽 윤곽: 요정 키 높이 울타리(Tiny Treats 울타리 배율 1)
   for (const f of PLAZA_DRESSING.laneFences) root.add(edgeFence(models, f.from, f.to, 1.0));
   root.add(fishMailbox(models));
-  root.add(ringBerm());
+  root.add(ringBerm(village));
   root.add(pavingRings());
-  root.add(cameraSideWall());
+  root.add(cameraSideWall(village));
   root.add(marketStall());
-  const town = farTown();
+  const town = farTown(village);
   town.traverse((o) => (o.userData.noCast = true)); // 그림자 범위 밖
   root.add(town);
   return root;

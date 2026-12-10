@@ -34,6 +34,22 @@ func setup_view() -> void:
 	anim = find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	_own_animations()
 	meshes()
+	_use_vertex_colors()
+
+
+## 웹판 GLTFLoader는 정점 색(COLOR_0)이 있으면 재질에 vertexColors를 켠다. Godot 가져오기는 재질에 따라 꺼 두므로
+## (예: 꼬마 요정·민재·지우·유나의 팔레트 재질 → 하얗게 나왔다) 이 인스턴스 재질로 복사해 켠다
+func _use_vertex_colors() -> void:
+	for mi: MeshInstance3D in meshes():
+		for i: int in mi.mesh.get_surface_count():
+			if (mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR) == 0:
+				continue
+			var m: BaseMaterial3D = mi.get_active_material(i) as BaseMaterial3D
+			if m == null or m.vertex_color_use_as_albedo:
+				continue
+			var own: BaseMaterial3D = m.duplicate() as BaseMaterial3D
+			own.vertex_color_use_as_albedo = true
+			mi.set_surface_override_material(i, own)
 
 
 ## 동작을 이 인스턴스 것으로 복사한다(반복 설정이 다른 인스턴스로 번지지 않게). 기본은 반복(웹판 LoopRepeat)

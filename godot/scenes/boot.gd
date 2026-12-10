@@ -1,6 +1,7 @@
-# 시작 장면. 0단계에서는 빈 자리다(제목 화면·장 이동은 4·8단계에서 웹판 그대로 옮긴다).
+# 시작 장면. 제목 화면·장 이동은 8단계에서 웹판 그대로 옮긴다.
+# 그때까지는 4단계 광장 걷기로 바로 넘어간다(직접 해 볼 수 있게).
 extends Node
 
 
 func _ready() -> void:
-	pass
+	get_tree().change_scene_to_file.call_deferred("res://scenes/plaza_walk.tscn")

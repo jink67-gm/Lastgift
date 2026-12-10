@@ -240,15 +240,19 @@ describe('0장 놀거리: 찾기를 다양하게', () => {
     expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'pencils' });
   });
 
-  it('축구공은 달아나지 않고 다가가면 바로 집힌다(2026-12-04 사용자 결정)', () => {
+  it('축구공은 한 번만 짧게 달아나고, 다시 다가가면 바로 집힌다(2026-12-10 사용자 결정: flees 1)', () => {
     const sim = new Sim();
     sim.s = createSorting(['a', 'b']);
     sim.place('b', -8, 9, 0);
     const b = sim.item('ball');
     sim.place('a', b.x - 0.8, b.z, Math.PI / 2);
-    for (let i = 0; i < 30; i++) sim.tick();
-    expect(sim.count('roll')).toBe(0);
-    expect(near(sim.item('ball'), b)).toBeLessThan(0.01);
+    for (let i = 0; i < 90; i++) sim.tick();
+    expect(sim.count('roll')).toBe(1);
+    const moved = sim.item('ball');
+    expect(near(moved, b)).toBeGreaterThan(1);
+    sim.place('a', moved.x - 0.8, moved.z, Math.PI / 2);
+    for (let i = 0; i < 90; i++) sim.tick();
+    expect(sim.count('roll')).toBe(1);
     expect(planAction(sim.s, 'a')).toEqual({ kind: 'pick', itemId: 'ball' });
   });
 

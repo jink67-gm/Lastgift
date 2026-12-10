@@ -2,11 +2,12 @@
 // 썰매(scene/sleigh.ts)·눈더미·시계탑은 직접 만든 모형이다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { PLAZA_BOUNDS, PLAZA_PROPS, PLAZA_R, WORKBENCH, WORKSHOP, type Prop, type PropKind } from '../data/plaza';
+import { PLAZA_BOUNDS, PLAZA_PROPS, PLAZA_R, WORKBENCH, WORKSHOP, type PropKind } from '../data/plaza';
 
 /** 요정을 가리면 잠시 흐려지는 큰 물체(집·공방·창고·나무·시계탑·썰매·산타·가로등) */
-const FADEABLE = new Set<PropKind>(['cabin', 'workshop', 'shed', 'pine', 'tree', 'clockTower', 'sleigh', 'santa', 'lamp']); // 화단(treeBed)은 낮아서 흐리게 하지 않는다
+const FADEABLE = new Set<PropKind | 'gate'>(['gate', 'cabin', 'workshop', 'shed', 'pine', 'tree', 'clockTower', 'sleigh', 'santa', 'lamp']); // 화단(treeBed)은 낮아서 흐리게 하지 않는다
 import { BENCH_SCALE, KENNEY_HOUSE_SCALE, TOWN } from '../data/townScale';
+import { VILLAGE_BOUNDS, VILLAGE_PROPS, type VillageProp } from '../data/village';
 import { buildCabin, kenneyProp } from './kenney';
 import { createShed, createWorkbench, createWorkshopSign } from './workshop';
 import { Models } from './models';
@@ -248,24 +249,55 @@ function plazaTree(detail: Detail): THREE.Object3D {
   return t.group;
 }
 
-function build(p: Prop, models: Models, lampLights: { n: number; max: number }, detail: Detail): THREE.Object3D {
+/** 마을 거리 끝 대문(그 장으로 가는 길, 닫혀 있다): 돌기둥 둘·돌 아치·나무 문 두 짝. 겉모습은 Godot판이 본(웹판은 놀이 확인용) */
+function streetGate(w: number): THREE.Group {
+  const g = new THREE.Group();
+  const stone = mat('#a7a198', { roughness: 0.95 });
+  const wood = mat('#7a4a2a', { roughness: 0.9 });
+  const snow = mat('#f6f8fc', { roughness: 1 });
+  const half = w / 2;
+  for (const s of [-1, 1]) {
+    g.add(mesh(new THREE.BoxGeometry(1.1, 4.6, 1.1), stone, s * (half - 0.55), 2.3, 0));
+    g.add(mesh(new THREE.BoxGeometry(1.25, 0.25, 1.25), snow, s * (half - 0.55), 4.72, 0));
+  }
+  // 반원 아치(돌 조각 11개)
+  const r = half - 0.55;
+  for (let i = 0; i <= 10; i++) {
+    const a = (Math.PI * i) / 10;
+    const b = mesh(new THREE.BoxGeometry(0.9, 0.7, 1.0), stone, Math.cos(a) * r, 4.6 + Math.sin(a) * r * 0.55, 0);
+    b.rotation.z = a - Math.PI / 2;
+    g.add(b);
+  }
+  for (const s of [-1, 1]) {
+    const leaf = mesh(new THREE.BoxGeometry(r - 0.05, 3.6, 0.18), wood, s * (r / 2), 1.8, 0);
+    g.add(leaf);
+  }
+  return g;
+}
+
+function build(p: VillageProp, models: Models, lampLights: { n: number; max: number }, detail: Detail): THREE.Object3D {
   switch (p.kind) {
+    case 'gate': return streetGate(p.w ?? 10);
     case 'sleigh': return scaled(sleigh(), 1.8); // 산타 썰매: 산타(사람 어른)가 앉을 크기
     case 'snowPile': return scaled(snowPile(2.2), ((p.r ?? 2.2) / 2.2) * 1.25); // 썰매 앞이 처박힌 눈둑
     case 'santa': return scaled(santa(), 2.05); // 사람 어른: 요정 키의 약 4배
     case 'clockTower': return scaled(clockTower(), 2.5); // 집(약 12)보다 높은 랜드마크
     case 'tree': return plazaTree(detail); // 가운데 큰 마을 트리 약 9.6(공방 지붕보다 높게, 4장 트리와 같은 방식)
     case 'treeBed': return treeBed(p.r ?? 3.2, models); // 트리 둘레 돌 턱 화단
-    case 'pine': return kenneyProp(models, p.x + p.z > 0 ? 'treeSnowB' : 'treeSnowA', 5.4) ?? scaled(pine(), 3.4);
+    // 마을 거리의 작은 소나무는 r로 크기를 줄인다(광장 것 r 2.9 = 5.4배)
+    case 'pine': return kenneyProp(models, p.x + p.z > 0 ? 'treeSnowB' : 'treeSnowA', (5.4 * (p.r ?? 2.9)) / 2.9) ?? scaled(pine(), (3.4 * (p.r ?? 2.9)) / 2.9);
     case 'cabin': {
       // 집 모양은 회전 전 기준(앞 = +z)으로 만들고, 배치 때 rotY로 돌린다. 통나무는 중간 밝기 갈색으로
       const cells = p.cells ?? 2;
-      return buildCabin(models, { depth: cells, wreath: true, scale: KENNEY_HOUSE_SCALE, tint: '#d8c2ad' }) ?? house(2 * KENNEY_HOUSE_SCALE, cells * KENNEY_HOUSE_SCALE);
+      // 마을 꾸밈: 집마다 창 모양·굴뚝 자리·전구 차례·통나무 색이 조금씩 다르다(이름으로 정해 늘 같다)
+      const seed = p.seed ?? [...p.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+      const tint = ['#d8c2ad', '#e2c6a8', '#cdb9a8', '#dcbfa2'][seed % 4]!;
+      return buildCabin(models, { depth: cells, wreath: true, scale: KENNEY_HOUSE_SCALE, tint, village: { seed, low: detail === 'low' } }) ?? house(2 * KENNEY_HOUSE_SCALE, cells * KENNEY_HOUSE_SCALE);
     }
     case 'bench': return townBench(models);
     case 'workshop': {
       // 요정 공방: 요정 크기 통나무집(문 = 요정 키의 약 2.1배), 창은 따뜻한 노랑, 통나무는 중간 밝기 갈색
-      const ws = buildCabin(models, { depth: 2, wreath: true, scale: WORKSHOP.scale, knob: WORKSHOP.knob, warm: '#ffd463', tint: '#dcc4ae' }) ?? house(2 * WORKSHOP.scale, 2 * WORKSHOP.scale);
+      const ws = buildCabin(models, { depth: 2, wreath: true, scale: WORKSHOP.scale, knob: WORKSHOP.knob, warm: '#ffd463', tint: '#dcc4ae', village: { seed: 11, low: detail === 'low' } }) ?? house(2 * WORKSHOP.scale, 2 * WORKSHOP.scale);
       const sign = createWorkshopSign();
       sign.position.set(-WORKSHOP.scale / 2, WORKSHOP.scale * 0.93, 1.2 * WORKSHOP.scale + 0.25);
       const g = new THREE.Group();
@@ -305,10 +337,12 @@ function scaled<T extends THREE.Object3D>(o: T, k: number): T {
   return o;
 }
 
-export function createPlaza(models: Models = Models.none(), detail: Detail = 'normal'): THREE.Group {
+/** village: 마을 거리 넷을 연 광장(0장, data/village). 아니면 옛 광장(5·6장·제목 화면) */
+export function createPlaza(models: Models = Models.none(), detail: Detail = 'normal', village = false): THREE.Group {
   const root = new THREE.Group();
-  const w = PLAZA_BOUNDS.maxX - PLAZA_BOUNDS.minX;
-  const d = PLAZA_BOUNDS.maxZ - PLAZA_BOUNDS.minZ;
+  const B = village ? VILLAGE_BOUNDS : PLAZA_BOUNDS;
+  const w = B.maxX - B.minX;
+  const d = B.maxZ - B.minZ;
 
   // 다져진 광장 바닥(밝은 크림빛 눈)과 그 바깥의 푹 쌓인 눈밭(조금 더 푸르다): 화면 끝에 빈 공간이 보이지 않게
   const groundMat = mat('#fbf8f2', { roughness: 0.95 });
@@ -317,7 +351,7 @@ export function createPlaza(models: Models = Models.none(), detail: Detail = 'no
   ground.userData.flat = true;
   root.add(ground);
   const apronMat = mat('#e6edf6', { roughness: 1 });
-  const apron = mesh(new THREE.PlaneGeometry(w + 80, d + 80), apronMat, 0, 0.001, 0);
+  const apron = mesh(new THREE.PlaneGeometry(w + 80, d + 80), apronMat, (B.maxX + B.minX) / 2, 0.001, (B.maxZ + B.minZ) / 2);
   apron.rotation.x = -Math.PI / 2;
   apron.position.y = -0.02;
   apron.userData.flat = true;
@@ -327,10 +361,10 @@ export function createPlaza(models: Models = Models.none(), detail: Detail = 'no
 
   // 눈결(Poly Haven Snow 02)은 불러오는 대로 입힌다. 실패하면 단색 그대로
   void applySnowSurface([{ mat: groundMat, w, d }, { mat: apronMat, w: w + 80, d: d + 80 }], import.meta.env.BASE_URL, detail);
-  root.add(createPlazaDressing(models, import.meta.env.BASE_URL, detail));
+  root.add(createPlazaDressing(models, import.meta.env.BASE_URL, detail, village));
 
   const lampLights = { n: 0, max: detail === 'low' ? 0 : 3 };
-  for (const p of PLAZA_PROPS) {
+  for (const p of village ? VILLAGE_PROPS : PLAZA_PROPS) {
     const o = build(p, models, lampLights, detail);
     o.position.x = p.x;
     o.position.z = p.z;

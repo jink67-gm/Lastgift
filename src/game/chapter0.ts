@@ -9,7 +9,8 @@ import { addHaze, createBackdrop } from '../scene/backdrop';
 import { gripPos, needsSwap, type SewingInput } from '../core/sewing';
 import { createSorting, fixAllParts, homeRudolphs, onIce, planAction, revealAll, step, throwPath, type SortAction, type SortEvent, type SortState } from '../core/sorting';
 import { baseViewH, deadZone, frameFor, type Pt } from '../core/framing';
-import { PLAZA_BOUNDS, PLAZA_DRESSING, PLAZA_PROPS, SLEIGH } from '../data/plaza';
+import { PLAZA_DRESSING, PLAZA_PROPS, SLEIGH } from '../data/plaza';
+import { VILLAGE_BOUNDS, nearStreet } from '../data/village';
 import { CH0, COLLECT, DIG, HOLD, ICE, inCollect, PARTS, RUG_Y, SHAKE, SNOW_SOURCES, SORT_GIFTS, THROW } from '../data/chapter0';
 import { createDigMound, createIcePatch, createPart, createPlayFx, createSnowball, createSnowHeap } from '../scene/ch0Play';
 import { playSfx } from '../audio/sfx';
@@ -106,7 +107,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const low = params.get('quality') === 'low';
   const light = createWinterLight(scene, renderer, { shadows: !low && !params.has('noshadow'), mapSize: touchDevice ? 1024 : 2048 });
   const lowScene = low || loadSettings(browserStorage()).quality === 'low';
-  const plaza = createPlaza(models, lowScene ? 'low' : 'normal');
+  const plaza = createPlaza(models, lowScene ? 'low' : 'normal', true);
   setShadows(plaza, true);
   scene.add(plaza);
   // 눈 위 발자국
@@ -115,7 +116,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   // 광장 너머: 1·3·4장과 같은 산·숲·하늘(광장과 둘레 집, 사진기 쪽 남동은 비운다).
   // 낮음: 광장은 집으로 둘러싸여 하늘이 조금만 보인다 → 먼 배경을 빼서 가볍게(낮음 0장 FPS가 반으로 떨어졌다)
   if (!lowScene) {
-    scene.add(createBackdrop(models, { center: { x: 0, z: 0 }, forest: [16, 95], trees: 260, keepOut: (p) => Math.hypot(p.x, p.z) < 32 || (p.x + p.z > 10 && Math.hypot(p.x, p.z) < 70) }));
+    scene.add(createBackdrop(models, { center: { x: 0, z: 0 }, forest: [16, 95], trees: 260, keepOut: (p) => Math.hypot(p.x, p.z) < 32 || (p.x + p.z > 10 && Math.hypot(p.x, p.z) < 70) || nearStreet(p.x, p.z, 18) })); // 마을 거리 자리(요정이 걸어 들어간다)는 숲을 비운다
     addHaze(scene);
   }
   const markers = createMarkers();
@@ -220,6 +221,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
   const elves = PLAYERS.map((_, i) => {
     const e = createElfAvatar(models, ELF_LOOKS[i]!);
     e.root.scale.multiplyScalar(ELF_SCALE);
+    e.root.rotation.order = 'YXZ'; // 몸 기울기(앞뒤)는 바라보는 방향 기준
     setShadows(e.root, true, false);
     scene.add(e.root);
     return e;
@@ -417,6 +419,38 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     prologue.update(0, aspect);
   } else placeCrew();
 
+  /**
+   * 손맛(2026-12-10): 키를 누르면 바로 최고 속도·떼면 바로 멈추던 것을 짧게 붙였다 떼게(가속·감속 약 0.1초).
+   * 방장이 판정 틱마다 입력 이동을 부드럽게 따라가므로 여러 기기에서도 같다(참가자는 입력만 보낸다)
+   */
+  const ACCEL_SEC = 0.06;
+  const eased = new Map<string, { x: number; y: number }>();
+  function easeInputs(src: Record<string, SewingInput>): Record<string, SewingInput> {
+    const k = 1 - Math.exp(-SIM_DT / ACCEL_SEC);
+    const out: Record<string, SewingInput> = {};
+    for (const [id, v] of Object.entries(src)) {
+      const m = eased.get(id) ?? { x: 0, y: 0 };
+      m.x += (v.move.x - m.x) * k;
+      m.y += (v.move.y - m.y) * k;
+      if (v.move.x === 0 && v.move.y === 0 && Math.hypot(m.x, m.y) < 0.04) m.x = m.y = 0;
+      eased.set(id, m);
+      out[id] = { ...v, move: { x: m.x, y: m.y } };
+    }
+    return out;
+  }
+  /** 화면 흔들림(움직임 줄이기면 없다): 세기(m)·남은 시간 */
+  let shakeAmp = 0;
+  let shakeT = 0;
+  const SHAKE_SEC = 0.28;
+  const kick = (amp: number) => {
+    if (reduceMotion) return;
+    shakeAmp = Math.max(shakeAmp * (shakeT / SHAKE_SEC), amp);
+    shakeT = SHAKE_SEC;
+  };
+  /** 요정 걸음: 걸어온 거리(발소리·눈가루)·몸 기울기 */
+  const gait = new Map<string, { dist: number; px: number; pz: number; lean: number }>();
+  /** 선물 바닥 크기(집기·놓기 때 통 튀는 늘었다 줄기의 기준) */
+  const baseScale = new Map<string, number>();
   /** 화면 확인용(시험 모드만): 제자리에서 걷는 동작만 보이는 요정 */
   const runInPlace = new Set<string>();
   const holdTween = createHoldTween();
@@ -456,7 +490,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         ? { p0: toSewingInput(i1), p1: toSewingInput(k2.sample()) }
         : { p0: idle, p1: idle };
     while (acc >= SIM_DT) {
-      const r = step(sort, inputs, SIM_DT);
+      const r = step(sort, easeInputs(inputs), SIM_DT);
       sort = r.state;
       for (const e of r.events) onEvent(e);
       net?.emit(r.events);
@@ -489,7 +523,10 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     sfxEvent(e);
     events.push(e);
     // 집기·놓기·잡기·놓기·들어올리기: 그 요정의 손 뻗는 동작을 시작한다
-    if (e.type === 'pick' || e.type === 'drop') actAt.set(e.playerId, elapsed);
+    if (e.type === 'pick' || e.type === 'drop') {
+      actAt.set(e.playerId, elapsed);
+      react.set(`pop:${e.itemId}`, elapsed);
+    }
     if (e.type === 'pick') {
       // 집을 때 서리빛 반짝(요정 손길)
       const it = sort.items.find((q) => q.id === e.itemId);
@@ -499,6 +536,10 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     if (e.type === 'sewing' && e.event.type === 'lift') for (const q of sort.sewing.players) if (q.holding !== null) actAt.set(q.id, elapsed);
     if (e.type === 'sorted') {
       markers.flash();
+      kick(0.05);
+      react.set(`pop:${e.itemId}`, elapsed);
+      const it = sort.items.find((q) => q.id === e.itemId);
+      if (it) fx.sparkle(it.x, 0.4, it.z, 10, 0.45, GOLD);
       if (e.from) {
         slideFrom.set(e.itemId, e.from);
         react.set(`sorted:${e.itemId}`, elapsed);
@@ -507,6 +548,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     playEvent(e);
     // 다섯 물건이 모두 제자리 → 0장 완료(1장 최초 체크포인트 저장)
     if (e.type === 'complete') {
+      // 다 모았다: 크게 흔들리고 깔개 위로 금빛이 세 번 터진다
+      kick(0.14);
+      for (let k = 0; k < 3; k++) later(0.25 + k * 0.35, () => fx.sparkle(COLLECT.x + (Math.random() - 0.5) * 2, 0.6 + k * 0.4, COLLECT.z + (Math.random() - 0.5) * 2, 24, 0.7, k === 1 ? '#ffffff' : GOLD));
       run.dispatch({ type: 'completeChapter', at: performance.now(), chapterId: 0 });
       // 이야기 모드: 끝 장면(유나의 선물 둘을 하나씩 들고 골목 쪽으로) 뒤 1장으로
       if (sto.story) window.setTimeout(() => sto.next(), ENDING.next * 1000);
@@ -535,6 +579,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     } else if (e.type === 'dig') {
       // 다 모였다: 눈더미에서 눈이 빙글 솟구친다
       fx.puff(DIG.x, 0.5, DIG.z, 16, 2.0);
+      kick(0.05);
       fx.sparkle(DIG.x, 0.4, DIG.z, 6, 0.3, FROST);
       react.set('digHit', elapsed);
     } else if (e.type === 'revealed') {
@@ -543,6 +588,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
     } else if (e.type === 'shake') {
       // 다 모였다: 차양이 들썩이며 눈이 털린다
       react.set('stall', elapsed);
+      kick(0.05);
       fx.puff(SHAKE.top.x, SHAKE.top.y + 0.1, SHAKE.top.z, 10, 1.0);
       fx.sparkle(SHAKE.top.x, SHAKE.top.y - 0.2, SHAKE.top.z, 5, 0.25, FROST);
     } else if (e.type === 'fell') {
@@ -569,8 +615,9 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       const from = elves[i]?.hands?.(hl, hr) ? hr.clone() : new THREE.Vector3(e.from.x, 0.95 * Y, e.from.z);
       const to = new THREE.Vector3(e.to.x, y, e.to.z);
       fx.throwBall(from, to, from.distanceTo(to) / (THROW.speed * (0.75 + 0.45 * (e.power ?? 1))), () => {
-        fx.puff(to.x, to.y, to.z, 12, 1.4);
-        playSfx('drop');
+        fx.puff(to.x, to.y, to.z, t ? 20 : 12, t ? 2.0 : 1.4);
+        playSfx(t ? 'thud' : 'drop');
+        if (t) kick(0.07);
         if (t === 'tree') {
           react.set('tree', elapsed);
           playSfx('chime');
@@ -837,6 +884,27 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       }
       // 눈뭉치에 맞으면 통 튀고, 얼음판 위를 걸으면 휘청인다
       e.root.position.y = hop(`elf:${p.id}`, 0.25);
+      {
+        // 걸음 손맛: 빨라질 때 앞으로 기울었다 서면 살짝 뒤로, 걸은 거리마다 발소리·발밑 눈가루
+        const gt = gait.get(p.id) ?? { dist: 0, px: ps.x, pz: ps.z, lean: 0 };
+        const step = Math.hypot(ps.x - gt.px, ps.z - gt.pz);
+        const v = frame > 0 ? step / frame : 0;
+        // 걷는 빠르기만큼 앞으로(최대 약 6°), 설 때는 기울기가 천천히 풀리며 살짝 뒤로 넘어갔다 돌아온다
+        const want = Math.min(0.11, (v / 2.8) * 0.11);
+        gt.lean += (want - gt.lean) * Math.min(1, frame * (want > gt.lean ? 14 : 9));
+        e.root.rotation.x = reduceMotion ? 0 : gt.lean;
+        if (step < 1) {
+          gt.dist += step;
+          if (gt.dist > 0.55) {
+            gt.dist = 0;
+            if (!onIce(p)) fx.puff(ps.x - Math.sin(ps.yaw) * 0.15, 0.04, ps.z - Math.cos(ps.yaw) * 0.15, 2, 0.45);
+            if (!net || p.id === ME) playSfx('step');
+          }
+        }
+        gt.px = ps.x;
+        gt.pz = ps.z;
+        gait.set(p.id, gt);
+      }
       e.root.rotation.z = onIce(p) && p.moving ? Math.sin(elapsed * 9 + i) * 0.13 : wobble(`elf:${p.id}`, 0.2, 0.6);
       const held = sort.items.find((it) => it.carriedBy === p.id);
       const since = elapsed - (actAt.get(p.id) ?? -9);
@@ -952,6 +1020,16 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       g.v.visible = true;
       if (hi < 0) placeSpecial(it, g.v);
       holdTween.apply(it.id, g.v, hi >= 0, elapsed);
+      {
+        // 집기·놓기·모으기: 납작해졌다 통 튀어 늘어나며 제 크기로(0.32초)
+        const base = baseScale.get(it.id) ?? g.v.scale.x;
+        baseScale.set(it.id, base);
+        const t = since(`pop:${it.id}`);
+        if (t >= 0 && t < 0.32) {
+          const a = Math.sin((t / 0.32) * Math.PI * 2) * 0.22 * (1 - t / 0.32);
+          g.v.scale.set(base * (1 + a * 0.6), base * (1 - a), base * (1 + a * 0.6));
+        } else g.v.scale.setScalar(base);
+      }
     }
     digMound.set(sort.dig, DIG.need);
     if (stallObj) {
@@ -1069,11 +1147,11 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
         want = { x: p0.x - lift, z: p0.z - lift, viewH: baseViewH(aspect) / TEST_ZOOM };
       }
     }
-    // 광장 밖도 눈밭·울타리·골목·먼 마을이 채우므로 가장자리 가까이까지 따라간다
+    // 광장 밖도 눈밭·울타리·거리·먼 마을이 채우므로 가장자리 가까이까지(거리 끝 대문까지) 따라간다
     // 터치 기기: 아래 모서리의 스틱·행동 버튼에 요정이 깔리지 않게 화면을 조금 아래로(요정이 화면에서 위쪽에) 둔다
     const safe = touchDevice ? (0.1 * viewH) / Math.sin(CAMERA_PITCH) / Math.SQRT2 : 0;
-    const tx = Math.max(PLAZA_BOUNDS.minX + 2, Math.min(PLAZA_BOUNDS.maxX - 2, want.x + safe));
-    const tz = Math.max(PLAZA_BOUNDS.minZ, Math.min(PLAZA_BOUNDS.maxZ - 2, want.z + safe));
+    const tx = Math.max(VILLAGE_BOUNDS.minX + 2, Math.min(VILLAGE_BOUNDS.maxX - 2, want.x + safe));
+    const tz = Math.max(VILLAGE_BOUNDS.minZ, Math.min(VILLAGE_BOUNDS.maxZ - 2, want.z + safe));
     const k = snapCamera ? 1 : 1 - Math.exp(-frame * 3);
     // 넓히기는 빨리(친구가 화면 밖으로 나가지 않게), 좁히기는 천천히
     const kz = snapCamera ? 1 : 1 - Math.exp(-frame * (want.viewH > viewH ? 4 : 1.2));
@@ -1086,6 +1164,14 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       applyView();
     }
     camera.position.copy(camTarget).add(camOffset);
+    if (shakeT > 0) {
+      // 화면 흔들림: 빠르게 떨리다 잦아든다(화면 평면 안에서만)
+      shakeT = Math.max(0, shakeT - frame);
+      const a = shakeAmp * (shakeT / SHAKE_SEC);
+      camera.position.x += Math.sin(elapsed * 71) * a;
+      camera.position.z += Math.cos(elapsed * 53) * a;
+      camera.position.y += Math.sin(elapsed * 61) * a * 0.5;
+    }
     camera.lookAt(camTarget);
     light.follow(camTarget.x, camTarget.z, viewH * aspect, viewH / Math.sin(CAMERA_PITCH));
     // 대상 윤곽: 지금 행동하면 집을 선물·잡을 재봉틀을 그 요정 모자 색으로(1P 먼저)

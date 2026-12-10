@@ -4,7 +4,8 @@
 // 선물마다 받는 사람(dest)은 다음 장 연출용으로만 남긴다(판정 없음). 골목 입구 그림 표지판은 길 찾기 표시로만 남는다.
 import type { Collider } from '../core/collision';
 import type { GiftKind } from './gifts';
-import { PLAZA_BOUNDS, PLAZA_COLLIDERS, PLAZA_DRESSING, PLAZA_K, SLEIGH, SNOWMAN, TREE_BED } from './plaza';
+import { PLAZA_DRESSING, PLAZA_K, SLEIGH, SNOWMAN, TREE_BED } from './plaza';
+import { VILLAGE_BOUNDS, VILLAGE_COLLIDERS } from './village';
 
 export type Dest = 'yuna' | 'tailor' | 'minjae' | 'grandma';
 
@@ -81,7 +82,8 @@ export const SHAKE = {
 };
 /** 축구공은 요정이 다가오면(FLEE_R) 데굴데굴 굴러 달아난다. ROLL.flees번 달아나면 지쳐 선다. 두 요정이 둘러싸면(다른 요정이 공 corner m 안) 안 달아난다 */
 // 2026-12-04 사용자: 「축구공이 눈에 파묻혀서 굴러다니고 난리야. 그냥 굴러다니지말고 바로 집을 수 있게」 → 달아나지 않는다(flees 0)
-export const ROLL = { item: 'ball', fleeR: 1.7, corner: 2.6, dist: 3.4, sec: 0.85, flees: 0 };
+// 2026-12-10 사용자: 손맛 개선 목록에서 「공 도망가기 켜기」 승인 → 한 번만 짧게 달아난다(공은 늘 눈 위에 바로 선다)
+export const ROLL = { item: 'ball', fleeR: 1.7, corner: 2.6, dist: 3.4, sec: 0.85, flees: 1 };
 
 /**
  * 썰매 부품(도토에게 가져다주면 마법으로 날아가 썰매 옆 눈밭에 나란히 놓인다, 2026-12-04 사용자 결정).
@@ -105,9 +107,10 @@ export const SNOW_REACH = 0.9;
 export const THROW = { min: 2.2, range: 9, speed: 11, charge: 1.1 };
 /**
  * 마법 동작(눈더미 파기·차양 흔들기·눈뭉치 만들기)은 꾹 눌러야 한 번 된다(2026-12-04 사용자 결정: 「2초 정도 꾹」).
+ * 2026-12-10 사용자: 손맛 개선 → 기다림이 길어 1.8초에서 0.6초로. 한 번 될 때마다 눈이 튀고 화면이 살짝 흔들린다.
  * 누르는 동안 손끝 빛이 모이고, sec초가 차면 동작 한 번. 계속 누르고 있으면 다시 모인다
  */
-export const HOLD = { sec: 1.8 };
+export const HOLD = { sec: 0.6 };
 /** 맞힐 수 있는 것(원, 판정 벽보다 조금 크게: 벽에 먼저 닿지 않게). 트리는 화단 턱까지(가지가 화단 위로 뻗었다) */
 export const THROW_TARGETS: readonly { id: 'snowman' | 'tree'; x: number; z: number; r: number }[] = [
   { id: 'snowman', x: SNOWMAN.x, z: SNOWMAN.z, r: 0.95 },
@@ -126,9 +129,10 @@ const SANTA_HOLD = { x: SLEIGH.x + 2.6, z: SLEIGH.z + 2.3, facing: Math.PI * 0.9
 const DOTO_FIX = { x: SLEIGH.x - 1.4, z: SLEIGH.z + 1.85, facing: Math.PI };
 
 export const CH0 = {
-  bounds: PLAZA_BOUNDS,
+  // 2026-12-10 사용자: 0장에서도 마을 거리 넷을 열어 요정이 거리 끝 대문까지 둘러본다(data/village)
+  bounds: VILLAGE_BOUNDS,
   walls: [
-    ...PLAZA_COLLIDERS,
+    ...VILLAGE_COLLIDERS,
     { kind: 'circle', x: DOTO_FIX.x, z: DOTO_FIX.z, r: 0.4 },
     // 스케치북이 묻힌 눈더미·트리 서남쪽 작은 눈더미
     { kind: 'circle', x: DIG.x, z: DIG.z, r: DIG.r },

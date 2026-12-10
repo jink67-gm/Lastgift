@@ -19,9 +19,9 @@ static func bounds(space: Node3D, node: Node, skip_flat: bool = true) -> AABB:
 	return AABB(lo, hi - lo)
 
 
-## 웹판 소품 이름 25개가 모두 있고, 발밑이 바닥(원점)에 있다
+## 웹판 소품 이름 25개 + 마을 꾸밈 4개(2026-12-10)가 모두 있고, 발밑이 바닥(원점)에 있다
 func test_all_props_load() -> void:
-	eq(PropKit.FILES.size(), 25, "소품 수")
+	eq(PropKit.FILES.size(), 29, "소품 수")
 	for n: String in PropKit.FILES:
 		var o: Node3D = PropKit.prop(n, 1.0)
 		truthy(o != null, "소품 %s" % n)
@@ -29,8 +29,10 @@ func test_all_props_load() -> void:
 			continue
 		var b: AABB = bounds(o, o)
 		# 지붕 조각만 높이 1에 얹는 조각이라 처마 밑이 -0.14까지 내려온다
-		var floor_tol: float = 0.15 if n == "cabinRoof" else 0.05
-		truthy(absf(b.position.y) < floor_tol, "%s 바닥 %.3f" % [n, b.position.y])
+		var floor_tol: float = 0.15 if n.begins_with("cabinRoof") else 0.05
+		# 처마에 거는 등불은 고리(원점) 아래로 매달린다
+		if n != "lanternHanging":
+			truthy(absf(b.position.y) < floor_tol, "%s 바닥 %.3f" % [n, b.position.y])
 		truthy(b.size.y > 0.05, "%s 높이" % n)
 		o.free()
 	eq(PropKit.prop("nope"), null, "없는 소품은 null")
@@ -105,3 +107,30 @@ func test_collider_outlines() -> void:
 		truthy(not Collision.push_out(inside.x, inside.z, 0.0, o).is_empty(), "회전 사각형 안쪽")
 		truthy(Collision.push_out(outside.x, outside.z, 0.0, o).is_empty(), "회전 사각형 바깥")
 	eq(ColliderView.outline({"minX": -1, "maxX": 1, "minZ": -2, "maxZ": 2}).size(), 4, "경계")
+
+
+## 마을 꾸밈 집: 둘레는 그대로, 창이 늘고 굴뚝·전구 줄·고드름·등불이 붙는다. 같은 시드면 같은 모양
+func test_village_cabin() -> void:
+	var plain: Node3D = PropKit.build_cabin({"depth": 2, "scale": 1.0})
+	var a: Node3D = PropKit.build_cabin({"depth": 2, "scale": 1.0, "village": {"seed": 5}})
+	var b: Node3D = PropKit.build_cabin({"depth": 2, "scale": 1.0, "village": {"seed": 5}})
+	var wa: AABB = bounds(a, a.get_node("Pieces"))
+	var wp: AABB = bounds(plain, plain.get_node("Pieces"))
+	# 옆·뒷벽 창틀이 벽보다 0.2 튀어나온다(창턱은 높이 0.3 위라 요정 키보다 높다). 판정 둘레는 data 쪽이라 그대로
+	truthy(absf(wa.size.x - wp.size.x) < 0.42 and absf(wa.size.z - wp.size.z) < 0.42 and absf(wa.size.y - wp.size.y) < 0.01, "둘레 거의 그대로 %s / %s" % [wa.size, wp.size])
+	eq(a.get_node("Pieces").get_child_count(), plain.get_node("Pieces").get_child_count(), "조각 수 그대로")
+	var names: Array = []
+	for c: Node in a.get_node("Pieces").get_children():
+		names.append(String(c.name).get_slice("_", 0))
+	truthy(names.has("cabinRoofChimney"), "굴뚝 지붕")
+	truthy(a.find_child("HouseLights", true, false) != null and a.find_child("Icicles", true, false) != null, "전구 줄·고드름")
+	truthy(a.find_child("lanternHanging", true, false) != null, "문 옆 등불")
+	truthy(a.find_child("ChimneySmoke", true, false) != null, "굴뚝 연기")
+	var names_b: Array = []
+	for c: Node in b.get_node("Pieces").get_children():
+		names_b.append(String(c.name).get_slice("_", 0))
+	eq(names_b, names, "같은 시드 같은 모양")
+	var low: Node3D = PropKit.build_cabin({"depth": 2, "scale": 1.0, "village": {"seed": 5, "low": true}})
+	truthy(low.find_child("Icicles", true, false) == null and low.find_child("ChimneySmoke", true, false) == null, "낮음 품질은 고드름·연기 없음")
+	for n: Node3D in [plain, a, b, low]:
+		n.free()

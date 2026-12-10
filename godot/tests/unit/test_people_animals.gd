@@ -283,3 +283,21 @@ func test_tailor_shop_pair() -> void:
 	truthy(w.anim.is_playing(), "소매 박기는 되풀이")
 	g.free()
 	w.free()
+
+
+## 정점 색이 있는 면은 모두 정점 색을 쓴다(웹판 GLTFLoader vertexColors. 꺼지면 요정·민재·지우·유나 몸이 하얗게 나왔다)
+func test_vertex_colors_on() -> void:
+	for f: String in DirAccess.get_files_at("res://scenes/characters"):
+		if not f.ends_with(".tscn"):
+			continue
+		var e: Node = (load("res://scenes/characters/" + f) as PackedScene).instantiate()
+		Engine.get_main_loop().root.add_child(e)
+		var off: int = 0
+		# 모델에 원래 있던 메시만(덧붙인 소품·장갑은 웹판도 정점 색을 끈다)
+		for mi: MeshInstance3D in (e as CharacterView).meshes():
+			for i: int in mi.mesh.get_surface_count():
+				var m: BaseMaterial3D = mi.get_active_material(i) as BaseMaterial3D
+				if m != null and (mi.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR) != 0 and not m.vertex_color_use_as_albedo:
+					off += 1
+		eq(off, 0, "%s 정점 색 꺼진 면" % f)
+		e.free()

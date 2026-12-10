@@ -167,7 +167,7 @@ export function createChapter3Scene(models: Models, base: string, detail: Detail
   root.add(footprints([W(WORKSHOP.door, -PATH_HALF + 0.8), W(-1.6, -2.6), W(-1.8, -0.8)]));
 
   // 요정 공방(통나무집 2×2칸): 뒤뜰 왼쪽 옆에 서서 앞면(옆문)이 뒤뜰을 본다. 시작 자리 = 옆문 앞
-  const ws = buildCabin(models, { depth: 2, wreath: false, scale: PLAZA_WORKSHOP.scale, knob: PLAZA_WORKSHOP.knob, warm: '#ffd463', tint: '#dcc4ae' });
+  const ws = buildCabin(models, { depth: 2, wreath: false, scale: PLAZA_WORKSHOP.scale, knob: PLAZA_WORKSHOP.knob, warm: '#ffd463', tint: '#dcc4ae', village: { seed: 11 } }); // 광장 공방과 같은 꾸밈
   const half = 1.2 * PLAZA_WORKSHOP.scale;
   const wsg = new THREE.Group();
   if (ws) wsg.add(ws);
