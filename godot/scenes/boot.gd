@@ -1,9 +1,9 @@
 # 시작 장면. 제목 화면은 8단계에서 웹판 그대로 옮긴다.
-# 그때까지는 0장부터 바로 시작하고, 장이 끝나면(finished) 다음 장으로 갈아 끼운다(0장 → 1장 → 2장 → 3장 → 4장).
+# 그때까지는 0장부터 바로 시작하고, 장이 끝나면(finished) 다음 장으로 갈아 끼운다(0장 → 1장 → 2장 → 3장 → 4장 → 5장).
 # 광장 걷기 시험은 scenes/plaza_walk.tscn.
 extends Node
 
-const CHAPTERS: Array[String] = ["res://scenes/chapter0.tscn", "res://scenes/chapter1.tscn", "res://scenes/chapter2.tscn", "res://scenes/chapter3.tscn", "res://scenes/chapter4.tscn"]
+const CHAPTERS: Array[String] = ["res://scenes/chapter0.tscn", "res://scenes/chapter1.tscn", "res://scenes/chapter2.tscn", "res://scenes/chapter3.tscn", "res://scenes/chapter4.tscn", "res://scenes/chapter5.tscn"]
 
 var current: Node = null
 var index: int = -1
