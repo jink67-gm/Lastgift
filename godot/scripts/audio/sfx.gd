@@ -26,6 +26,10 @@ const BANK: Dictionary = {
 	"lost": {"files": ["interface/back_003"], "db": -10.0, "pitch": 0.0},
 	"calm": {"files": ["interface/select_005"], "db": -8.0, "pitch": 0.0},
 	"complete": {"files": ["jingles/jingles_PIZZI07"], "db": -4.0, "pitch": 0.0},
+	# 1장: 대문·지도·창문 톡(나무 딸깍), 센서등·벽 스위치, 물통 맞힘
+	"click": {"files": ["impact/impactWood_light_000", "impact/impactWood_light_001", "impact/impactWood_light_002"], "db": -8.0, "pitch": 0.08},
+	"switch": {"files": ["interface/confirmation_001"], "db": -10.0, "pitch": 0.0},
+	"bucket": {"files": ["interface/drop_002"], "db": -6.0, "pitch": 0.06},
 }
 
 var muted: bool = false

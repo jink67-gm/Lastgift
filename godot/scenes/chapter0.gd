@@ -12,6 +12,9 @@
 # F3: 충돌체 선 켜고 끄기(개발 도구).
 extends Node3D
 
+## 끝 장면이 다 끝났다(빛길 따라 유나네 거리로 떠난 뒤): 다음 장으로
+signal finished
+
 const CAMERA_YAW: float = PI / 4
 ## 내려다보는 각(웹판 30°)
 const CAMERA_PITCH: float = deg_to_rad(30.0)
@@ -645,7 +648,10 @@ func _draw(frame: float) -> void:
 	if sort["complete"] and ending.is_empty():
 		_start_ending()
 	if not ending.is_empty():
-		ending["clock"] = float(ending["clock"]) + frame
+		var before: float = ending["clock"]
+		ending["clock"] = before + frame
+		if before < float(ENDING["next"]) and float(ending["clock"]) >= float(ENDING["next"]):
+			finished.emit()
 	var hand_y: float = 0.0
 	var hand_n: int = 0
 	var ps_list: Array = sw["players"]
