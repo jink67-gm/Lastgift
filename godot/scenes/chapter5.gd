@@ -37,6 +37,9 @@ const END_FADE: float = 0.8
 ## 시작 장면을 보여 줄지(시험은 끈다)
 var with_videos: bool = true
 
+## 5장 끝에 스노글로브를 든 요정(6장이 이어받는다)
+static var carried_by: String = "p0"
+
 var state: Dictionary
 var photo: Dictionary
 var keys: Array[KeyState] = []
@@ -154,11 +157,7 @@ func _ready() -> void:
 	cam_offset = Vector3(sin(CAMERA_YAW) * cos(CAMERA_PITCH), sin(CAMERA_PITCH), cos(CAMERA_YAW) * cos(CAMERA_PITCH)) * CAM_DIST
 	photo = Prologue.photo_lineup([0, 1])
 	santa_at = _spot(Finale.SANTA_SPOT)
-	var players: Array = []
-	for i: int in PLAYERS.size():
-		players.append({"id": PLAYERS[i], "x": ARRIVE_TO[i].x, "z": ARRIVE_TO[i].y, "facing": -PI / 2 - 0.4})
-	var cam: Dictionary = photo["camera"]
-	state = Finale.create_finale(5, players, null, {"spots": photo["elves"], "santa": photo["santa"], "tripod": {"x": cam["x"], "z": float(cam["z"]) + 0.25}})
+	state = _first_state()
 	_light()
 	_build_place()
 	_build_actors()
@@ -173,12 +172,34 @@ func _ready() -> void:
 		KeyboardHub.attach(k)
 	get_viewport().size_changed.connect(_resize)
 	_resize()
+	_opening()
+	_frame(0.0)
+
+
+## 처음 상태(6장은 덮어쓴다)
+func _first_state() -> Dictionary:
+	var players: Array = []
+	for i: int in PLAYERS.size():
+		players.append({"id": PLAYERS[i], "x": ARRIVE_TO[i].x, "z": ARRIVE_TO[i].y, "facing": -PI / 2 - 0.4})
+	return Finale.create_finale(5, players, null, _photo_setup())
+
+
+func _photo_setup() -> Dictionary:
+	var cam: Dictionary = photo["camera"]
+	return {"spots": photo["elves"], "santa": photo["santa"], "tripod": {"x": cam["x"], "z": float(cam["z"]) + 0.25}}
+
+
+## 시작 연출
+func _opening() -> void:
 	if with_videos:
 		_start_cut("arrive")
-		_skip = CinemaPlayer.skip_button()
-		_skip.pressed.connect(skip)
-		hud.add_child(_skip)
-	_frame(0.0)
+		_add_skip()
+
+
+func _add_skip() -> void:
+	_skip = CinemaPlayer.skip_button()
+	_skip.pressed.connect(skip)
+	hud.add_child(_skip)
 
 
 func _exit_tree() -> void:
@@ -481,6 +502,7 @@ func _on_event(e: Dictionary) -> void:
 			_start_cut("stocking")
 		"opened":
 			opener = e["playerId"]
+			carried_by = opener
 			_start_cut("lights")
 		"shot":
 			_start_cut("snap")
@@ -575,6 +597,8 @@ func _frame(frame: float) -> void:
 					_end_cut()
 			"snap":
 				_draw_snap(cut_t)
+			_:
+				_draw_cut(cut, cut_t, frame)
 	if cut == "":
 		_draw_play(frame)
 		_draw_camera(frame)
@@ -590,6 +614,11 @@ func _frame(frame: float) -> void:
 			pts.append(elves[i].position + Vector3(0, 0.5 * ELF_SCALE, 0))
 			pts.append(elves[i].position + Vector3(0, 1.05 * ELF_SCALE, 0))
 	fader.update(pts, -(camera if cut == "" else cine).global_basis.z, frame)
+
+
+## 더 얹을 연출(6장)
+func _draw_cut(_name: String, _t: float, _frame_sec: float) -> void:
+	pass
 
 
 ## 연출에서 선 자리에서 놀이를 잇는다(at[i] = {x, z, facing})
@@ -626,6 +655,14 @@ func _hide_globe(i: int) -> void:
 	globe.position = _behind(i)
 	globe.rotation = Vector3(0, elves[i].rotation.y, 0)
 	globe.scale = Vector3.ONE * GLOBE_SCALE
+
+
+func _carry_globe(i: int) -> void:
+	globe.visible = true
+	globe.scale = Vector3.ONE * GLOBE_SCALE
+	_in_hands(globe, i)
+	var yaw: float = elves[i].rotation.y
+	globe.position += Vector3(sin(yaw) * 0.16, -0.12, cos(yaw) * 0.16)  # 얼굴을 가리지 않게
 
 
 func _put_santa(p: Vector2, yaw: float, moving: bool, carry: String = "none") -> void:
@@ -766,6 +803,11 @@ func _ring_at(a: Dictionary) -> Dictionary:
 			p = state["items"][0]
 		"timer":
 			p = state["tripod"]
+		"take":
+			p = state["globe"]
+		"deliver":
+			p = Finale.SANTA_SPOT
+			k = 2.4
 		"hold":
 			match String(a["hold"]):
 				"wrap":
@@ -808,6 +850,8 @@ func _draw_play(frame: float) -> void:
 		e.position = Vector3(s["x"], 0, s["z"])
 		e.rotation = Vector3(0, s["yaw"], 0)
 		e.look(0.0)
+		var has_globe: bool = state["globe"] != null and state["globe"]["holder"] == id
+		var gives: bool = has_globe and state["chapter"] == 6
 		var has_bells: bool = not JS.find_by(state["items"], "carriedBy", id).is_empty()
 		var has_scrap: bool = (state["craft"]["scraps"] as Dictionary).values().has(id)
 		if h != null:
@@ -815,12 +859,14 @@ func _draw_play(frame: float) -> void:
 			e.act(hc[0], {"speed": hc[1]})
 		elif elapsed - float(peek_at.get(id, -9.0)) > 0.8:
 			e.act("")
-		e.animate(elapsed, p["moving"], {"carry": "light" if has_bells or has_scrap else "none", "act": 0.0, "tired": false, "span": 0.5 if has_bells else 0.25})
+		e.animate(elapsed, p["moving"], {"carry": "light" if has_bells or has_scrap or gives else "none", "act": 0.0, "tired": false, "span": 0.5 if has_bells else (0.4 if gives else 0.25)})
 		if has_bells:
 			_in_hands(bells, i)
 			bells.set_state(0.0, elapsed, 0.4 if p["moving"] else 0.0)
-		# 스노글로브는 등 뒤에 숨긴다
-		if state["globe"] != null and state["globe"]["holder"] == id:
+		# 스노글로브: 5장은 등 뒤에 숨기고, 6장은 두 손에 든다
+		if gives:
+			_carry_globe(i)
+		elif has_globe:
 			_hide_globe(i)
 		var prog: Variant = Finale.hold_progress(state, id)
 		bars[i].set_bar((0.0 if prog == null else float(prog)) * 100.0, false, prog != null, BAR_TINT)
@@ -882,6 +928,9 @@ func _draw_camera(frame: float) -> void:
 		focus = _sleigh + Vector2(-0.6, 2.6)
 	elif stage == "craft":
 		focus = (_v2(Finale.BAG) + _v2(Finale.GIFT_BOX)) / 2.0
+	elif state["chapter"] == 6:
+		focus = _v2(Finale.SANTA_SPOT)
+		pts.append(Finale.SANTA_SPOT)
 	else:
 		focus = (_v2(state["tripod"]) + _v2(photo["santa"])) / 2.0
 		pts.append(state["tripod"])

@@ -31,6 +31,8 @@ var _last_t: float = NAN
 var _stride: float = 0.0
 var _walk_k: float = 0.0
 var _hold_k: float = 0.0
+## 작은 것을 두 손에 받쳐 든다(6장 스노글로브)
+var _cradle_k: float = 0.0
 var _wave_k: float = 0.0
 
 
@@ -99,6 +101,7 @@ func animate(t: float, moving: bool, pose: Dictionary = {}) -> void:
 	var holding: bool = carry == "heavy" or carry == "grip"
 	_walk_k = ease_to(_walk_k, 1.0 if moving else 0.0, dt, 6)
 	_hold_k = ease_to(_hold_k, 1.0 if holding else 0.0, dt, 4)
+	_cradle_k = ease_to(_cradle_k, 1.0 if carry == "cradle" else 0.0, dt, 4)
 	_wave_k = ease_to(_wave_k, 1.0 if _proc == "Wave" else 0.0, dt, 5)
 	_sit_k = ease_to(_sit_k, 1.0 if _proc == "Sit" else 0.0, dt, 6)
 	_inspect_k = ease_to(_inspect_k, 1.0 if _proc == "Inspect" else 0.0, dt, 3)
@@ -112,6 +115,7 @@ func animate(t: float, moving: bool, pose: Dictionary = {}) -> void:
 	_proc_t += dt
 	_walk_pose()
 	_hold_pose()
+	_cradle_pose()
 	_wave_pose()
 	_sit_pose()
 	_inspect_pose()
@@ -152,6 +156,17 @@ func _hold_pose() -> void:
 	turn(B["fr"], AX_X, -0.35 * k)
 	turn(B["spine"], AX_X, -0.08 * k)
 	_hips_up(-0.03 * k)
+
+
+## 두 손을 가슴 앞에 모아 작은 것을 받친다(손 사이 = 앞 0.95, 높이 약 2.5)
+func _cradle_pose() -> void:
+	var k: float = _cradle_k
+	if k <= 0.001:
+		return
+	for a: Array in [["ul", "fl", -1.0], ["ur", "fr", 1.0]]:
+		turn(B[a[0]], AX_X, -0.7 * k)
+		turn(B[a[0]], AX_Y, 0.7 * float(a[2]) * k)
+		turn(B[a[1]], AX_X, -0.2 * k)
 
 
 ## 손 흔들기(오른손, "안녕"): 위팔은 옆으로 어깨보다 조금 높이·조금 앞으로, 아래팔을 세워 팔꿈치를 축으로 흔든다

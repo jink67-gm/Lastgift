@@ -597,8 +597,9 @@ class Snowglobe:
 		for sx: float in [-1.0, 1.0]:
 			for sz: float in [-1.0, 1.0]:
 				Shapes.put(bone, Shapes.sphere(0.014, 8, 6), white, Vector3(sx * 0.042, 0, sz * 0.01))
-		bone.position = Vector3(0.09, 0.115, 0.1)
-		bone.rotation.y = 0.6
+		bone.position = Vector3(0.03, 0.115, 0.19)
+		bone.rotation = Vector3(0, -0.25, 0.12)
+		bone.scale = Vector3.ONE * 1.9
 		bone.visible = false
 		add_child(bone)
 
