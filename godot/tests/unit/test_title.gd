@@ -1,0 +1,77 @@
+# 8단계 일부: 시작 화면과 이야기 저장(웹판 src/game/title.ts · core/titleMenu.ts · game/story.ts).
+extends TestCase
+
+
+func _boot() -> Node:
+	var b: Node = (load("res://scenes/boot.tscn") as PackedScene).instantiate()
+	Engine.get_main_loop().root.add_child(b)
+	return b
+
+
+func _sfx_off(b: Node) -> void:
+	if b.current.get("sfx") != null:
+		b.current.sfx.muted = true
+
+
+## 저장 없음 → 「시작」 하나. 누르면 0장, 저장에 0장
+func test_fresh_start() -> void:
+	StorySave.clear()
+	var b: Node = _boot()
+	eq(b.index, -1, "시작 화면")
+	var t: Node = b.current
+	_sfx_off(b)
+	eq(t.buttons.keys(), ["start"], "시작 단추만")
+	eq(t.stars.size(), 0, "별 없음")
+	var got: Array = []
+	t.chosen.connect(func(n: int) -> void: got.append(n))
+	t._finish(0)
+	truthy(t.buttons["start"].disabled, "두 번 못 누른다")
+	b.free()
+	StorySave.enter(0)
+	eq(StorySave.load_save()["chapterId"], 0, "저장 칸")
+
+
+## 장을 마치면 저장 → 다시 켜면 「이어 하기」(별: 마친 장·지금 장), 처음부터는 한 번 더 묻는다
+func test_continue_and_restart() -> void:
+	StorySave.clear()
+	StorySave.enter(0)
+	StorySave.complete(0, 6)
+	StorySave.complete(1, 6)
+	var sv: Dictionary = StorySave.load_save()
+	eq([sv["chapterId"], sv["completedChapters"]], [2, [0, 1]], "2장에서 이어 한다")
+	var b: Node = _boot()
+	var t: Node = b.current
+	_sfx_off(b)
+	eq(t.buttons.keys(), ["continue", "restart"], "이어 하기·처음부터")
+	var st: Array = []
+	for l: Label in t.stars:
+		st.append(l.get_meta("state"))
+	eq(st, ["done", "done", "now", "todo", "todo", "todo", "todo"], "별 일곱 개")
+	t.buttons["restart"].pressed.emit()
+	eq(t.buttons.keys(), ["yes", "no"], "한 번 더 묻는다")
+	t.buttons["no"].pressed.emit()
+	eq(t.buttons.keys(), ["continue", "restart"], "취소")
+	truthy(StorySave.load_save() != null, "취소하면 저장 그대로")
+	t.buttons["restart"].pressed.emit()
+	t.buttons["yes"].pressed.emit()
+	eq(StorySave.load_save(), null, "처음부터: 저장을 지운다")
+	b.free()
+
+
+## boot: 장 시작·끝을 저장, 6장 「처음부터」는 시작 화면으로
+func test_boot_saves() -> void:
+	StorySave.clear()
+	var b: Node = _boot()
+	b.start(3)
+	eq(StorySave.load_save()["chapterId"], 3, "들어선 장")
+	b._finished(3)
+	eq(StorySave.load_save()["completedChapters"], [3], "마친 장")
+	StorySave.set_globe_holder("p1")
+	b.start(6)
+	eq(b.current.state["globe"]["holder"], "p1", "6장 이어 하기: 저장된 요정이 든다")
+	b.current.restart.emit()
+	eq(b.index, -1, "시작 화면으로")
+	eq(StorySave.load_save(), null, "다 끝내고 처음부터: 저장을 지운다")
+	(load("res://scenes/chapter5.gd") as GDScript).carried_by = "p0"
+	b.free()
+	StorySave.clear()

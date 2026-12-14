@@ -12,6 +12,8 @@ func _initialize() -> void:
 
 
 func _run_all() -> void:
+	StorySave.path = "user://story_test.json"  # 실제 저장을 건드리지 않는다
+	StorySave.clear()
 	var failed: int = 0
 	var passed: int = 0
 	var files: PackedStringArray = DirAccess.get_files_at(DIR)

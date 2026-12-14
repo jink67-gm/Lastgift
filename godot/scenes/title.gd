@@ -1,0 +1,335 @@
+# 시작 화면(웹판 src/game/title.ts): 게임을 켜면 가장 먼저 보이는 화면.
+# 뒤: 눈 내리는 밤 광장, 불 켜진 큰 트리 앞을 사진기가 천천히 오간다. 트리 앞에 요정 넷(산타·썰매는 아직 없다).
+# 앞: 제목 + 단추(짧은 한국어). 진행은 글 대신 별 일곱 개(0~6장, 규칙 코어 TitleMenu).
+#   저장 없음 → 「시작」    저장 있음 → 「이어 하기」 + 「처음부터」(별이 모두 꺼지는 모습으로 한 번 더 묻는다)
+# 「친구와 함께」(여러 기기)·「관리자」는 7·8단계에서 붙인다.
+extends Node3D
+
+## 고른 장(이어 하기면 저장된 장, 시작·처음부터면 0)
+signal chosen(chapter: int)
+
+const FRONT: float = PI / 4  # 남동(사진기 쪽, 배경 나무를 비워 둔 방향)
+const ELF_SCALE: float = 1.2
+const GOLD: Color = Color("#ffd86b")
+const STAR: String = "★"
+
+var menu: Dictionary
+var camera: Camera3D
+var snow: Snowfall
+var sfx: Sfx
+var elves: Array[LittleElfView] = []
+var ui: Control
+var panel: VBoxContainer
+var logo: VBoxContainer
+var stars: Array[Label] = []
+var buttons: Dictionary = {}  # 이름 → Button(시험용)
+var elapsed: float = 0.0
+var _wipe: float = -1.0
+var _leaving: float = -1.0
+var _shade: TextureRect
+
+
+func _ready() -> void:
+	menu = TitleMenu.title_menu(StorySave.load_save())
+	_light()
+	var plaza: Node3D = PlazaView.create("normal", true)
+	add_child(plaza)
+	# 이야기 전의 광장: 산타·썰매는 아직 없다(프롤로그에서 떨어진다)
+	for n: String in ["santa", "sleigh"]:
+		var o: Node = plaza.find_child(n, true, false)
+		if o:
+			(o as Node3D).visible = false
+	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
+	for i: int in 4:
+		var e: LittleElfView = elf_scene.instantiate() as LittleElfView
+		e.slot = i
+		e.scale = Vector3.ONE * ELF_SCALE
+		var a: float = FRONT + (i - 1.5) * 0.2
+		var r: float = 4.3 + (i % 2) * 0.35
+		e.position = Vector3(sin(a) * r, 0, cos(a) * r)
+		e.rotation.y = a + PI + (i - 1.5) * 0.25  # 트리 쪽
+		add_child(e)
+		elves.append(e)
+	snow = Snowfall.new()
+	snow.set_count(Quality.snow_count("normal", false))
+	add_child(snow)
+	camera = Camera3D.new()
+	camera.near = 0.1
+	camera.far = 400.0
+	add_child(camera)
+	sfx = Sfx.new()
+	add_child(sfx)
+	_build_ui()
+	get_viewport().size_changed.connect(_resize)
+	_resize()
+	_main()
+	_process(0.0)
+
+
+## 0장과 같은 밤빛(반구광 + 달빛)
+func _light() -> void:
+	var env: Environment = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#17243a")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#acbfe2")
+	env.ambient_light_energy = 0.85 / PI
+	env.fog_enabled = true
+	env.fog_light_color = Color("#2a3a5a")
+	env.fog_density = 0.006
+	var we: WorldEnvironment = WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var moon: DirectionalLight3D = DirectionalLight3D.new()
+	moon.light_color = Color("#c9d8f4")
+	moon.light_energy = 1.05 * 0.0686
+	moon.shadow_enabled = true
+	moon.directional_shadow_max_distance = 50.0
+	add_child(moon)
+	moon.look_at_from_position(Vector3(-8, 16, 6), Vector3.ZERO)
+
+
+# ───────────── 화면 앞(제목·단추) ─────────────
+
+static func font(names: Array, weight: int, italic: bool = false) -> SystemFont:
+	var f: SystemFont = SystemFont.new()
+	f.font_names = PackedStringArray(names)
+	f.font_weight = weight
+	f.font_italic = italic
+	return f
+
+
+func _build_ui() -> void:
+	var layer: CanvasLayer = CanvasLayer.new()
+	add_child(layer)
+	ui = Control.new()
+	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(ui)
+	# 왼쪽(가로 화면)·위아래(세로 화면)를 어둡게: 글이 잘 읽히게
+	_shade = TextureRect.new()
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shade.stretch_mode = TextureRect.STRETCH_SCALE
+	ui.add_child(_shade)
+	logo = VBoxContainer.new()
+	logo.add_theme_constant_override("separation", 2)
+	ui.add_child(logo)
+	var star: Label = _label(STAR, font(["Segoe UI Symbol", "sans-serif"], 400), 40, GOLD)
+	star.name = "LogoStar"
+	logo.add_child(star)
+	var big: Label = _label("마지막 선물", font(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "sans-serif"], 900), 76, Color("#ffe7b0"))
+	big.add_theme_color_override("font_outline_color", Color("#9a5a22"))
+	big.add_theme_constant_override("outline_size", 6)
+	big.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	big.add_theme_constant_override("shadow_offset_y", 6)
+	logo.add_child(big)
+	var en: Label = _label("Last  Gift", font(["Georgia", "Times New Roman", "serif"], 400, true), 30, Color("#f3d998"))
+	en.name = "En"
+	logo.add_child(en)
+	panel = VBoxContainer.new()
+	panel.add_theme_constant_override("separation", 12)
+	ui.add_child(panel)
+	var fade: ColorRect = ColorRect.new()
+	fade.name = "Fade"
+	fade.color = Color("#070b16")
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(fade)
+
+
+func _label(text: String, f: Font, size: int, color: Color) -> Label:
+	var l: Label = Label.new()
+	l.text = text
+	l.add_theme_font_override("font", f)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func _box(bg: Color, border: Color, width: int, radius: int) -> StyleBoxFlat:
+	var s: StyleBoxFlat = StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(width)
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = 20
+	s.content_margin_right = 20
+	return s
+
+
+## kind: go(빨강, 가장 먼저) · warn(지우기) · 그냥
+func _button(id: String, text: String, kind: String, fn: Callable) -> Button:
+	var b: Button = Button.new()
+	b.name = id
+	b.text = text
+	b.custom_minimum_size = Vector2(380, 64 if kind == "go" else 56)
+	b.add_theme_font_override("font", font(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"], 800))
+	b.add_theme_font_size_override("font_size", 24 if kind == "go" else 21)
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, Color.WHITE)
+	var bg: Color = Color("#c8452f") if kind == "go" else (Color("#b23a2a") if kind == "warn" else Color(27 / 255.0, 36 / 255.0, 51 / 255.0, 0.55))
+	var border: Color = Color("#ffe7b0") if kind == "go" else Color.WHITE
+	var normal: StyleBoxFlat = _box(bg, border, 3, 18)
+	var hover: StyleBoxFlat = _box(bg.lightened(0.12), border, 3, 18)
+	var focus: StyleBoxFlat = _box(Color(0, 0, 0, 0), Color("#ffd84a"), 4, 22)
+	focus.expand_margin_left = 6
+	focus.expand_margin_right = 6
+	focus.expand_margin_top = 6
+	focus.expand_margin_bottom = 6
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
+	b.add_theme_stylebox_override("focus", focus)
+	b.pressed.connect(fn)
+	panel.add_child(b)
+	buttons[id] = b
+	return b
+
+
+func _clear_panel() -> void:
+	for c: Node in panel.get_children():
+		panel.remove_child(c)
+		c.queue_free()
+	buttons.clear()
+	stars.clear()
+
+
+func _stars() -> void:
+	if not menu["canContinue"]:
+		return
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+	var f: SystemFont = font(["Segoe UI Symbol", "sans-serif"], 400)
+	for s: String in menu["stars"]:
+		var l: Label = _label(STAR, f, 30, GOLD if s != "todo" else Color(1, 1, 1, 0.35))
+		l.set_meta("state", s)
+		row.add_child(l)
+		stars.append(l)
+
+
+func _main() -> void:
+	_clear_panel()
+	_wipe = -1.0
+	_stars()
+	if menu["canContinue"]:
+		_button("continue", "이어 하기", "go", _finish.bind(int(menu["chapterId"])))
+		_button("restart", "처음부터", "", _confirm_restart)
+	else:
+		_button("start", "시작", "go", _finish.bind(0))
+	_focus_first()
+
+
+## 처음부터: 별이 모두 꺼지는 모습으로 「지금까지 한 것이 사라진다」를 보여 주고 한 번 더 누르게 한다
+func _confirm_restart() -> void:
+	sfx.play("click")
+	_clear_panel()
+	_stars()
+	_wipe = 0.0
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+	var yes: Button = _button("yes", "처음부터", "warn", func() -> void:
+		StorySave.clear()
+		_finish(0))
+	var no: Button = _button("no", "취소", "", func() -> void:
+		sfx.play("click")
+		_main())
+	for b: Button in [yes, no]:
+		b.custom_minimum_size.x = 185
+		b.reparent(row)
+	no.grab_focus.call_deferred()
+
+
+func _focus_first() -> void:
+	for b: Button in buttons.values():
+		b.grab_focus.call_deferred()
+		return
+
+
+func _finish(chapter: int) -> void:
+	if _leaving >= 0.0:
+		return
+	sfx.play("chime")
+	_leaving = 0.0
+	for b: Button in buttons.values():
+		b.disabled = true
+	await get_tree().create_timer(0.7).timeout
+	chosen.emit(chapter)
+
+
+# ───────────── 자리·사진기 ─────────────
+
+func _resize() -> void:
+	var v: Vector2 = get_viewport().get_visible_rect().size
+	var wide: bool = v.x / v.y >= 1.1
+	var k: float = clampf(v.y / 720.0, 0.6, 1.6)
+	ui.scale = Vector2.ONE  # 글 크기는 그대로, 자리만 비율로
+	var g: Gradient = Gradient.new()
+	var tex: GradientTexture2D = GradientTexture2D.new()
+	if wide:
+		g.offsets = PackedFloat32Array([0.0, 0.38, 0.58])
+		g.colors = PackedColorArray([Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0.72), Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0.35), Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0)])
+		tex.fill_to = Vector2(1, 0)
+	else:
+		g.offsets = PackedFloat32Array([0.0, 0.34, 0.52, 1.0])
+		g.colors = PackedColorArray([Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0.55), Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0), Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0), Color(10 / 255.0, 16 / 255.0, 32 / 255.0, 0.78)])
+		tex.fill_to = Vector2(0, 1)
+	tex.gradient = g
+	_shade.texture = tex
+	var left: float = maxf(v.x * 0.06, 24.0)
+	for c: Control in [logo, panel]:
+		c.reset_size()
+	logo.alignment = BoxContainer.ALIGNMENT_BEGIN
+	for l: Label in [logo.get_child(0), logo.get_child(1), logo.get_child(2)]:
+		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
+	var lh: float = logo.get_combined_minimum_size().y
+	var ph: float = panel.get_combined_minimum_size().y
+	if wide:
+		var top: float = (v.y - lh - ph - v.y * 0.06) / 2.0
+		logo.position = Vector2(left, top)
+		panel.position = Vector2(left, top + lh + v.y * 0.06)
+	else:
+		logo.size.x = v.x
+		logo.position = Vector2(0, v.y * 0.06)
+		panel.position = Vector2((v.x - 380) / 2.0, v.y - ph - 28 * k)
+	var stars_row: Node = panel.get_child(0) if panel.get_child_count() > 0 else null
+	if stars_row is HBoxContainer:
+		(stars_row as HBoxContainer).alignment = BoxContainer.ALIGNMENT_BEGIN if wide else BoxContainer.ALIGNMENT_CENTER
+	camera.set_meta("wide", wide)
+
+
+func _process(delta: float) -> void:
+	var dt: float = minf(delta, 0.1)
+	elapsed += dt
+	var t: float = elapsed
+	var v: Vector2 = get_viewport().get_visible_rect().size
+	var aspect: float = v.x / v.y
+	# 정면을 가운데로 좌우 ±0.35rad를 아주 천천히 오간다(뒤쪽 빈 하늘·집 뒷면은 보이지 않게)
+	var a: float = FRONT + sin(t * 0.05) * 0.35
+	var r: float = 19.0 if aspect < 1.0 else 15.5
+	var fov: float = 58.0 if aspect < 1.0 else 42.0
+	camera.look_at_from_position(Vector3(sin(a) * r, 2.6 + sin(t * 0.13) * 0.25, cos(a) * r), Vector3(0, 4.0, 0))
+	# 가로 화면: 트리를 화면 오른쪽 3분의 2 자리로(왼쪽은 제목·단추 자리)
+	var size: float = 2.0 * camera.near * tan(deg_to_rad(fov) / 2.0)
+	camera.set_frustum(size, Vector2(-0.2 * size * aspect if aspect >= 1.1 else 0.0, 0), camera.near, camera.far)
+	for i: int in elves.size():
+		elves[i].animate(t + 0.37 + i * 0.6, false)
+	snow.update(dt, camera.position.x * 0.5, camera.position.z * 0.5, 16.0, size / v.y * 20.0)
+	# 별 반짝임, 처음부터를 물을 때 별이 꺼진다
+	(logo.get_child(0) as Label).modulate.a = 0.85 + 0.15 * sin(t * 2.0)
+	if _wipe >= 0.0:
+		_wipe = minf(1.0, _wipe + dt / 0.5)
+	for l: Label in stars:
+		var s: String = l.get_meta("state")
+		var on: Color = GOLD if s != "todo" else Color(1, 1, 1, 0.35)
+		if s == "now":
+			on.a = 0.7 + 0.3 * sin(t * 4.0)
+		l.add_theme_color_override("font_color", on.lerp(Color(1, 1, 1, 0.35), maxf(_wipe, 0.0)))
+	# 처음 밝아지기·떠나며 어두워지기
+	var fade: ColorRect = ui.get_node("Fade")
+	fade.color.a = 1.0 - smoothstep(0.0, 1.2, t) if _leaving < 0.0 else smoothstep(0.0, 0.6, _leaving)
+	if _leaving >= 0.0:
+		_leaving += dt
+		logo.modulate.a = 1.0 - smoothstep(0.0, 0.5, _leaving)
+		panel.modulate.a = logo.modulate.a

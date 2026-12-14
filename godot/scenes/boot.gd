@@ -1,29 +1,66 @@
-# 시작 장면. 제목 화면은 8단계에서 웹판 그대로 옮긴다.
-# 그때까지는 0장부터 바로 시작하고, 장이 끝나면(finished) 다음 장으로 갈아 끼운다(0장 → 1장 → 2장 → 3장 → 4장 → 5장 → 6장).
+# 시작 장면. 먼저 시작 화면(scenes/title)을 띄우고, 고른 장부터 시작한다.
+# 장이 끝나면(finished) 다음 장으로 갈아 끼운다(0장 → 1장 → 2장 → 3장 → 4장 → 5장 → 6장).
+# 지금 장·마친 장은 이야기 저장 칸(StorySave)에 남아 다음에 「이어 하기」로 그 장부터 연다.
 # 광장 걷기 시험은 scenes/plaza_walk.tscn.
 extends Node
 
+const TITLE: String = "res://scenes/title.tscn"
 const CHAPTERS: Array[String] = ["res://scenes/chapter0.tscn", "res://scenes/chapter1.tscn", "res://scenes/chapter2.tscn", "res://scenes/chapter3.tscn", "res://scenes/chapter4.tscn", "res://scenes/chapter5.tscn", "res://scenes/chapter6.tscn"]
 
+## 시험: 시작 화면 없이 바로 0장
+var with_title: bool = true
 var current: Node = null
+## 지금 장(시작 화면이면 -1)
 var index: int = -1
 
 
 func _ready() -> void:
-	start(0)
+	if with_title:
+		show_title()
+	else:
+		start(0)
+
+
+func _swap(n: Node) -> void:
+	if current != null:
+		current.queue_free()
+	current = n
+	add_child(n)
+
+
+func show_title() -> void:
+	index = -1
+	var t: Node = (load(TITLE) as PackedScene).instantiate()
+	t.chosen.connect(func(n: int) -> void: start.call_deferred(n), CONNECT_ONE_SHOT)
+	_swap(t)
 
 
 ## n장을 띄운다(앞 장은 지운다). 없는 장이면 그대로 둔다
 func start(n: int) -> void:
 	if n < 0 or n >= CHAPTERS.size():
 		return
-	if current != null:
-		current.queue_free()
 	index = n
-	current = (load(CHAPTERS[n]) as PackedScene).instantiate()
-	add_child(current)
+	StorySave.enter(n)
+	# 6장: 5장에서 스노글로브를 든 요정이 이어 든다(5장을 건너 이어 해도)
+	if n == 6:
+		var c5: GDScript = load("res://scenes/chapter5.gd")
+		var sv: Variant = StorySave.load_save()
+		c5.carried_by = sv["globeHolder"] if sv != null else "p0"
+	_swap((load(CHAPTERS[n]) as PackedScene).instantiate())
 	if current.has_signal("finished"):
-		current.finished.connect(func() -> void: start.call_deferred(index + 1), CONNECT_ONE_SHOT)
-	# 6장이 끝나고 「처음부터」
+		current.finished.connect(_finished.bind(n), CONNECT_ONE_SHOT)
+	# 6장이 끝나고 「처음부터」: 저장을 지우고 시작 화면으로
 	if current.has_signal("restart"):
-		current.restart.connect(func() -> void: start.call_deferred(0), CONNECT_ONE_SHOT)
+		current.restart.connect(_restart, CONNECT_ONE_SHOT)
+
+
+func _restart() -> void:
+	StorySave.clear()
+	show_title()
+
+
+func _finished(n: int) -> void:
+	StorySave.complete(n, CHAPTERS.size() - 1)
+	if n == 5:
+		StorySave.set_globe_holder((load("res://scenes/chapter5.gd") as GDScript).carried_by)
+	start.call_deferred(n + 1)

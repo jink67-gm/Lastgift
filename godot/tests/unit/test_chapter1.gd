@@ -143,6 +143,7 @@ func test_deliver_and_ending() -> void:
 ## 시작 장면: 0장부터, 장이 끝나면(finished) 다음 장으로 갈아 끼운다
 func test_boot_chapters() -> void:
 	var b: Node = (load("res://scenes/boot.tscn") as PackedScene).instantiate()
+	b.with_title = false
 	Engine.get_main_loop().root.add_child(b)
 	eq(b.index, 0, "0장부터")
 	truthy(b.current.has_signal("finished"), "0장은 끝 신호가 있다")
