@@ -35,6 +35,7 @@ func _ready() -> void:
 	box.ratio = 16.0 / 9.0
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(box)
+	Music.duck(true)  # 영상 동안 배경음악을 낮춘다
 	video = VideoStreamPlayer.new()
 	video.expand = true
 	video.volume_db = linear_to_db(0.8)
@@ -105,4 +106,9 @@ func _end() -> void:
 	if done:
 		return
 	done = true
+	Music.duck(false)
 	ended.emit()
+
+
+func _exit_tree() -> void:
+	Music.duck(false)

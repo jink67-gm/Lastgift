@@ -21,6 +21,7 @@ var giver: int = 0
 var end_buttons: Array[Button] = []
 var _open_t: float = 0.0
 var _shown_mem: String = ""
+var _last_t: float = -1.0
 var _ended: bool = false
 
 
@@ -155,7 +156,14 @@ func _draw_cut(_name: String, t: float, _frame_sec: float) -> void:
 	if mem != _shown_mem:
 		_shown_mem = mem
 		if mem != "":
-			sfx.play("chime")
+			sfx.play("sparkle")
+	# 기억 사이를 눈송이가 쓸고 지나갈 때 휙, 손을 떼면 뼈다귀와 함께 부드러운 종
+	for m: Dictionary in (E["memories"] as Array).slice(0, -1):
+		if _crossed(float(m["span"][1]) - 0.45, t):
+			sfx.play("whoosh")
+	if _crossed(reveal, t):
+		sfx.play("bell_soft")
+	_last_t = t
 	# 사진기
 	if beat == "give":
 		var gv: Vector2 = _v2(state["players"][giver])
@@ -179,6 +187,10 @@ func _draw_cut(_name: String, t: float, _frame_sec: float) -> void:
 		var p: Vector3 = elves[0].position
 		cine.fov = 40.0
 		cine.look_at_from_position(p + Vector3(2.3, 1.05, 0.5), p + Vector3(0, 0.95, 0))
+
+
+func _crossed(at: float, t: float) -> bool:
+	return _last_t < at and t >= at
 
 
 ## 시험·촬영: 산타 앞에 선다

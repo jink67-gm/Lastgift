@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 func _run_all() -> void:
 	StorySave.path = "user://story_test.json"  # 실제 저장을 건드리지 않는다
+	(load("res://scripts/autoload/music.gd") as GDScript).set("settings_path", "user://sound_test.json")
 	StorySave.clear()
 	var failed: int = 0
 	var passed: int = 0

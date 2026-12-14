@@ -12,6 +12,7 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 [autoload]
 
 KeyboardHub="*res://scripts/autoload/keyboard_hub.gd"
+Music="*res://scripts/autoload/music.gd"
 
 [display]
 

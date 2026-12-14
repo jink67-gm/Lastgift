@@ -1,6 +1,8 @@
 # 효과음(웹판 src/audio/sfx.ts의 소리 이름·사건 짝을 따른다). 웹판은 Web Audio로 그 자리에서 합성했고,
-# Godot판은 Kenney 소리(CC0, godot/assets/sounds/kenney, 2026-12-10 사용자 허락)를 쓴다.
-#   - 대사·음악은 없고, 행동이 됐는지 알려 주는 짧은 소리만. 다 나누면 짧은 징글 하나.
+# Godot판은 Kenney 소리(CC0, godot/assets/sounds/kenney, 2026-12-10 사용자 허락)와
+# Codex(OpenAI)로 만든 합성 스크립트(tools/audio/make_sounds.py)로 생성한 소리(godot/assets/sounds/codex, 2026-12-14 사용자 허락)를 쓴다.
+#   - 대사는 없다. 효과음은 행동이 됐는지 알려 주는 짧은 소리, 다 나누면 짧은 징글 하나.
+#   - 배경음악은 따로(자동 로드 Music). 효과음은 「Sfx」 버스로 내보내 크기를 따로 조절한다.
 #   - 같은 이름 소리를 아주 짧은 사이(GAP초)에 겹쳐 내지 않는다. 변형이 여럿이면 돌아가며 고른다(같은 소리 반복이 덜 거슬린다).
 #   - 높낮이를 조금씩 흔든다(발소리·집기가 기계처럼 들리지 않게).
 class_name Sfx
@@ -30,6 +32,13 @@ const BANK: Dictionary = {
 	"click": {"files": ["impact/impactWood_light_000", "impact/impactWood_light_001", "impact/impactWood_light_002"], "db": -8.0, "pitch": 0.08},
 	"switch": {"files": ["interface/confirmation_001"], "db": -10.0, "pitch": 0.0},
 	"bucket": {"files": ["interface/drop_002"], "db": -6.0, "pitch": 0.06},
+	# Codex 합성(codex/…, .wav): 반짝·휙·톡·부드러운 종, 시작 화면 단추
+	"sparkle": {"files": ["codex/sfx_sparkle"], "db": -8.0, "pitch": 0.03},
+	"whoosh": {"files": ["codex/sfx_whoosh"], "db": -10.0, "pitch": 0.05},
+	"pop": {"files": ["codex/sfx_pop"], "db": -8.0, "pitch": 0.08},
+	"bell_soft": {"files": ["codex/sfx_bell_soft"], "db": -8.0, "pitch": 0.0},
+	"ui_click": {"files": ["codex/sfx_ui_click"], "db": -8.0, "pitch": 0.04},
+	"ui_start": {"files": ["codex/sfx_ui_start"], "db": -6.0, "pitch": 0.0},
 }
 
 var muted: bool = false
@@ -46,13 +55,15 @@ func _ready() -> void:
 	name = "Sfx"
 	for i: int in VOICES:
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
+		p.bus = "Sfx" if AudioServer.get_bus_index("Sfx") >= 0 else "Master"
 		add_child(p)
 		_players.append(p)
 
 
 func _stream(path: String) -> AudioStream:
 	if not _streams.has(path):
-		_streams[path] = load(DIR + path + ".ogg")
+		var f: String = "res://assets/sounds/" + path + ".wav" if path.begins_with("codex/") else DIR + path + ".ogg"
+		_streams[path] = load(f) if ResourceLoader.exists(f) else null
 	return _streams[path]
 
 

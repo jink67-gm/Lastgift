@@ -2,6 +2,7 @@
 # 뒤: 눈 내리는 밤 광장, 불 켜진 큰 트리 앞을 사진기가 천천히 오간다. 트리 앞에 요정 넷(산타·썰매는 아직 없다).
 # 앞: 제목 + 단추(짧은 한국어). 진행은 글 대신 별 일곱 개(0~6장, 규칙 코어 TitleMenu).
 #   저장 없음 → 「시작」    저장 있음 → 「이어 하기」 + 「처음부터」(별이 모두 꺼지는 모습으로 한 번 더 묻는다)
+#   「소리」: 음악·효과음 크기(자동 로드 Music이 기기에 남긴다)
 # 「친구와 함께」(여러 기기)·「관리자」는 7·8단계에서 붙인다.
 extends Node3D
 
@@ -217,12 +218,16 @@ func _main() -> void:
 		_button("restart", "처음부터", "", _confirm_restart)
 	else:
 		_button("start", "시작", "go", _finish.bind(0))
+	var snd: Button = _button("sound", "소리", "", _sound)
+	snd.custom_minimum_size = Vector2(120, 46)
+	snd.add_theme_font_size_override("font_size", 16)
+	snd.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_focus_first()
 
 
 ## 처음부터: 별이 모두 꺼지는 모습으로 「지금까지 한 것이 사라진다」를 보여 주고 한 번 더 누르게 한다
 func _confirm_restart() -> void:
-	sfx.play("click")
+	sfx.play("ui_click")
 	_clear_panel()
 	_stars()
 	_wipe = 0.0
@@ -233,7 +238,7 @@ func _confirm_restart() -> void:
 		StorySave.clear()
 		_finish(0))
 	var no: Button = _button("no", "취소", "", func() -> void:
-		sfx.play("click")
+		sfx.play("ui_click")
 		_main())
 	for b: Button in [yes, no]:
 		b.custom_minimum_size.x = 185
@@ -241,14 +246,47 @@ func _confirm_restart() -> void:
 	_focus.call_deferred(no)
 
 
+## 소리: 음악·효과음 크기 막대 둘 + 뒤로
+func _sound() -> void:
+	sfx.play("ui_click")
+	_clear_panel()
+	for a: Array in [["music", "음악", Music.music_volume, Music.set_music_volume], ["sfx", "효과음", Music.sfx_volume, Music.set_sfx_volume]]:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		panel.add_child(row)
+		var l: Label = _label(a[1], font(["Malgun Gothic", "sans-serif"], 800), 21, Color.WHITE)
+		l.custom_minimum_size.x = 90
+		row.add_child(l)
+		var sl: HSlider = HSlider.new()
+		sl.name = a[0]
+		sl.min_value = 0.0
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = a[2]
+		sl.custom_minimum_size = Vector2(270, 40)
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var fn: Callable = a[3]
+		sl.value_changed.connect(func(v: float) -> void:
+			fn.call(v)
+			if a[0] == "sfx":
+				sfx.play("pop"))
+		row.add_child(sl)
+		buttons[a[0]] = sl
+	_button("back", "뒤로", "", func() -> void:
+		sfx.play("ui_click")
+		_main())
+	_focus.call_deferred(buttons["music"])
+	_resize()
+
+
 func _focus_first() -> void:
-	for b: Button in buttons.values():
+	for b: Control in buttons.values():
 		_focus.call_deferred(b)
 		return
 
 
 ## 트리에 붙은 뒤에만(시험은 붙기 전에 지우기도 한다)
-func _focus(b: Button) -> void:
+func _focus(b: Control) -> void:
 	if is_instance_valid(b) and b.is_inside_tree():
 		b.grab_focus()
 
@@ -256,10 +294,11 @@ func _focus(b: Button) -> void:
 func _finish(chapter: int) -> void:
 	if _leaving >= 0.0:
 		return
-	sfx.play("chime")
+	sfx.play("ui_start")
 	_leaving = 0.0
-	for b: Button in buttons.values():
-		b.disabled = true
+	for b: Control in buttons.values():
+		if b is Button:
+			(b as Button).disabled = true
 	await get_tree().create_timer(0.7).timeout
 	chosen.emit(chapter)
 

@@ -20,7 +20,7 @@ func test_fresh_start() -> void:
 	eq(b.index, -1, "시작 화면")
 	var t: Node = b.current
 	_sfx_off(b)
-	eq(t.buttons.keys(), ["start"], "시작 단추만")
+	eq(t.buttons.keys(), ["start", "sound"], "시작 + 소리")
 	eq(t.stars.size(), 0, "별 없음")
 	var got: Array = []
 	t.chosen.connect(func(n: int) -> void: got.append(n))
@@ -42,7 +42,7 @@ func test_continue_and_restart() -> void:
 	var b: Node = _boot()
 	var t: Node = b.current
 	_sfx_off(b)
-	eq(t.buttons.keys(), ["continue", "restart"], "이어 하기·처음부터")
+	eq(t.buttons.keys(), ["continue", "restart", "sound"], "이어 하기·처음부터·소리")
 	var st: Array = []
 	for l: Label in t.stars:
 		st.append(l.get_meta("state"))
@@ -50,7 +50,10 @@ func test_continue_and_restart() -> void:
 	t.buttons["restart"].pressed.emit()
 	eq(t.buttons.keys(), ["yes", "no"], "한 번 더 묻는다")
 	t.buttons["no"].pressed.emit()
-	eq(t.buttons.keys(), ["continue", "restart"], "취소")
+	eq(t.buttons.keys(), ["continue", "restart", "sound"], "취소")
+	t.buttons["sound"].pressed.emit()
+	truthy(t.buttons["music"] is HSlider and t.buttons["sfx"] is HSlider, "소리: 크기 막대 둘")
+	t.buttons["back"].pressed.emit()
 	truthy(StorySave.load_save() != null, "취소하면 저장 그대로")
 	t.buttons["restart"].pressed.emit()
 	t.buttons["yes"].pressed.emit()

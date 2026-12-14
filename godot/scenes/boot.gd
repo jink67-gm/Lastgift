@@ -30,6 +30,7 @@ func _swap(n: Node) -> void:
 
 func show_title() -> void:
 	index = -1
+	Music.play("title")
 	var t: Node = (load(TITLE) as PackedScene).instantiate()
 	t.chosen.connect(func(n: int) -> void: start.call_deferred(n), CONNECT_ONE_SHOT)
 	_swap(t)
@@ -41,6 +42,7 @@ func start(n: int) -> void:
 		return
 	index = n
 	StorySave.enter(n)
+	Music.play("ch%d" % n)
 	# 6장: 5장에서 스노글로브를 든 요정이 이어 든다(5장을 건너 이어 해도)
 	if n == 6:
 		var c5: GDScript = load("res://scenes/chapter5.gd")
