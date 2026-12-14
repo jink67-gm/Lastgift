@@ -48,6 +48,7 @@ var camera: Camera3D
 var end_cam: Camera3D
 var colliders_view: MeshInstance3D
 var hud: CanvasLayer
+var controls: ControlsView
 var fade_rect: ColorRect
 
 var cam_target: Vector3
@@ -151,6 +152,8 @@ func _build_actors() -> void:
 	hud = CanvasLayer.new()
 	hud.name = "Hud"
 	add_child(hud)
+	controls = ControlsView.new()  # 행동 안내·터치
+	hud.add_child(controls)
 	var looks: Array = GameData.get_value("data_elves", "ELF_LOOKS")
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
 	for i: int in PLAYERS.size():
@@ -219,7 +222,7 @@ func _player(id: String) -> Dictionary:
 
 
 func _input_of(i: int, live: bool) -> Dictionary:
-	var it: Intent = keys[i].sample()
+	var it: Intent = controls.with_touch(i, keys[i].sample())
 	if not live:
 		return {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
 	return {"move": {"x": it.move.x, "y": it.move.y}, "actionDown": it.action_down, "actionHeld": it.action_held}
@@ -256,6 +259,7 @@ func _process(delta: float) -> void:
 	if cinema != null:
 		for k: KeyState in keys:
 			k.sample()  # 영상 중에 누른 키가 놀이로 새지 않게
+		controls.hide_hints()
 		return
 	acc += frame
 	var live: bool = not sewing["delivered"]
@@ -456,6 +460,7 @@ func _draw_elf(i: int, p: Dictionary, r: Dictionary, c: Dictionary) -> void:
 	swaps[i].visible = tired and live
 	# 대상 고리: 지금 행동하면 무엇을 하는지
 	var a: Dictionary = Sewing.plan_action(sewing, id) if live else {"kind": "none"}
+	controls.hint(i, ActionIcons.sewing_icon(a["kind"]))
 	var at: Variant = null
 	match String(a["kind"]):
 		"grab", "handover":

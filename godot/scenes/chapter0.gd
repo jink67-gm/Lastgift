@@ -47,6 +47,7 @@ var hand_balls: Array[MeshInstance3D] = []
 var aim_rings: Array[MeshInstance3D] = []
 ## 머리 위 2D: 체력·힘 막대, 교대 표시(카메라가 움직인 뒤 화면 자리를 잡는다)
 var hud: CanvasLayer
+var controls: ControlsView
 var bars: Array[StaminaBar] = []
 var swaps: Array[SwapSign] = []
 var bar_at: Array[Vector3] = []
@@ -214,6 +215,8 @@ func _build_actors() -> void:
 	hud = CanvasLayer.new()
 	hud.name = "Hud"
 	add_child(hud)
+	controls = ControlsView.new()  # 행동 안내·터치
+	hud.add_child(controls)
 	var looks: Array = GameData.get_value("data_elves", "ELF_LOOKS")
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
 	for i: int in PLAYERS.size():
@@ -374,6 +377,7 @@ func _prologue_done() -> void:
 
 func _process(delta: float) -> void:
 	if prologue != null and prologue.running:
+		controls.hide_hints()
 		return
 	var frame: float = minf(delta, 0.25)
 	frame_dt = frame
@@ -381,7 +385,7 @@ func _process(delta: float) -> void:
 	var live: bool = not sort["complete"]
 	var inputs: Dictionary = {}
 	for i: int in PLAYERS.size():
-		inputs[PLAYERS[i]] = _to_input(keys[i].sample()) if live else {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
+		inputs[PLAYERS[i]] = _to_input(controls.with_touch(i, keys[i].sample())) if live else {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
 	while acc >= SIM_DT:
 		var r: Dictionary = Sorting.step(sort, _ease_inputs(inputs), SIM_DT)
 		sort = r["state"]
@@ -833,6 +837,7 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 	swap_at[i] = true if tired else null
 	# 대상 고리: 지금 행동하면 무엇을 하는지
 	var a: Dictionary = Sorting.plan_action(sort, id)
+	controls.hint(i, ActionIcons.of_ch0(a) if not sort["complete"] else "none")
 	var at: Variant = null
 	if a["kind"] == "pick":
 		at = _item(a["itemId"])

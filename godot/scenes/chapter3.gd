@@ -60,6 +60,7 @@ var camera: Camera3D
 var end_cam: Camera3D
 var colliders_view: MeshInstance3D
 var hud: CanvasLayer
+var controls: ControlsView
 var fade_rect: ColorRect
 
 var cam_target: Vector3
@@ -173,6 +174,8 @@ func _build_actors() -> void:
 	hud = CanvasLayer.new()
 	hud.name = "Hud"
 	add_child(hud)
+	controls = ControlsView.new()  # 행동 안내·터치
+	hud.add_child(controls)
 	for i: int in PLAYERS.size():
 		var e: LittleElfView = (load("res://scenes/characters/little_elf.tscn") as PackedScene).instantiate() as LittleElfView
 		e.slot = i
@@ -244,7 +247,7 @@ func _player(id: String) -> Dictionary:
 
 
 func _input_of(i: int, live: bool) -> Dictionary:
-	var it: Intent = keys[i].sample()
+	var it: Intent = controls.with_touch(i, keys[i].sample())
 	if not live:
 		return {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
 	return {"move": {"x": it.move.x, "y": it.move.y}, "actionDown": it.action_down, "actionHeld": it.action_held}
@@ -281,6 +284,7 @@ func _process(delta: float) -> void:
 	if cinema != null:
 		for k: KeyState in keys:
 			k.sample()  # 영상 중에 누른 키가 놀이로 새지 않게
+		controls.hide_hints()
 		return
 	acc += frame
 	var live: bool = not state["complete"]
@@ -418,6 +422,7 @@ func _draw_play(frame: float) -> void:
 			e.act("")
 		tracks.walk(id, ps["x"], ps["z"], false, elapsed)
 		var a: Dictionary = Chapter3.plan_action(state, id)
+		controls.hint(i, ActionIcons.of_ch3(a))
 		rings[i].visible = a["kind"] == "pick"
 		rings[i].position = Vector3(b["x"], 0.03 + i * 0.005, b["z"])
 		rings[i].scale = Vector3.ONE * (0.8 + sin(elapsed * 6.0) * 0.05)

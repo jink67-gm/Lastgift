@@ -77,6 +77,7 @@ var photo_vp: SubViewport
 var photo_cam: Camera3D
 var colliders_view: MeshInstance3D
 var hud: CanvasLayer
+var controls: ControlsView
 var fade_rect: ColorRect
 var card_view: PhotoCard
 
@@ -315,6 +316,8 @@ func _build_actors() -> void:
 	hud = CanvasLayer.new()
 	hud.name = "Hud"
 	add_child(hud)
+	controls = ControlsView.new()  # 행동 안내·터치
+	hud.add_child(controls)
 	for i: int in PLAYERS.size():
 		var e: LittleElfView = (load("res://scenes/characters/little_elf.tscn") as PackedScene).instantiate() as LittleElfView
 		e.slot = i
@@ -426,6 +429,7 @@ func _process(delta: float) -> void:
 	if cut != "":
 		for k: KeyState in keys:
 			k.sample()  # 연출 중에 누른 키가 놀이로 새지 않게
+		controls.hide_hints()
 		eased.clear()
 		acc = 0.0
 		cut_t += frame
@@ -434,7 +438,7 @@ func _process(delta: float) -> void:
 	acc += frame
 	var inputs: Dictionary = {}
 	for i: int in PLAYERS.size():
-		var it: Intent = keys[i].sample()
+		var it: Intent = controls.with_touch(i, keys[i].sample())
 		inputs[PLAYERS[i]] = {"move": {"x": it.move.x, "y": it.move.y}, "actionDown": it.action_down, "actionHeld": it.action_held}
 	while acc >= SIM_DT:
 		acc -= SIM_DT
@@ -872,7 +876,9 @@ func _draw_play(frame: float) -> void:
 		bars[i].set_bar((0.0 if prog == null else float(prog)) * 100.0, false, prog != null, BAR_TINT)
 		if prog != null:
 			bars[i].place(camera.unproject_position(e.position + Vector3(0, 2.2 * ELF_SCALE, 0)), frame)
-		var at: Dictionary = _ring_at(Finale.plan_action(state, id)) if h == null else {}
+		var plan: Dictionary = Finale.plan_action(state, id)
+		controls.hint(i, ActionIcons.of_finale(plan))
+		var at: Dictionary = _ring_at(plan) if h == null else {}
 		rings[i].visible = not at.is_empty()
 		if rings[i].visible:
 			rings[i].position = Vector3(at["x"], 0.04 + i * 0.005, at["z"])

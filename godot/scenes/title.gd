@@ -238,13 +238,19 @@ func _confirm_restart() -> void:
 	for b: Button in [yes, no]:
 		b.custom_minimum_size.x = 185
 		b.reparent(row)
-	no.grab_focus.call_deferred()
+	_focus.call_deferred(no)
 
 
 func _focus_first() -> void:
 	for b: Button in buttons.values():
-		b.grab_focus.call_deferred()
+		_focus.call_deferred(b)
 		return
+
+
+## 트리에 붙은 뒤에만(시험은 붙기 전에 지우기도 한다)
+func _focus(b: Button) -> void:
+	if is_instance_valid(b) and b.is_inside_tree():
+		b.grab_focus()
 
 
 func _finish(chapter: int) -> void:

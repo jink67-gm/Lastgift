@@ -24,3 +24,24 @@ static func idle() -> Intent:
 
 func has_aim() -> bool:
 	return not is_nan(aim_yaw)
+
+
+## 여러 입력 장치를 하나로(웹판 src/input/merge.ts). 놀이 중에 키보드와 터치를 섞어 써도 된다
+static func merge(list: Array) -> Intent:
+	var out: Intent = Intent.new()
+	var m: Vector2 = Vector2.ZERO
+	var any_held: bool = false
+	var any_up: bool = false
+	for i: Intent in list:
+		m += i.move
+		out.action_down = out.action_down or i.action_down
+		any_held = any_held or i.action_held
+		any_up = any_up or i.action_up
+		out.crouch = out.crouch or i.crouch
+		out.cancel_throw = out.cancel_throw or i.cancel_throw
+		if i.has_aim():
+			out.aim_yaw = i.aim_yaw
+	out.move = m / m.length() if m.length() > 1.0 else m
+	out.action_held = any_held
+	out.action_up = any_up and not any_held
+	return out

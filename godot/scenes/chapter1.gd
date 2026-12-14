@@ -61,6 +61,7 @@ var end_cam: Camera3D
 var colliders_view: MeshInstance3D
 var env: Environment
 var hud: CanvasLayer
+var controls: ControlsView
 var fade_rect: ColorRect
 var bang: Sprite3D
 
@@ -174,6 +175,9 @@ func _build_actors() -> void:
 	hud = CanvasLayer.new()
 	hud.name = "Hud"
 	add_child(hud)
+	controls = ControlsView.new()  # 행동 안내·터치
+	hud.add_child(controls)
+	controls.enable_crouch(true)  # 1장: 터치 화면에 앉기 단추
 	var looks: Array = GameData.get_value("data_elves", "ELF_LOOKS")
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
 	_snow_ball_mat = Shapes.mat("#fbfdff", 0.9)
@@ -254,6 +258,10 @@ func _player(id: String) -> Dictionary:
 func _input_of(i: int, live: bool) -> Dictionary:
 	var it: Intent = keys[i].sample()
 	var th: Intent = throw_keys[i].sample()
+	if i == 0:  # 터치 손 단추: 눈뭉치를 쥐었으면 던지기
+		var tc: Intent = controls.touch.sample()
+		it = Intent.merge([it, tc])
+		th = Intent.merge([th, tc])
 	if not live:
 		return {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false, "cancelThrow": true}
 	var p: Dictionary = _player(PLAYERS[i])
@@ -301,6 +309,7 @@ func _process(delta: float) -> void:
 	if cinema != null:
 		for k: KeyState in keys + throw_keys:
 			k.sample()  # 영상 중에 누른 키가 놀이로 새지 않게
+		controls.hide_hints()
 		return
 	acc += frame
 	var live: bool = not state["complete"]
@@ -519,6 +528,10 @@ func _draw_elf(i: int, p: Dictionary, kf: float, looks: Array) -> void:
 		GiftModels.place_on_hands(pm, e.carry_frame(), ps["x"], ps["z"], ps["yaw"], ELF_SCALE)
 	# 대상 고리: 지금 행동하면 집을 선물
 	var a: Dictionary = Chapter1.plan_action(state, id) if ending < 0.0 else {"kind": "none"}
+	var icon: String = ActionIcons.of_ch1(a)
+	controls.hint(i, icon, ("F" if i == 0 else "/") if icon == "throw" else "")
+	if i == 0:  # 앉기 안내: 유나네를 찾은 뒤(앞마당에서 숨을 때). 2P는 오른쪽 Shift
+		controls.crouch_hint(state["found"] and ending < 0.0, p.get("crouching", false) == true, "C · ⇧")
 	var ring: MeshInstance3D = rings[i]
 	var tgt: Dictionary = JS.find_by(state["items"], "id", a["itemId"]) if a["kind"] == "pick" else {}
 	ring.visible = not tgt.is_empty()
