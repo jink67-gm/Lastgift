@@ -1,6 +1,6 @@
 # 조작 화면(웹판 src/ui/controls.ts): 키보드 행동 안내와 터치 조작(왼쪽 가상 스틱 · 오른쪽 손 단추 · 1장 앉기 단추).
 # 기기 이름이 아니라 실제 입력으로 터치 모드를 켠다(손가락이 화면에 닿으면). 터치 노트북은 키보드와 섞어 쓴다.
-# 터치는 1P 자리로 들어간다(각 장이 keys[0].sample()에 touch.sample()을 합친다).
+# 터치는 1P 자리로 들어간다(각 장이 keys[0].sample()에 touch.sample()을 합친다). 관리자 모드에서 2P로 바꿀 수 있다(seat).
 # 한 키보드 2인: 1P 안내(E) 옆에 2P 안내(Enter), 모자 색 점으로 누구 것인지.
 class_name ControlsView
 extends Control
@@ -9,6 +9,9 @@ const PANEL: Color = Color(27 / 255.0, 36 / 255.0, 51 / 255.0, 0.72)
 const YELLOW: Color = Color("#ffd84a")
 const ACTION_R: float = 48.0
 const CROUCH_R: float = 36.0
+
+## 터치가 움직이는 요정(0 = 1P, 1 = 2P). 관리자 판이 바꾼다
+static var seat: int = 0
 
 var touch: TouchState = TouchState.new()
 var touch_mode: bool = false
@@ -153,9 +156,9 @@ func hint(i: int, icon: String, key: String = "") -> void:
 		update2(icon, key if key != "" else "Enter", [looks[0]["hat"], looks[1]["hat"]])
 
 
-## 1P 자리 입력에 터치를 합친다(2P는 그대로)
+## 터치 자리(보통 1P) 입력에 터치를 합친다
 func with_touch(i: int, it: Intent) -> Intent:
-	return Intent.merge([it, touch.sample()]) if i == 0 else it
+	return Intent.merge([it, touch.sample()]) if i == seat else it
 
 
 ## 둘 다 숨긴다(연출 중)
@@ -256,7 +259,8 @@ func _draw() -> void:
 	draw_circle(c, r, Color(1, 216 / 255.0, 74 / 255.0, 0.85) if held else PANEL)
 	draw_arc(c, r - 2.0, 0, TAU, 48, Color.WHITE, 4.0, true)
 	var pic: float = (r - 14.0) * 2.0
-	draw_texture_rect(ActionIcons.texture(_icon1, 128), Rect2(c - Vector2.ONE * pic / 2.0, Vector2.ONE * pic), false)
+	var btn_icon: String = _icon2 if seat == 1 and _icon2 != "" else _icon1
+	draw_texture_rect(ActionIcons.texture(btn_icon, 128), Rect2(c - Vector2.ONE * pic / 2.0, Vector2.ONE * pic), false)
 	if _crouch_enabled:
 		var cc: Vector2 = crouch_center()
 		draw_circle(cc, CROUCH_R, Color(80 / 255.0, 170 / 255.0, 110 / 255.0, 0.9) if touch.crouch_on else PANEL)

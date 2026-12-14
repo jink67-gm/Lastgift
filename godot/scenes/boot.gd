@@ -12,9 +12,13 @@ var with_title: bool = true
 var current: Node = null
 ## 지금 장(시작 화면이면 -1)
 var index: int = -1
+## 관리자 판(관리자 모드일 때만 보인다)
+var admin: AdminPanel
 
 
 func _ready() -> void:
+	admin = AdminPanel.new(self)
+	add_child(admin)
 	if with_title:
 		show_title()
 	else:
@@ -33,7 +37,14 @@ func show_title() -> void:
 	Music.play("title")
 	var t: Node = (load(TITLE) as PackedScene).instantiate()
 	t.chosen.connect(func(n: int) -> void: start.call_deferred(n), CONNECT_ONE_SHOT)
+	if t.has_signal("admin_on"):
+		t.admin_on.connect(func() -> void:
+			AdminPanel.on = true
+			admin.refresh()
+			admin.panel.visible = true)
 	_swap(t)
+	if admin != null:
+		admin.refresh()
 
 
 ## n장을 띄운다(앞 장은 지운다). 없는 장이면 그대로 둔다
@@ -49,6 +60,8 @@ func start(n: int) -> void:
 		var sv: Variant = StorySave.load_save()
 		c5.carried_by = sv["globeHolder"] if sv != null else "p0"
 	_swap((load(CHAPTERS[n]) as PackedScene).instantiate())
+	if admin != null:
+		admin.refresh()
 	if current.has_signal("finished"):
 		current.finished.connect(_finished.bind(n), CONNECT_ONE_SHOT)
 	# 6장이 끝나고 「처음부터」: 저장을 지우고 시작 화면으로

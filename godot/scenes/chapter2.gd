@@ -611,3 +611,10 @@ func debug_crate(x: float, z: float, yaw: float, lifted: bool) -> void:
 		ps.append(p)
 	sewing = JS.with_(sewing, {"players": ps})
 	snap_camera = true
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	if sewing["delivered"]:
+		return
+	sewing = JS.with_(sewing, {"delivered": true})
+	_on_event({"type": "delivered"})

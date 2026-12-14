@@ -8,6 +8,8 @@ extends Node3D
 
 ## 고른 장(이어 하기면 저장된 장, 시작·처음부터면 0)
 signal chosen(chapter: int)
+## 관리자 번호를 맞혔다(boot가 관리자 판을 연다)
+signal admin_on
 
 const FRONT: float = PI / 4  # 남동(사진기 쪽, 배경 나무를 비워 둔 방향)
 const ELF_SCALE: float = 1.2
@@ -218,10 +220,15 @@ func _main() -> void:
 		_button("restart", "처음부터", "", _confirm_restart)
 	else:
 		_button("start", "시작", "go", _finish.bind(0))
-	var snd: Button = _button("sound", "소리", "", _sound)
-	snd.custom_minimum_size = Vector2(120, 46)
-	snd.add_theme_font_size_override("font_size", 16)
-	snd.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var small: HBoxContainer = HBoxContainer.new()
+	small.add_theme_constant_override("separation", 10)
+	panel.add_child(small)
+	for a: Array in [["sound", "소리", _sound], ["admin", "관리자", _admin]]:
+		var sb2: Button = _button(a[0], a[1], "", a[2])
+		sb2.custom_minimum_size = Vector2(120, 46)
+		sb2.add_theme_font_size_override("font_size", 16)
+		sb2.modulate.a = 0.85
+		sb2.reparent(small)
 	_focus_first()
 
 
@@ -277,6 +284,47 @@ func _sound() -> void:
 		_main())
 	_focus.call_deferred(buttons["music"])
 	_resize()
+
+
+## 관리자: 번호를 맞히면 관리자 판이 열린다(교사·개발자 점검용)
+func _admin() -> void:
+	sfx.play("ui_click")
+	_clear_panel()
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+	var pin: LineEdit = LineEdit.new()
+	pin.name = "pin"
+	pin.secret = true
+	pin.max_length = 8
+	pin.placeholder_text = "번호"
+	pin.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	pin.custom_minimum_size = Vector2(250, 56)
+	pin.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pin.add_theme_font_size_override("font_size", 24)
+	row.add_child(pin)
+	buttons["pin"] = pin
+	var ok: Button = _button("ok", "확인", "", _check_pin)
+	ok.custom_minimum_size.x = 120
+	ok.reparent(row)
+	pin.text_submitted.connect(func(_t: String) -> void: _check_pin())
+	_button("back", "뒤로", "", func() -> void:
+		sfx.play("ui_click")
+		_main())
+	_focus.call_deferred(pin)
+	_resize()
+
+
+func _check_pin() -> void:
+	var pin: LineEdit = buttons["pin"]
+	if pin.text.strip_edges() == AdminPanel.ADMIN_PIN:
+		sfx.play("chime")
+		admin_on.emit()
+		_main()
+		return
+	sfx.play("wrong")
+	pin.text = ""
+	_focus(pin)
 
 
 func _focus_first() -> void:

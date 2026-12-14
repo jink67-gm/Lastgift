@@ -978,3 +978,10 @@ func debug_hold(id: String) -> void:
 func debug_kongi(s: float, t: float, mode: String = "sleep") -> void:
 	var w: Dictionary = DataLane.w(s, t)
 	state = JS.with_(state, {"kongi": JS.with_(state["kongi"], {"x": w["x"], "z": w["z"], "mode": mode, "biting": null, "left": 0.0})})
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	if state["complete"]:
+		return
+	state = JS.with_(state, {"complete": true})
+	_on_event({"type": "complete"})

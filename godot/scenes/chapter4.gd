@@ -1078,3 +1078,10 @@ func debug_stage(stage: String) -> void:
 	if n >= 5:
 		s = JS.with_(s, {"bulb": true})
 	state = s
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	if state["complete"]:
+		return
+	state = JS.with_(state, {"complete": true})
+	_on_event({"type": "complete"})

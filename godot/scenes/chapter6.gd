@@ -196,3 +196,10 @@ func _crossed(at: float, t: float) -> bool:
 ## 시험·촬영: 산타 앞에 선다
 func debug_deliver() -> void:
 	debug_place(str(state["globe"]["holder"]), float(Finale.SANTA_SPOT["x"]) - 0.3, float(Finale.SANTA_SPOT["z"]) + 1.6)
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	# 6장: 건네기 → 끝 장면
+	if cut == "deliver":
+		return
+	_on_event({"type": "deliver", "playerId": str(state["globe"]["holder"] if state["globe"]["holder"] != null else PLAYERS[0])})

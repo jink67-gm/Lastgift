@@ -258,7 +258,7 @@ func _player(id: String) -> Dictionary:
 func _input_of(i: int, live: bool) -> Dictionary:
 	var it: Intent = keys[i].sample()
 	var th: Intent = throw_keys[i].sample()
-	if i == 0:  # 터치 손 단추: 눈뭉치를 쥐었으면 던지기
+	if i == ControlsView.seat:  # 터치 손 단추: 눈뭉치를 쥐었으면 던지기
 		var tc: Intent = controls.touch.sample()
 		it = Intent.merge([it, tc])
 		th = Intent.merge([th, tc])
@@ -715,3 +715,10 @@ func hit_doorbell() -> void:
 	var balls: Array = (state.get("balls", []) as Array).duplicate()
 	balls.append({"from": "p1", "x0": c["x"], "z0": c["z"], "x1": c["x"], "z1": c["z"], "t": 0, "dur": 0.01, "target": "doorbell"})
 	state = JS.with_(state, {"balls": balls})
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	if state["complete"]:
+		return
+	state = JS.with_(state, {"complete": true})
+	_on_event({"type": "complete"})

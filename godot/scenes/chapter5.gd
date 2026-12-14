@@ -1331,3 +1331,13 @@ func debug_stage(stage: String) -> void:
 		santa_at = _spot(photo["santa"])
 	state = JS.with_(s, {"craft": c})
 	snap_camera = true
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	# 5장: 가방·사진 연출 없이 6장으로(스노글로브는 1P 손에)
+	if _done:
+		return
+	_done = true
+	opener = PLAYERS[0]
+	carried_by = opener
+	finished.emit()

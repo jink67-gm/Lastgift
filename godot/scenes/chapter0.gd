@@ -1228,3 +1228,10 @@ func _guard_points() -> Array:
 		if it["carriedBy"] != null:
 			pts.append((gifts[it["id"]]["v"] as Node3D).global_position)
 	return pts
+
+## 관리자·시험: 지금 장을 바로 끝낸다(끝 장면 보기, 웹판 debugWin)
+func debug_win() -> void:
+	if sort["complete"]:
+		return
+	sort = JS.with_(sort, {"complete": true})
+	_on_event({"type": "complete"})
