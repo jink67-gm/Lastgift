@@ -30,6 +30,8 @@ var elapsed: float = 0.0
 var _wipe: float = -1.0
 var _leaving: float = -1.0
 var _shade: TextureRect
+## 방 찾기 화면이 떠 있다
+var _finding: bool = false
 
 
 func _ready() -> void:
@@ -65,7 +67,15 @@ func _ready() -> void:
 	_build_ui()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
-	_main()
+	Net.peer_joined.connect(_net_changed)
+	Net.peer_left.connect(_net_changed)
+	Net.joined.connect(_net_changed)
+	Net.join_failed.connect(_join_failed)
+	Net.rooms_changed.connect(_rooms_changed)
+	if Net.is_guest():
+		_guest_wait()
+	else:
+		_main()
 	_process(0.0)
 
 
@@ -195,6 +205,7 @@ func _clear_panel() -> void:
 		c.queue_free()
 	buttons.clear()
 	stars.clear()
+	_finding = false
 
 
 func _stars() -> void:
@@ -220,6 +231,9 @@ func _main() -> void:
 		_button("restart", "처음부터", "", _confirm_restart)
 	else:
 		_button("start", "시작", "go", _finish.bind(0))
+	_button("friends", "친구와 함께" if not Net.is_host() else "친구와 함께 · 방 %d" % Net.room_code, "", _friends)
+	if Net.is_host():
+		panel.add_child(_note("친구가 들어왔어요(2P). 시작하면 함께 해요" if Net.linked else "친구를 기다리는 중… (혼자 먼저 시작해도 돼요)"))
 	var small: HBoxContainer = HBoxContainer.new()
 	small.add_theme_constant_override("separation", 10)
 	panel.add_child(small)
@@ -284,6 +298,153 @@ func _sound() -> void:
 		_main())
 	_focus.call_deferred(buttons["music"])
 	_resize()
+
+
+# ───────────── 친구와 함께(같은 와이파이, 2인) ─────────────
+
+func _note(text: String, color: Color = Color("#ffe7b0")) -> Label:
+	var l: Label = _label(text, font(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"], 700), 19, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 380
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	l.add_theme_constant_override("outline_size", 5)
+	return l
+
+
+## 친구와 함께: 방 만들기(이 기기가 1P) · 방 찾기(2P로 들어가기)
+func _friends() -> void:
+	sfx.play("ui_click")
+	if Net.is_host():
+		_host_room()
+		return
+	_clear_panel()
+	panel.add_child(_note("같은 와이파이에 있는 기기 두 대로 함께 해요(최대 2명)"))
+	_button("make", "방 만들기 (1P)", "go", _make_room)
+	_button("find", "방 찾기 (2P)", "", _find_rooms)
+	_back()
+	_focus_first()
+	_resize()
+
+
+func _back(fn: Callable = Callable()) -> void:
+	_button("back", "뒤로", "", func() -> void:
+		sfx.play("ui_click")
+		if fn.is_valid():
+			fn.call()
+		_main())
+
+
+func _make_room() -> void:
+	if not Net.host():
+		sfx.play("wrong")
+		_clear_panel()
+		panel.add_child(_note("방을 열지 못했어요. 이 프로그램이 이미 방을 열었거나 방화벽이 막고 있어요.", Color("#ffb0a0")))
+		_back()
+		_resize()
+		return
+	sfx.play("chime")
+	_host_room()
+
+
+## 방장: 방 번호·주소와 친구 상태
+func _host_room() -> void:
+	_clear_panel()
+	var code: Label = _label("방 %d" % Net.room_code, font(["Malgun Gothic", "sans-serif"], 900), 44, GOLD)
+	code.name = "room"
+	panel.add_child(code)
+	panel.add_child(_note("주소 %s" % Net.local_address(), Color("#d8e4ff")))
+	panel.add_child(_note("친구가 들어왔어요(2P)!" if Net.linked else "친구 기기에서 「친구와 함께 → 방 찾기」를 눌러요"))
+	_button("ok", "좋아요", "go", func() -> void:
+		sfx.play("ui_click")
+		_main())
+	_button("close", "방 닫기", "", func() -> void:
+		sfx.play("ui_click")
+		Net.leave()
+		_main())
+	_focus_first()
+	_resize()
+
+
+## 참가자: 같은 망의 방 목록 + 주소로 들어가기
+func _find_rooms() -> void:
+	sfx.play("ui_click")
+	Net.browse()
+	_finding = true
+	_rooms_changed()
+
+
+func _rooms_changed() -> void:
+	if not _finding:
+		return
+	_clear_panel()
+	_finding = true
+	panel.add_child(_note("같은 와이파이의 방을 찾는 중…" if Net.rooms.is_empty() else "들어갈 방을 골라요"))
+	var codes: Array = Net.rooms.keys()
+	codes.sort()
+	for code: int in codes:
+		var ip: String = Net.rooms[code]["ip"]
+		_button("room_%d" % code, "방 %d 들어가기" % code, "go", _join.bind(ip))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+	var addr: LineEdit = LineEdit.new()
+	addr.name = "addr"
+	addr.placeholder_text = "방장 화면의 주소"
+	addr.custom_minimum_size = Vector2(250, 52)
+	addr.add_theme_font_size_override("font_size", 20)
+	addr.text_submitted.connect(func(t: String) -> void: _join(t))
+	row.add_child(addr)
+	buttons["addr"] = addr
+	var go: Button = _button("join_addr", "들어가기", "", func() -> void: _join(addr.text))
+	go.custom_minimum_size.x = 120
+	go.reparent(row)
+	_back(Net.stop_browse)
+	if not codes.is_empty():
+		_focus_first()
+	_resize()
+
+
+func _join(ip: String) -> void:
+	if ip.strip_edges() == "":
+		sfx.play("wrong")
+		return
+	sfx.play("ui_click")
+	Net.join(ip)
+	_clear_panel()
+	panel.add_child(_note("들어가는 중…"))
+	_resize()
+
+
+func _join_failed() -> void:
+	sfx.play("wrong")
+	_clear_panel()
+	panel.add_child(_note("방에 들어가지 못했어요. 같은 와이파이인지, 방이 열려 있는지 봐 주세요.", Color("#ffb0a0")))
+	_button("again", "다시 찾기", "go", _find_rooms)
+	_back()
+	_resize()
+
+
+## 참가자: 방장이 장을 열기를 기다린다
+func _guest_wait() -> void:
+	_clear_panel()
+	_stars()
+	panel.add_child(_note("방에 들어왔어요(2P). 방장이 시작하기를 기다리는 중…"))
+	_button("leave", "나가기", "", func() -> void:
+		sfx.play("ui_click")
+		Net.leave()
+		_main())
+	_resize()
+
+
+func _net_changed() -> void:
+	if Net.is_guest():
+		sfx.play("chime")
+		_guest_wait()
+	elif Net.is_host():
+		if buttons.has("close"):
+			_host_room()
+		elif buttons.has("friends"):
+			_main()
 
 
 ## 관리자: 번호를 맞히면 관리자 판이 열린다(교사·개발자 점검용)

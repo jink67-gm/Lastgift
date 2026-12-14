@@ -349,6 +349,14 @@ func _process(delta: float) -> void:
 	var inputs: Dictionary = {}
 	for i: int in PLAYERS.size():
 		inputs[PLAYERS[i]] = _input_of(i, live)
+	inputs = Net.inputs(inputs, live)
+	if Net.is_guest():  # 참가자: 판정은 방장 기기에서. 받은 상태로 그리고 받은 사건으로 소리·연출
+		while acc >= SIM_DT:
+			acc -= SIM_DT
+			elapsed += SIM_DT
+		state = Net.apply(state)
+		for e: Dictionary in Net.take_events():
+			_on_event(e)
 	while acc >= SIM_DT:
 		var r: Dictionary = Chapter4.step(state, _ease_inputs(inputs), SIM_DT)
 		state = r["state"]
@@ -358,6 +366,7 @@ func _process(delta: float) -> void:
 			inputs[id] = JS.with_(inputs[id], {"actionDown": false})
 		acc -= SIM_DT
 		elapsed += SIM_DT
+	Net.publish(state)
 	_draw(frame)
 
 
@@ -388,6 +397,7 @@ static func sound_of(e: Dictionary) -> String:
 
 
 func _on_event(e: Dictionary) -> void:
+	Net.emit(e)
 	events.append(e)
 	var type: String = e["type"]
 	var snd: String = sound_of(e)

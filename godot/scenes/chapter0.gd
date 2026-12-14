@@ -386,6 +386,14 @@ func _process(delta: float) -> void:
 	var inputs: Dictionary = {}
 	for i: int in PLAYERS.size():
 		inputs[PLAYERS[i]] = _to_input(controls.with_touch(i, keys[i].sample())) if live else {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false}
+	inputs = Net.inputs(inputs, live)
+	if Net.is_guest():  # 참가자: 판정은 방장 기기에서. 받은 상태로 그리고 받은 사건으로 소리·연출
+		while acc >= SIM_DT:
+			acc -= SIM_DT
+			elapsed += SIM_DT
+		sort = Net.apply(sort)
+		for e: Dictionary in Net.take_events():
+			_on_event(e)
 	while acc >= SIM_DT:
 		var r: Dictionary = Sorting.step(sort, _ease_inputs(inputs), SIM_DT)
 		sort = r["state"]
@@ -395,6 +403,7 @@ func _process(delta: float) -> void:
 			inputs[id] = JS.with_(inputs[id], {"actionDown": false})
 		acc -= SIM_DT
 		elapsed += SIM_DT
+	Net.publish(sort)
 	_draw(frame)
 
 
@@ -466,6 +475,7 @@ func _motion(id: String, clip: String, face: Vector3, color: Color, gather: Vari
 
 
 func _on_event(e: Dictionary) -> void:
+	Net.emit(e)
 	events.append(e)
 	sfx.play(Sfx.for_event(e))
 	var t: String = e["type"]

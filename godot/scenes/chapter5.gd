@@ -440,6 +440,14 @@ func _process(delta: float) -> void:
 	for i: int in PLAYERS.size():
 		var it: Intent = controls.with_touch(i, keys[i].sample())
 		inputs[PLAYERS[i]] = {"move": {"x": it.move.x, "y": it.move.y}, "actionDown": it.action_down, "actionHeld": it.action_held}
+	inputs = Net.inputs(inputs)
+	if Net.is_guest():  # 참가자: 판정은 방장 기기에서
+		acc = 0.0
+		state = Net.apply(state)
+		for e: Dictionary in Net.take_events():
+			_on_event(e)
+			if cut != "":
+				break
 	while acc >= SIM_DT:
 		acc -= SIM_DT
 		var r: Dictionary = Finale.step(state, _ease_inputs(inputs), SIM_DT)
@@ -450,6 +458,7 @@ func _process(delta: float) -> void:
 			inputs[id] = JS.with_(inputs[id], {"actionDown": false})
 		if cut != "":
 			break
+	Net.publish(state)
 	_frame(frame)
 
 
@@ -479,6 +488,7 @@ static func sound_of(e: Dictionary) -> String:
 
 
 func _on_event(e: Dictionary) -> void:
+	Net.emit(e)
 	events.append(e)
 	var snd: String = sound_of(e)
 	if snd != "":
