@@ -4,6 +4,7 @@
 
 | 에셋 | 제작자 | URL | 라이선스 | 취득일 | 원본 파일 | 배포 경로 | 수정 내역 |
 |---|---|---|---|---|---|---|---|
+| 한글 글꼴 갈무리11(보통·굵게) | Lee Minseo(quiple) | https://galmuri.quiple.dev · npm `galmuri` 2.40.3 | SIL OFL 1.1 | 2026-12-14 | `Galmuri11.ttf`·`Galmuri11-Bold.ttf` | `godot/assets/fonts/galmuri/`(라이선스 `ofl.md`·`ofl-ko.md` 함께) | 수정 없음. Godot 웹판에서만 쓴다(브라우저는 기기 글꼴을 빌릴 수 없다, `godot/scripts/view/fonts.gd`). 글꼴 파일 단독 판매 금지 |
 | 효과음 18종(집기·놓기·맞음·틀림·손 신호·던지기·받기·스위치·발전기·콩이·완료·시간 초과·카운트다운·참가·찰칵 등) | 직접 제작(코드, Web Audio 합성. 소리 파일 없음) | - | 프로젝트 소유 | 2026-11-27 | - | `src/audio/sfx.ts` | 명세서 후보였던 Kenney Interface Sounds(CC0)는 내려받기가 막혀 쓰지 않았다 |
 | 배경음악 8곡(시작 화면·0~6장, 각 약 48초 되풀이)·효과음 6개(반짝·휙·톡·부드러운 종·단추·시작) | Codex(OpenAI)로 만든 합성 스크립트로 생성(파이썬 표준 라이브러리로 파형을 직접 합성, 외부 소리·샘플 없음) | - | 프로젝트 소유 | 2026-12-14 | - | 스크립트 `tools/audio/make_sounds.py` → Godot판 `godot/assets/sounds/codex/*.wav`(설명 `README.md`) | 사용자 허락(2026-12-14, ChatGPT 요금제의 Codex CLI). 다시 만들기: `python tools/audio/make_sounds.py`(고정 시드라 같은 파일). 재생 `godot/scripts/autoload/music.gd`·`godot/scripts/audio/sfx.gd` |
 | 요정 모델·모자 무늬 4종 | 직접 제작(코드) | - | 프로젝트 소유 | 2026-11-25 | - | `src/scene/elf.ts` | - |

@@ -104,12 +104,8 @@ func _light() -> void:
 
 # ───────────── 화면 앞(제목·단추) ─────────────
 
-static func font(names: Array, weight: int, italic: bool = false) -> SystemFont:
-	var f: SystemFont = SystemFont.new()
-	f.font_names = PackedStringArray(names)
-	f.font_weight = weight
-	f.font_italic = italic
-	return f
+static func font(names: Array, weight: int, italic: bool = false) -> Font:
+	return Fonts.ui(names, weight, italic)
 
 
 func _build_ui() -> void:
@@ -214,7 +210,7 @@ func _stars() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	panel.add_child(row)
-	var f: SystemFont = font(["Segoe UI Symbol", "sans-serif"], 400)
+	var f: Font = font(["Segoe UI Symbol", "sans-serif"], 400)
 	for s: String in menu["stars"]:
 		var l: Label = _label(STAR, f, 30, GOLD if s != "todo" else Color(1, 1, 1, 0.35))
 		l.set_meta("state", s)
@@ -231,7 +227,8 @@ func _main() -> void:
 		_button("restart", "처음부터", "", _confirm_restart)
 	else:
 		_button("start", "시작", "go", _finish.bind(0))
-	_button("friends", "친구와 함께" if not Net.is_host() else "친구와 함께 · 방 %d" % Net.room_code, "", _friends)
+	if not OS.has_feature("web"):  # 브라우저에서는 같은 와이파이 연결을 못 한다
+		_button("friends", "친구와 함께" if not Net.is_host() else "친구와 함께 · 방 %d" % Net.room_code, "", _friends)
 	if Net.is_host():
 		panel.add_child(_note("친구가 들어왔어요(2P). 시작하면 함께 해요" if Net.linked else "친구를 기다리는 중… (혼자 먼저 시작해도 돼요)"))
 	var small: HBoxContainer = HBoxContainer.new()

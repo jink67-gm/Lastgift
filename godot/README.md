@@ -188,6 +188,16 @@ Godot --path godot
   - 터치(`scripts/input/touch_state.gd`, 웹판 `input/touch.ts`): 손가락이 화면에 닿으면 터치 모드(키 안내 대신 왼쪽 가상 스틱 · 오른쪽 손 단추 · 1장 앉기 단추). 터치는 1P 자리로 들어가 키보드와 합친다(`Intent.merge`, 웹판 `input/merge.ts`). 1장에서 눈뭉치를 쥐었으면 손 단추가 던지기.
 - 시험 `tests/unit/test_controls.gd`. 화면 `docs/screens/controls/`.
 
+## 웹으로 내보내기(웨일북)
+
+- 2026-12-14 사용자 결정: 앱으로 깔지 않고 웹으로. 내보내기 설정 `export_presets.cfg`의 「Web」(스레드 없음: 특별한 서버 설정 없이 GitHub Pages에서 열린다, 데스크톱 텍스처 압축).
+  - 만들기: `godot --headless --path godot --export-release "Web" build/web/index.html` → `godot/build/web/`(저장소에 넣지 않는다). Godot 4.7.1 내보내기 도구(export templates)가 사용자 폴더에 있어야 한다.
+  - 이 컴퓨터에서 보기: `.claude/launch.json`의 `godot-web`(python http.server 8060).
+  - 올리기: main에 올리면 GitHub Actions(`.github/workflows/pages.yml`)가 웹판 빌드 뒤 Godot 4.7.1(리눅스)과 웹 내보내기 도구를 공식 릴리스에서 받아(SHA-512 확인, 캐시) 내보내고, 같은 사이트의 `/godot/` 주소에 올린다. 가져오기 캐시(.godot) 없는 깨끗한 사본에서 같은 명령으로 내보내지는 것을 이 컴퓨터에서 확인했다.
+  - 크기: 엔진 약 40MB + 게임 약 95MB(장 영상 44MB·캐릭터 모델이 대부분, 소리는 QOA로 이미 압축). 처음 열 때 모두 받는다.
+- 웹에서 다른 점: 한글은 게임에 넣은 갈무리11로 그린다(`scripts/view/fonts.gd`, 컴퓨터에서는 그대로 기기 글꼴). 「친구와 함께」는 숨긴다(브라우저는 같은 와이파이 연결을 못 한다). 한 기기 둘이 하기·소리·저장(브라우저 저장소)은 그대로.
+- 확인: 이 컴퓨터 브라우저에서 시작 화면 → 프롤로그 → 0장까지 열렸다(오류 없음). 웨일북 속도는 실제 기기에서 봐야 한다.
+
 ## 친구와 함께(같은 와이파이, 2인)
 
 - 자동 로드 `Net`(`scripts/autoload/net.gd`, 2026-12-14): Godot에 든 ENet만 쓴다(외부 서버·라이브러리·인터넷 없음). 최대 2명: 방장 1P + 참가자 2P.

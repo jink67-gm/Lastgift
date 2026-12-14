@@ -17,6 +17,7 @@ var admin: AdminPanel
 
 
 func _ready() -> void:
+	Fonts.setup()
 	admin = AdminPanel.new(self)
 	add_child(admin)
 	Net.page_changed.connect(_follow_host)

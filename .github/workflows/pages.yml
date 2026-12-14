@@ -1,4 +1,4 @@
-# GitHub Pages 배포: main에 올리면 시험 → 빌드 → 배포.
+# GitHub Pages 배포: main에 올리면 시험 → 빌드(웹판 + Godot판 /godot/) → 배포.
 # Firebase 웹 설정값은 저장소 코드에 두지 않고 Settings → Secrets and variables → Actions의 비밀 값에서 꺼내 빌드한다.
 # (빌드된 게임 파일에는 들어간다. 도용 방지는 README의 「키 도용 막기」 참고)
 name: Pages 배포
@@ -55,6 +55,42 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: npx vite build
+      # Godot판(최종판)도 웹으로 내보내 같은 사이트의 /godot/ 아래에 올린다(2026-12-14 사용자 결정: 웨일북은 웹으로).
+      # 내보낸 파일(약 135MB)은 저장소에 넣지 않고 여기서 만든다. Godot·내보내기 도구는 공식 릴리스에서 받아 SHA-512로 확인하고 캐시한다.
+      - name: Godot 4.7.1 캐시
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates/4.7.1.stable
+          key: godot-4.7.1-web-nothreads
+      - name: Godot 4.7.1·웹 내보내기 도구 받기(공식 릴리스, SHA-512 확인)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          U=https://github.com/godotengine/godot/releases/download/4.7.1-stable
+          cd "$RUNNER_TEMP"
+          curl -sSfL -O "$U/SHA512-SUMS.txt" -O "$U/Godot_v4.7.1-stable_linux.x86_64.zip" -O "$U/Godot_v4.7.1-stable_export_templates.tpz"
+          grep -E "  Godot_v4[.]7[.]1-stable_(linux[.]x86_64[.]zip|export_templates[.]tpz)$" SHA512-SUMS.txt > sums.txt
+          test "$(wc -l < sums.txt)" -eq 2
+          sha512sum -c sums.txt
+          mkdir -p ~/godot-bin
+          unzip -q Godot_v4.7.1-stable_linux.x86_64.zip -d ~/godot-bin
+          T=~/.local/share/godot/export_templates/4.7.1.stable
+          mkdir -p "$T"
+          unzip -q -j Godot_v4.7.1-stable_export_templates.tpz templates/version.txt templates/web_nothreads_release.zip -d "$T"
+          rm -f Godot_v4.7.1-stable_linux.x86_64.zip Godot_v4.7.1-stable_export_templates.tpz
+      - name: Godot판 웹 내보내기(/godot/)
+        run: |
+          set -euo pipefail
+          G=~/godot-bin/Godot_v4.7.1-stable_linux.x86_64
+          mkdir -p dist/godot
+          "$G" --headless --path godot --import
+          "$G" --headless --path godot --export-release "Web" "$GITHUB_WORKSPACE/dist/godot/index.html"
+          test -s dist/godot/index.pck
+          test -s dist/godot/index.wasm
+          ls -la dist/godot
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

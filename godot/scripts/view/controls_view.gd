@@ -22,7 +22,7 @@ var _crouch_hint: HBoxContainer
 var _icon1: String = "none"
 var _icon2: String = ""
 var _duo: bool = false
-var _font: SystemFont
+var _font: Font
 var _crouch_show: bool = false
 static var _crouch_cache: Texture2D = null
 
@@ -31,9 +31,7 @@ func _init() -> void:
 	name = "Controls"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = SystemFont.new()
-	_font.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"])
-	_font.font_weight = 700
+	_font = Fonts.ui(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"], 700)
 	_hint1 = _hint("E")
 	_hint2 = _hint("Enter")
 	_crouch_hint = _hint("C")
