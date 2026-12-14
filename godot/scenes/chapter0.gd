@@ -48,6 +48,7 @@ var aim_rings: Array[MeshInstance3D] = []
 ## 머리 위 2D: 체력·힘 막대, 교대 표시(카메라가 움직인 뒤 화면 자리를 잡는다)
 var hud: CanvasLayer
 var controls: ControlsView
+var quest: QuestView
 var bars: Array[StaminaBar] = []
 var swaps: Array[SwapSign] = []
 var bar_at: Array[Vector3] = []
@@ -217,6 +218,8 @@ func _build_actors() -> void:
 	add_child(hud)
 	controls = ControlsView.new()  # 행동 안내·터치
 	hud.add_child(controls)
+	quest = QuestView.new()  # 왼쪽 위 할 일
+	hud.add_child(quest)
 	var looks: Array = GameData.get_value("data_elves", "ELF_LOOKS")
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
 	for i: int in PLAYERS.size():
@@ -404,6 +407,7 @@ func _process(delta: float) -> void:
 		acc -= SIM_DT
 		elapsed += SIM_DT
 	Net.publish(sort)
+	quest.show_quest(Quests.ch0(sort))
 	_draw(frame)
 
 

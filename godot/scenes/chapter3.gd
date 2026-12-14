@@ -61,6 +61,7 @@ var end_cam: Camera3D
 var colliders_view: MeshInstance3D
 var hud: CanvasLayer
 var controls: ControlsView
+var quest: QuestView
 var fade_rect: ColorRect
 
 var cam_target: Vector3
@@ -176,6 +177,8 @@ func _build_actors() -> void:
 	add_child(hud)
 	controls = ControlsView.new()  # 행동 안내·터치
 	hud.add_child(controls)
+	quest = QuestView.new()  # 왼쪽 위 할 일
+	hud.add_child(quest)
 	for i: int in PLAYERS.size():
 		var e: LittleElfView = (load("res://scenes/characters/little_elf.tscn") as PackedScene).instantiate() as LittleElfView
 		e.slot = i
@@ -309,6 +312,7 @@ func _process(delta: float) -> void:
 		acc -= SIM_DT
 		elapsed += SIM_DT
 	Net.publish(state)
+	quest.show_quest(Quests.ch3(state))
 	_draw(frame)
 
 

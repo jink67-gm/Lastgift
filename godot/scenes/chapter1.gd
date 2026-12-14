@@ -62,6 +62,7 @@ var colliders_view: MeshInstance3D
 var env: Environment
 var hud: CanvasLayer
 var controls: ControlsView
+var quest: QuestView
 var fade_rect: ColorRect
 var bang: Sprite3D
 
@@ -177,6 +178,8 @@ func _build_actors() -> void:
 	add_child(hud)
 	controls = ControlsView.new()  # 행동 안내·터치
 	hud.add_child(controls)
+	quest = QuestView.new()  # 왼쪽 위 할 일
+	hud.add_child(quest)
 	controls.enable_crouch(true)  # 1장: 터치 화면에 앉기 단추
 	var looks: Array = GameData.get_value("data_elves", "ELF_LOOKS")
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
@@ -334,6 +337,7 @@ func _process(delta: float) -> void:
 		acc -= SIM_DT
 		elapsed += SIM_DT
 	Net.publish(state)
+	quest.show_quest(Quests.ch1(state))
 	_draw(frame)
 
 
