@@ -1,20 +1,20 @@
 # 배경음악과 소리 크기(자동 로드 Music). 장마다 다른 곡(assets/sounds/codex/bgm_*.wav, Codex로 만든 합성 스크립트로 생성)을
 # 장이 바뀌어도 끊기지 않게 천천히 갈아 넣는다(앞 곡이 작아지는 동안 새 곡이 커진다).
 #   - 소리 길: 「Music」(배경음악)·「Sfx」(효과음) 두 버스. 크기는 버스마다 따로 조절하고 기기 안(user://sound.json)에 남긴다.
-#   - 학생 게임이라 작게 시작한다(음악 기본 40%, 효과음 80%). M 키로 음악을 끄고 켠다.
+#   - 학생 게임이라 작게 시작한다(음악 기본 60%, 효과음 80%). M 키로 음악을 끄고 켠다.
 #   - 영상(장 시작·끝)이 도는 동안은 음악을 낮춘다(duck).
 extends Node
 
 const DIR: String = "res://assets/sounds/codex/"
 const FADE: float = 1.6
-## 음악 버스 0 dB가 너무 크지 않게 곡 자체를 낮춘다
-const BASE_DB: float = -6.0
+## 곡 자체가 평균 −24 dBFS로 작아서 더 낮추지 않는다(크기는 버스로 조절)
+const BASE_DB: float = 0.0
 const DUCK_DB: float = -18.0
 
 ## 시험은 다른 파일을 쓴다
 static var settings_path: String = "user://sound.json"
 
-var music_volume: float = 0.4
+var music_volume: float = 0.6
 var sfx_volume: float = 0.8
 var music_on: bool = true
 var track: String = ""

@@ -227,7 +227,7 @@ Godot --path godot
 ## 배경음악과 소리 크기
 
 - 자동 로드 `Music`(`scripts/autoload/music.gd`, 2026-12-14): 시작 화면과 0~6장마다 다른 곡(`assets/sounds/codex/bgm_*.wav`)을 되풀이해 틀고, 장이 바뀌면 1.6초에 걸쳐 갈아 넣는다(`boot`가 부른다). 영상(장 시작·끝) 동안은 낮춘다. M 키로 음악 끄기·켜기.
-  - 「Music」「Sfx」 두 버스로 크기를 따로. 시작 화면 「소리」에서 막대로 조절하고 `user://sound.json`에 남긴다. 학생용이라 음악 40%·효과음 80%에서 시작.
+  - 「Music」「Sfx」 두 버스로 크기를 따로. 시작 화면 「소리」에서 막대로 조절하고 `user://sound.json`에 남긴다. 학생용이라 음악 60%·효과음 80%에서 시작(2026-12-16: 40%에 −6 dB는 거의 안 들려 올림).
   - 소리 파일은 Codex(OpenAI)로 만든 합성 스크립트 `../tools/audio/make_sounds.py`로 생성(파이썬 표준 라이브러리, 외부 소리 없음, 고정 시드). 곡마다 약 48초, 평균 음량 −24 dBFS.
   - 새 효과음(`Sfx` 이름): `sparkle`(6장 기억이 열릴 때)·`whoosh`(기억 사이)·`bell_soft`(뼈다귀가 처음 보일 때)·`ui_click`·`ui_start`(시작 화면)·`pop`(효과음 크기 막대). 나머지는 그대로 Kenney.
 - 시험 `tests/unit/test_sound.gd`(시험은 `user://sound_test.json`을 쓴다).
