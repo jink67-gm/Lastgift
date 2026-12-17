@@ -103,6 +103,36 @@ func test_stamina_and_swap() -> void:
 
 
 ## 프롤로그: 하늘을 나는 썰매(요정·산타·루돌프가 함께) → 땅에서 누운 요정들 → 건너뛰면 모두 놀이 시작 자리, 놀이 사진기로
+## 하늘 장면: 요정들과 도토가 의자에 걸터앉아 있고(엉덩이가 윗면 바로 위, 무릎이 앞), 시간이 지나도 다리가 늘어나지 않는다
+func test_prologue_seated() -> void:
+	var s: Node3D = (load("res://scenes/chapter0.tscn") as PackedScene).instantiate() as Node3D
+	Engine.get_main_loop().root.add_child(s)
+	var p: Prologue0 = s.prologue
+	var worst: float = 0.0
+	var knee_ahead: float = INF
+	var shin_lo: float = INF
+	var shin_hi: float = 0.0
+	while p.t < 11.0:
+		p.step(0.05)
+		var inv: Transform3D = p.sleigh.global_transform.affine_inverse()
+		for a: Array in [[s.elves[0], s.elves[0].B["thl"], s.elves[0].B["shl"], Prologue0.BENCH_ELF.y],
+				[s.elves[1], s.elves[1].B["thl"], s.elves[1].B["shl"], Prologue0.BENCH_ELF.y],
+				[s.doto, s.doto.bone("UpperLegL"), s.doto.bone("LowerLegL"), Prologue0.BENCH_DOTO.y]]:
+			var hip: Vector3 = inv * a[0].bone_world(a[1])
+			var knee: Vector3 = inv * a[0].bone_world(a[2])
+			worst = maxf(worst, absf(hip.y - float(a[3]) - 0.06))
+			knee_ahead = minf(knee_ahead, knee.x - hip.x)
+		var shin: float = s.doto.bone_world(s.doto.bone("LowerLegL")).distance_to(s.doto.bone_world(s.doto.bone("FootL")))
+		shin_lo = minf(shin_lo, shin)
+		shin_hi = maxf(shin_hi, shin)
+	truthy(worst < 0.06, "의자 윗면에서 엉덩이가 벗어난 거리 %f" % worst)
+	truthy(knee_ahead > 0.05, "무릎이 엉덩이보다 앞 %f" % knee_ahead)
+	truthy(shin_hi - shin_lo < 0.02, "도토 정강이 길이 변화 %f" % (shin_hi - shin_lo))
+	p.skip()
+	truthy(not p.benches.visible, "놀이 화면에는 의자가 없다")
+	s.free()
+
+
 func test_prologue() -> void:
 	var s: Node3D = (load("res://scenes/chapter0.tscn") as PackedScene).instantiate() as Node3D
 	Engine.get_main_loop().root.add_child(s)
@@ -133,4 +163,70 @@ func test_prologue() -> void:
 	eq(s.env.fog_enabled, false, "안개 끔")
 	s._process(1.0 / 60.0)
 	truthy(s.elapsed > elapsed0, "0장이 이어진다")
+	s.free()
+
+
+## 꾹 누르는 동안 게이지가 다시 찰 때마다 손 동작도 다시 한다(두 번째부터 멀뚱히 서 있지 않는다)
+func test_hold_motion_repeats() -> void:
+	var s: Node3D = _scene()
+	_tick(s, 5)
+	var dig: Dictionary = s.D0["DIG"]
+	_place(s, "p0", float(dig["x"]) - 1.2, float(dig["z"]))
+	_tick(s, 2)
+	s.keys[0].keydown("KeyE")
+	var sec: int = int(float(s.D0["HOLD"]["sec"]) * 60.0)
+	_tick(s, sec + int(sec * 0.45))
+	eq(s.sort["dig"], float(dig["need"]) - 1.0, "한 번 팠다")
+	var e: LittleElfView = s.elves[0]
+	eq(e._proc, "HandDig", "두 번째 게이지 동안에도 파는 동작")
+	truthy(e._proc_t > 0.2 and e._proc_t < 0.7, "동작 가운데쯤 %.2f" % e._proc_t)
+	s.keys[0].keyup("KeyE")
+	_tick(s, 5)
+	eq(e._proc, "", "떼면 거둔다")
+	s.free()
+
+
+## 루돌프: 꾹 눌러 이어지면 손을 떼도 따라오고, 멀어지면 끊어진다
+func test_rudolph_follows_without_holding() -> void:
+	var s: Node3D = _scene()
+	_tick(s, 5)
+	var l: Dictionary = s.RD["RUDOLPH_LOST"]["a"]
+	_place(s, "p0", float(l["x"]) + 1.2, float(l["z"]))
+	_tick(s, 2)
+	s.keys[0].keydown("KeyE")
+	_tick(s, 70)
+	s.keys[0].keyup("KeyE")
+	_tick(s, 60)
+	eq(s.sort["rudolphs"][0]["mode"], "follow", "손을 떼도 이어져 있다")
+	_place(s, "p0", float(l["x"]) + 8.0, float(l["z"]))
+	_tick(s, 2)
+	eq(s.sort["rudolphs"][0]["mode"], "lost", "멀어지면 끊어진다")
+	s.free()
+
+
+## 눈뭉치: 꾹 눌러 퍼서 뭉치고 → 꾹 누르면 팔을 젖히고 → 떼면 뿌리는 팔에서 눈뭉치가 떠난다
+func test_snowball_scoop_and_pitch() -> void:
+	var s: Node3D = _scene()
+	_tick(s, 5)
+	var src: Dictionary = s.D0["SNOW_SOURCES"][1]
+	_place(s, "p0", float(src["x"]) + float(src["r"]) + 0.6, float(src["z"]))
+	_tick(s, 2)
+	var e: LittleElfView = s.elves[0]
+	s.keys[0].keydown("KeyE")
+	_tick(s, 20)
+	eq(e._proc, "Scoop", "쪼그려 눈을 푼다")
+	_tick(s, 25)
+	s.keys[0].keyup("KeyE")
+	eq(e._proc, "Pack", "두 손으로 뭉친다")
+	truthy(s.hand_balls[0].visible, "손에 눈뭉치")
+	_tick(s, 70)
+	s.keys[0].keydown("KeyE")
+	_tick(s, 30)
+	eq(e._proc, "WindUp", "팔을 젖힌다")
+	s.keys[0].keyup("KeyE")
+	_tick(s, 2)
+	eq(e._proc, "Pitch", "던진다")
+	truthy(s.hand_balls[0].visible and s.fx.flies.is_empty(), "팔이 나올 때까지 손에 있다")
+	_tick(s, 12)
+	truthy(not s.hand_balls[0].visible and s.fx.flies.size() == 1, "손을 떠나 날아간다")
 	s.free()

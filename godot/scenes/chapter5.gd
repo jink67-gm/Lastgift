@@ -164,6 +164,7 @@ func _ready() -> void:
 	_build_place()
 	_build_actors()
 	_build_cameras()
+	StaticBatch.create(plaza, PlazaView.MOVING)
 	fader = OcclusionFader.create(self)
 	colliders_view = ColliderView.build(Finale.FINALE_COLLIDERS)
 	colliders_view.visible = false

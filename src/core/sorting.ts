@@ -426,12 +426,12 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     }
   }
 
-  // 루돌프를 이끄는 요정은 루돌프 걸음에 맞춰 천천히 걷는다(동물을 끌고 가는 게 아니라 함께 걷는다)
-  for (const rd of s.rudolphs) {
-    const li = rd.mode === 'follow' && rd.leader ? sewInputs[rd.leader] : undefined;
+  // 루돌프를 이끄는 요정은 조금 천천히 걷는다(두 마리를 이끌어도 한 번만)
+  for (const leader of new Set(s.rudolphs.filter((rd) => rd.mode === 'follow').map((rd) => rd.leader))) {
+    const li = leader ? sewInputs[leader] : undefined;
     if (li) {
       const k = RUDOLPH_FOLLOW.lead / FREE_SPEED;
-      sewInputs[rd.leader!] = { ...li, move: { x: li.move.x * k, y: li.move.y * k } };
+      sewInputs[leader!] = { ...li, move: { x: li.move.x * k, y: li.move.y * k } };
     }
   }
 
@@ -462,21 +462,21 @@ export function step(state: SortState, inputs: Record<string, SewingInput>, dt: 
     }),
   };
   s = updateBall(s, dt, fx);
-  s = updateRudolphs(s, inputs, dt, fx);
+  s = updateRudolphs(s, dt, fx);
   return { state: checkComplete(s, fx), events: fx };
 }
 
 /**
- * 루돌프: 이끄는 요정이 E·손 단추를 누르고 있는 동안만, 그 요정이 지나온 자리를 따라 천천히 걷는다(gap m 뒤에서).
- * 손을 떼거나 너무 멀어지면(lose m) 그 자리에 선다(다시 곁에서 꾹 누르면 또 따라온다). 썰매 앞 고삐 자리 가까이 오면 그 자리에 선다
+ * 루돌프: 한 번 달래면 이어진 채로, 그 요정이 지나온 자리를 따라 걷는다(gap m 뒤에서. 계속 누르지 않아도 된다).
+ * 너무 멀어지면(lose m) 끊어져 그 자리에 선다(다시 곁에서 꾹 누르면 또 따라온다). 썰매 앞 고삐 자리 가까이 오면 그 자리에 선다
  */
-function updateRudolphs(s: SortState, inputs: Record<string, SewingInput>, dt: number, fx: SortEvent[]): SortState {
+function updateRudolphs(s: SortState, dt: number, fx: SortEvent[]): SortState {
   if (!s.rudolphs.some((r) => r.mode === 'follow')) return s;
   const F = RUDOLPH_FOLLOW;
   const rudolphs = s.rudolphs.map((r): Rudolph => {
     if (r.mode !== 'follow') return r;
     const p = s.sewing.players.find((q) => q.id === r.leader);
-    if (!p || !p.connected || !inputs[p.id]?.actionHeld || dist(r, p) > F.lose) {
+    if (!p || !p.connected || dist(r, p) > F.lose) {
       // far: 너무 멀어져 빛 끈이 끊겼다(화면에서 툭 끊기는 반짝)
       const far = !!p && dist(r, p) > F.lose;
       fx.push({ type: 'rudolphLost', id: r.id, far, x: p ? (r.x + p.x) / 2 : r.x, z: p ? (r.z + p.z) / 2 : r.z });

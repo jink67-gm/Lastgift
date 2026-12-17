@@ -19,9 +19,12 @@ const FLIGHT_PTS: Array[Vector3] = [
 ]
 ## 썰매 안 자리(썰매 모형 단위, 앞 = +x): 산타 좌석, 요정 발판(선물 상자 위), 도토 맨 앞
 const SEAT_SANTA: Vector3 = Vector3(-0.66, 0.72, 0)
-const SEAT_ELF_X: float = 0.5
-const SEAT_FLOOR: float = 0.9  # 웹판 0.66: Godot 썰매에서는 옆판에 가려 머리만 보였다
-const SEAT_DOTO: Vector3 = Vector3(0.86, 0.9, 0)
+## 요정들·도토가 걸터앉는 의자(이 연출에서만 놓는다. 모형 단위: 앞뒤 자리, 윗면 높이). 옆판 위로 윗몸이 보이는 높이
+const BENCH_ELF: Vector2 = Vector2(0.36, 0.95)
+const BENCH_DOTO: Vector2 = Vector2(0.8, 1.02)
+## 앉은 인물의 자리 = 엉덩이 뼈: 의자 윗면에서 살 두께만큼 위
+const SEAT_ELF: Vector3 = Vector3(0.34, 1.0, 0)
+const SEAT_DOTO: Vector3 = Vector3(0.77, 1.115, 0)
 ## 땅 장면 고정 사진기: 광장 남쪽 낮은 데서 서북쪽 하늘을 본다
 const FIXED_P: Vector3 = Vector3(-2, 1.6, 12)
 const FIXED_Q: Vector3 = Vector3(-12, 6.2, -4)
@@ -60,6 +63,7 @@ var sleigh_xf0: Transform3D
 var runner_south: Node3D
 var runner_rot0: Vector3
 var pile: Node3D
+var benches: Node3D
 var front: float = 1.2
 var bottom: float = 0.0
 var sk: float = 1.8
@@ -112,6 +116,7 @@ func _ready() -> void:
 		runner_rot0 = runner_south.rotation
 	pile = ch.plaza.find_child("snowPile", true, false) as Node3D
 	_measure_sleigh()
+	_build_benches()
 	flight_path = Shapes.resample(Shapes.catmull(PackedVector3Array(FLIGHT_PTS), 160), 400)
 	var end: Vector3 = _sleigh_end().origin
 	crash_path = Shapes.resample(Shapes.catmull(PackedVector3Array([Vector3(-52, 24, -2), Vector3(-30, 14, -4), Vector3(-12, 6.5, -4.5), Vector3(-1, 2.2, -5.6), end]), 120), 300)
@@ -257,6 +262,32 @@ func _build_ui() -> void:
 	ui.add_child(skip_btn)
 
 
+## 썰매 앞쪽 의자 둘: 요정들은 나란히 앉는 긴 의자, 도토는 맨 앞 길잡이 자리
+func _build_benches() -> void:
+	benches = Node3D.new()
+	benches.name = "PrologueBenches"
+	var wood: StandardMaterial3D = Shapes.mat("#5a3a24", 0.8)
+	var velvet: StandardMaterial3D = Shapes.mat("#1f5a3a", 0.95)
+	var floor_y: float = SleighModel.BODY_Y + 0.1
+	for s: Array in [[BENCH_ELF, SleighModel.HALF_W * 2 - 0.1], [BENCH_DOTO, 0.36]]:
+		var x: float = (s[0] as Vector2).x
+		var top: float = (s[0] as Vector2).y
+		var w: float = s[1]
+		Shapes.put(benches, Shapes.rounded_box(0.24, 0.07, w), velvet, Vector3(x, top - 0.035, 0))
+		Shapes.put(benches, Shapes.box(0.22, 0.04, w - 0.02), wood, Vector3(x, top - 0.09, 0))
+		for z: float in [-1.0, 1.0]:
+			Shapes.put(benches, Shapes.box(0.18, top - 0.1 - floor_y, 0.05), wood, Vector3(x, (top - 0.1 + floor_y) / 2, z * (w / 2 - 0.06)))
+	Shapes.cast_shadows(benches)
+	benches.visible = false
+	sleigh.add_child(benches)
+
+
+## 요정이 의자에 앉는 자리(나란히)
+func _elf_seat(i: int) -> Vector3:
+	var n: int = ch.elves.size()
+	return SEAT_ELF + Vector3(0, 0, lerpf(-0.3, 0.3, float(i) / (n - 1)) if n > 1 else 0.0)
+
+
 ## 썰매 모형 크기(모형 단위): 앞코 x, 바닥 y
 func _measure_sleigh() -> void:
 	var model: Node3D = sleigh.get_child(0) as Node3D
@@ -264,6 +295,8 @@ func _measure_sleigh() -> void:
 	var hi: float = -INF
 	for n: Node in model.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi.mesh == null:
+			continue  # StaticBatch가 합친 조각(합친 덩어리로 잰다)
 		var xf: Transform3D = Mittens.rel(mi, model)
 		var ab: AABB = mi.mesh.get_aabb()
 		for c: int in 8:
@@ -506,8 +539,11 @@ func _flight(dt: float) -> void:
 	_ride(santa, SEAT_SANTA)
 	santa.call("look", 0.15 * gust_k)
 	santa.call("animate", _at(), false, {})
-	# 요정들: 선물 상자 위에 서서 선물을 안고 마을을 내려다본다 → 눈보라에 움찔 → 떨어질 때 매달린다
+	# 요정들: 긴 의자에 나란히 걸터앉아 선물을 안고 마을을 내려다본다 → 눈보라에 움찔 → 떨어질 때 선물을 안고 움츠린다
+	benches.visible = true
 	var n: int = ch.elves.size()
+	var brace: float = maxf(0.35 * gust_k, _ease(Prologue.seg(t, [float(F["dive"][0]) - 0.2, float(F["dive"][0]) + 0.5])))
+	var lean: float = clampf(-roll * 0.6, -0.3, 0.3)  # 썰매가 기울면 윗몸은 반대로 버틴다
 	var gift_ids: Array = []
 	for g: Dictionary in ch.D0["SORT_GIFTS"]:
 		gift_ids.append(g["id"])
@@ -516,15 +552,14 @@ func _flight(dt: float) -> void:
 	ch.crate.visible = false
 	for i: int in n:
 		var e: LittleElfView = ch.elves[i]
-		var z: float = -0.42 + 0.84 * i / (n - 1) if n > 1 else 0.0
 		e.visible = true
-		_ride(e, Vector3(SEAT_ELF_X, SEAT_FLOOR, z), -0.35 - 0.3 * (z + 0.42))
-		e.look(0.55 if t < float(F["gust"][0]) else 0.1)
+		_ride(e, _elf_seat(i))
+		# 서로 다른 때에 좌우를 둘러본다
+		var gaze: float = sin(t * 0.9 + i * 2.1) * 0.5 * (1.0 - gust_k)
+		e.look(0.25 * (1.0 - gust_k))
 		if t >= float(F["gust"][0]) and _once("startled%d" % i):
 			e.act("HitRecieve", {"once": true})
-		if t >= float(F["dive"][0]) and _once("cling%d" % i):
-			e.act("HitRecieve")
-		e.animate(_at(), false, {"carry": "light", "act": 0.0, "tired": false})
+		e.animate(_at(), false, {"carry": "light", "sit": 1.0, "lean": lean, "turn": gaze, "brace": brace})
 		if i < gift_ids.size():
 			var gv: Node3D = ch.gifts[gift_ids[i]]["v"]
 			gv.visible = true
@@ -533,11 +568,10 @@ func _flight(dt: float) -> void:
 	var doto: Node3D = ch.doto
 	doto.visible = true
 	var look_back: float = _ease(Prologue.seg(t, [float(F["bolt"]), float(F["bolt"]) + 0.5]))
-	_ride(doto, SEAT_DOTO, -2.2 * look_back)
+	_ride(doto, SEAT_DOTO, -0.5 * look_back)
 	doto.call("look", 0.35 * look_back)
-	if t >= float(F["bolt"]) and _once("alarm"):
-		_act(doto, "HitRecieve", {"once": true})
-	doto.call("animate", _at(), false, {})
+	_act(doto, "")
+	doto.call("animate", _at(), false, {"sit": 1.0, "lean": lean, "turn": lerpf(sin(t * 0.7) * 0.25, -1.7, look_back), "brace": brace * (1.0 - 0.5 * look_back)})
 	# 나사: 남쪽 날 가운데에서 튀어 나가 뒤로 떨어진다(반짝), 그 뒤로 그 날이 덜컹거린다
 	if t >= float(F["bolt"]):
 		if not bolt_out:
@@ -571,8 +605,8 @@ func _flight(dt: float) -> void:
 	elif t < float(F["ride"][1]):
 		# 썰매 옆(바깥쪽)에서: 앞코 너머 루돌프 둘까지, 아래로 마을. 조금씩 앞으로 밀며
 		var k: float = _ease(_seg(F["ride"]))
-		cam_pos = yf.call(2.1 - 0.6 * k, 2.2, -5.6)
-		cam_tgt = yf.call(1.7, 0.5, 0.2)
+		cam_pos = yf.call(2.2 - 0.7 * k, 2.9 - 0.2 * k, -5.0 + 0.5 * k)
+		cam_tgt = yf.call(1.6 - 0.4 * k, 0.65 + 0.2 * k, 0.2)
 		fov = 42.0
 	elif t < float(F["gust"][1]):
 		# 눈보라: 마을 쪽 썰매 날 가까이 낮게(나사가 튀어 나가는 것이 보이게), 흔들린다
@@ -615,6 +649,7 @@ func _end_flight() -> void:
 func _lay_down() -> void:
 	laid_down = true
 	sleigh.visible = true
+	benches.visible = false
 	sleigh.transform = _sleigh_end()
 	_restore_gifts()
 	var ps: Array = ch.sort["sewing"]["players"]
@@ -624,7 +659,7 @@ func _lay_down() -> void:
 		# 사진기(남동쪽) 쪽으로 조금씩 돌아 쓰러져 있다
 		_place(e, ps[i]["x"], 0.0, ps[i]["z"], 0.35 + (0.4 if i % 2 == 1 else -0.35))
 		e.look(0.0)
-		e.act("Death", {"once": true, "speed": 3.0})
+		e.act("GetUp", {"once": true, "speed": 0.0})  # 일어나기의 첫 자세로 멈춰 있는다
 	var ch0: Dictionary = ch.D0["CH0"]
 	ch.santa.visible = true
 	_place(ch.santa, ch0["santaHold"]["x"], 0.0, ch0["santaHold"]["z"], ch0["santaHold"]["facing"])
@@ -714,6 +749,7 @@ func _crash(dt: float) -> void:
 	var impact: float = C["impact"]
 	var on: bool = t >= float(C["sleigh"][0]) and t < impact + 0.3
 	sleigh.visible = on
+	benches.visible = on
 	ch.santa.visible = on
 	ch.doto.visible = on
 	for e: LittleElfView in ch.elves:
@@ -726,17 +762,13 @@ func _crash(dt: float) -> void:
 		_act(ch.santa, "Sit")
 		_ride(ch.santa, SEAT_SANTA)
 		ch.santa.call("animate", _at(), false, {})
-		var n: int = ch.elves.size()
-		for i: int in n:
+		for i: int in ch.elves.size():
 			var e: LittleElfView = ch.elves[i]
-			var z: float = -0.42 + 0.84 * i / (n - 1) if n > 1 else 0.0
-			_ride(e, Vector3(SEAT_ELF_X, SEAT_FLOOR, z), -0.2)
-			if _once("groundCling%d" % i):
-				e.act("HitRecieve")
-			e.animate(_at(), false)
+			_ride(e, _elf_seat(i))
+			e.animate(_at(), false, {"sit": 1.0, "brace": 1.0, "grip": 1.0})
 		_ride(ch.doto, SEAT_DOTO)
-		_act(ch.doto, "HitRecieve")
-		ch.doto.call("animate", _at(), false, {})
+		_act(ch.doto, "")
+		ch.doto.call("animate", _at(), false, {"sit": 1.0, "brace": 1.0})
 	# 루돌프: 썰매를 끌고 낮게 → 부딪히는 순간 빛 줄기가 반짝 흩어지며 끊어져 화면을 가로질러 달아난다
 	if on and t < impact:
 		_pull(dt)
@@ -798,17 +830,15 @@ func _aftermath(dt: float) -> void:
 	var tags0: float = C["tags"][0]
 	for i: int in ch.elves.size():
 		var e: LittleElfView = ch.elves[i]
-		var rise: float = up0 + i * 0.7
+		var rise: float = up0 - 0.25 + i * 0.4
 		var lie: float = 0.35 + (0.4 if i % 2 == 1 else -0.35)
 		var yaw: float = lie
 		if t >= rise:
 			if _once("rose%d" % i):
-				if not e.act("GetUp", {"once": true}):
-					e.act("", {"fade": 1.1})
+				e.act("GetUp", {"once": true})
 				ch.sfx.play("step")
-			var u: float = Prologue.seg(t, [rise + 0.9, up1 + 0.6])
-			yaw = lie + sin(u * TAU) * 0.7 * (1.0 - u) + (float(ps[i]["facing"]) - lie) * _ease(Prologue.seg(t, [up1 + 0.4, tags0 + 0.6]))
-			e.look(0.25 * sin(minf(1.0, (t - rise) / 0.9) * PI))
+			# 다 일어선 뒤에야 놀이 시작 방향으로 돌아선다(일어나는 동안은 발을 딛고 그대로)
+			yaw = lie + (float(ps[i]["facing"]) - lie) * _ease(Prologue.seg(t, [rise + LittleElfView.GETUP_SEC, tags0 + 0.9]))
 		e.rotation = Vector3(0, yaw, 0)
 		e.animate(_at(), false)
 	# 산타: 다 일어나면 손을 흔든다(무사해요)
@@ -874,6 +904,7 @@ func finish() -> void:
 	running = false
 	t = float(P["end"])
 	sleigh.visible = true
+	benches.visible = false
 	sleigh.transform = sleigh_xf0
 	if pile:
 		pile.visible = true

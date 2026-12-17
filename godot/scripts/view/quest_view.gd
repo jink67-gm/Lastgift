@@ -48,6 +48,10 @@ func _init() -> void:
 	visible = false
 
 
+var _last: Dictionary = {}
+var _last_flash: float = 0.0
+
+
 func _label(size: int, c: Color, weight: int) -> Label:
 	var l: Label = Label.new()
 	l.add_theme_font_override("font", Fonts.ui(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"], weight))
@@ -65,6 +69,11 @@ func show_quest(q: Dictionary) -> void:
 	if q.is_empty() or (q.get("steps", []) as Array).is_empty():
 		return
 	_shown_at = _clock
+	# 달라진 것이 없으면 글자를 다시 짜지 않는다(매 프레임 부른다)
+	if q == _last and _flash == _last_flash:
+		return
+	_last = q
+	_last_flash = _flash
 	var steps: Array = q["steps"]
 	var w: Dictionary = Quests.window(steps)
 	var done: int = steps.filter(func(s: Dictionary) -> bool: return s["done"]).size()

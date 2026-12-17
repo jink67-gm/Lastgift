@@ -23,16 +23,18 @@ const CARRY_LOWER: float = 0.45
 const CARRY_AHEAD: float = 0.07
 const PROCS: Array[String] = [
 	"Wave", "Interact", "HitRecieve", "Death", "GetUp", "Sling", "Climb", "ClimbOut", "Push", "Unlock", "Dig",
-	"ShovelReady", "HandDig", "ShakePole", "MakeSnowball", "Cast",
+	"ShovelReady", "HandDig", "ShakePole", "Cast", "Scoop", "Pack", "WindUp", "Pitch",
 ]
 ## 열쇠 자세로 만드는 동작(화면이 몸 위치·높이를 같은 박자로 옮긴다)
-const KEYED: Array[String] = ["Climb", "ClimbOut", "Push", "Unlock", "Dig", "ShovelReady", "HandDig", "ShakePole", "MakeSnowball", "Cast"]
+const KEYED: Array[String] = ["Climb", "ClimbOut", "Push", "Unlock", "Dig", "ShovelReady", "HandDig", "ShakePole", "Cast", "Scoop", "Pack", "WindUp", "Pitch"]
 ## 자루 메기 걸리는 시간(초)
 const SLING_SEC: float = 1.2
 ## 등에 멘 자루: 자루 목을 오른쪽 어깨에 걸치고 몸통은 등 뒤로(요정 크기 1 기준, 요정 오른쪽 = -x)
 const PACK: Dictionary = {"shoulder": Vector3(-0.13, 0.2, -0.02), "dir": Vector3(-0.12, 0.72, 0.62), "neck": 0.8, "scale": 0.6}
 ## 일어나기 걸리는 시간(초)
-const GETUP_SEC: float = 1.6
+const GETUP_SEC: float = 2.7
+## 일어나기에서 자리에 맞춰 굽히는 팔다리: [위 마디, 아래 마디, 끝]
+const LIMBS: Array = [["thl", "shl", "fol"], ["thr", "shr", "for"], ["ul", "fl", "gl"], ["ur", "fr", "gr"]]
 const CLIP_OF_GAIT: Dictionary = {"idle": &"Idle", "walk": &"Walk", "carry": &"Carry", "carryWalk": &"CarryWalk"}
 
 ## 팀 모습(웹판 ELF_LOOKS[slot]: hat·pattern·accent)
@@ -50,7 +52,8 @@ var _walk_w: float = 0.0
 var _gait_ph: float = 0.0
 var _shown_yaw: float = NAN
 var _last_pos: Vector3 = Vector3(NAN, 0, 0)
-var _getup_keys: Array[Dictionary] = []
+## 일어나기: 다리 길이·서 있을 때 각도(옆에서 본 z-y 평면, 발을 땅에 고정해 푸는 데 쓴다)
+var _leg: Dictionary = {}
 var _crouch_w: float = 0.0
 var _pack: Node3D = null
 var _pack_tie: Node3D = null
@@ -66,6 +69,8 @@ var _proc_w: float = 0.0
 var _proc_fade: float = 0.25
 var _proc_t: float = 0.0
 var _proc_once: bool = false
+## 화면이 진행(at)을 정해 주는 동작: 되풀이하지 않는다
+var _proc_at: bool = false
 var _proc_speed: float = 1.0
 var _last_proc: String = ""
 var _look_down: float = 0.0
@@ -85,6 +90,7 @@ func _ready() -> void:
 		"hips": bone("Hips"), "thl": bone("Thigh.L"), "thr": bone("Thigh.R"), "shl": bone("Shin.L"), "shr": bone("Shin.R"),
 		"spine": bone("Spine"), "head": bone("Head"), "ul": bone("UpperArm.L"), "ur": bone("UpperArm.R"),
 		"fl": bone("Forearm.L"), "fr": bone("Forearm.R"), "gl": bone("Grip.L"), "gr": bone("Grip.R"),
+		"fol": bone("Foot.L"), "for": bone("Foot.R"),
 	}
 	anim.play(&"Idle")
 	anim.advance(0.3)
@@ -94,7 +100,7 @@ func _ready() -> void:
 		if b >= 0:
 			_rest_q[b] = skeleton.get_bone_pose_rotation(b)
 	var touched: Array[int] = []
-	for k: String in ["ul", "ur", "fl", "fr", "spine", "head", "thl", "thr", "shl", "shr"]:
+	for k: String in ["ul", "ur", "fl", "fr", "spine", "head", "thl", "thr", "shl", "shr", "fol", "for"]:
 		touched.append(B[k])
 	keep_clean(touched)
 	# 키를 맞추고 발바닥을 원점에
@@ -111,13 +117,7 @@ func _ready() -> void:
 	else:
 		hip_v = Vector3(0, ELF_TOTAL_HEIGHT * 0.45, 0)
 	hip_h = hip_v.y
-	# 일어나기 열쇠 자세: 몸 기울기(rot, 뒤로 -)·엉덩이 자리(앞 +z)·허벅지(-: 앞으로)·정강이(+: 뒤로 접기)·허리·팔
-	_getup_keys = [
-		{"u": 0.0, "rot": -1.45, "hz": -0.99 * hip_h, "hy": 0.12 + 0.12 * hip_h, "thigh": 0.0, "shin": 0.0, "spine": 0.0, "armX": 0.0, "armZ": 0.9},
-		{"u": 0.34, "rot": -0.08, "hz": -0.88 * hip_h, "hy": 0.16, "thigh": -1.45, "shin": 0.05, "spine": 0.3, "armX": -0.35, "armZ": 0.35},
-		{"u": 0.66, "rot": 0.3, "hz": -0.32 * hip_h, "hy": 0.48 * hip_h, "thigh": -1.75, "shin": 2.0, "spine": 0.35, "armX": -0.7, "armZ": 0.15},
-		{"u": 1.0, "rot": 0.0, "hz": 0.0, "hy": hip_h, "thigh": 0.0, "shin": 0.0, "spine": 0.0, "armX": 0.0, "armZ": 0.0},
-	]
+	_measure_legs()
 	add_shadow(0.3)
 
 
@@ -267,6 +267,7 @@ func act(clip: String, o: Dictionary = {}) -> bool:
 		_proc_fade = o.get("fade", 0.25)
 		_proc_once = o.get("once", false)
 		_proc_speed = o.get("speed", 1.0)
+		_proc_at = o.has("at")
 		return true
 	if not anim.has_animation(clip):
 		return false
@@ -422,8 +423,7 @@ func _body_pose(dt: float, moving: bool) -> void:
 	_proc_t += dt * _proc_speed
 	rig.rotation.x = 0.0
 	rig.rotation.z = 0.0
-	rig.position.y = base_y
-	rig.position.z = 0.0
+	rig.position = Vector3(0, base_y, 0)
 	var e: Vector3 = global_basis.get_rotation_quaternion().get_euler(EULER_ORDER_YXZ)
 	var root_yaw: float = e.y
 	if not is_finite(_shown_yaw) or dt == 0.0 or absf(e.x) > 0.3 or absf(e.z) > 0.3:
@@ -485,7 +485,7 @@ func _proc_pose(_dt: float) -> void:
 		_getup_pose()
 	elif kind in KEYED:
 		var dur: float = LittleElfPoses.KEYED_SEC.get(kind, LittleElfPoses.DIG_SEC)
-		var u: float = minf(1.0, _proc_t / dur)
+		var u: float = minf(1.0, _proc_t / dur) if _proc_once or _proc_at else LittleElfPoses.loop_u(kind, _proc_t / dur)
 		var k: Dictionary = LittleElfPoses.shovel_ready() if kind == "ShovelReady" else LittleElfPoses.sample(LittleElfPoses.keys_of(kind), u)
 		rig.rotation.x = k["lean"] * w
 		rig.position.y = base_y + k["hy"] * hip_h * w
@@ -533,34 +533,89 @@ static func _sm(u: float, a: float, b: float) -> float:
 	return x * x * (3.0 - 2.0 * x)
 
 
-## 일어나기: 뒤로 쓰러진 자세에서 상체를 일으켜 앉고 → 무릎을 당겨 쪼그려 앉고 → 선다. 엉덩이를 축으로
+## 팔다리 뼈 길이와 서 있을 때 발 방향을 잰다
+func _measure_legs() -> void:
+	for l: Array in LIMBS:
+		if B[l[0]] < 0 or B[l[1]] < 0 or B[l[2]] < 0:
+			_leg.clear()
+			return
+		_leg[l[0]] = [_at(B[l[0]]).distance_to(_at(B[l[1]])), _at(B[l[1]]).distance_to(_at(B[l[2]]))]
+	for f: String in ["fol", "for"]:
+		_leg[f] = _facing(B[f])
+
+
+## 뼈 자리·방향(인물 노드 기준)
+func _at(b: int) -> Vector3:
+	return to_local(bone_world(b))
+
+
+func _facing(b: int) -> Quaternion:
+	return global_basis.get_rotation_quaternion().inverse() * (skeleton.global_basis * skeleton.get_bone_global_pose(b).basis).get_rotation_quaternion()
+
+
+## 뼈를 인물 노드 기준 회전 q만큼 더 돌린다(k: 세기)
+func _swing(b: int, q: Quaternion, k: float = 1.0) -> void:
+	var angle: float = q.get_angle()
+	if angle > PI:
+		angle -= TAU
+	if absf(angle) < 1e-4:
+		return
+	_turn(b, rig.basis.get_rotation_quaternion().inverse() * q.get_axis(), angle * k)
+
+
+## 두 마디(root → mid → tip)를 target에 닿게 굽힌다. pole: 굽는 쪽(무릎·팔꿈치가 나갈 방향), k: 세기
+func _reach_to(l: Array, target: Vector3, pole: Vector3, k: float = 1.0) -> void:
+	if k < 0.005:
+		return
+	var root: Vector3 = _at(B[l[0]])
+	var l1: float = _leg[l[0]][0]
+	var l2: float = _leg[l[0]][1]
+	var d: Vector3 = target - root
+	var dist: float = clampf(d.length(), absf(l1 - l2) + 1e-3, (l1 + l2) * 0.998)
+	var dir: Vector3 = d.normalized()
+	var along: float = (l1 * l1 + dist * dist - l2 * l2) / (2.0 * dist)
+	var out: Vector3 = (pole - dir * pole.dot(dir)).normalized()
+	var mid: Vector3 = root + dir * along + out * sqrt(maxf(0.0, l1 * l1 - along * along))
+	_swing(B[l[0]], Quaternion((_at(B[l[1]]) - root).normalized(), (mid - root).normalized()), k)
+	var elbow: Vector3 = _at(B[l[1]])
+	var goal: Vector3 = root + dir * dist
+	_swing(B[l[1]], Quaternion((_at(B[l[2]]) - elbow).normalized(), (goal - elbow).normalized()), k)
+
+
+## 일어나기: 모로 굴러 옆으로 손을 짚고 → 윗몸을 밀어 올려 앉고 → 짚은 손에 기대 허리를 돌리며 한쪽 무릎을 꿇고 → 일어선다.
+## 열쇠 자세(LittleElfPoses.GETUP_ROWS)에는 엉덩이·두 발·두 손의 자리만 있고, 무릎과 팔꿈치는 거기에 맞춘다
 func _getup_pose() -> void:
 	var u: float = minf(1.0, _proc_t / GETUP_SEC)
-	var i: int = 0
-	while i < _getup_keys.size() - 2 and u > float(_getup_keys[i + 1]["u"]):
-		i += 1
-	var a0: Dictionary = _getup_keys[i]
-	var a1: Dictionary = _getup_keys[i + 1]
-	var f0: float = (u - float(a0["u"])) / (float(a1["u"]) - float(a0["u"]))
-	var f: float = f0 * f0 * (3.0 - 2.0 * f0)
-	var lerp_k: Callable = func(k: String) -> float: return float(a0[k]) + (float(a1[k]) - float(a0[k])) * f
-	var rot: float = lerp_k.call("rot")
-	rig.rotation.x = rot
-	# 엉덩이가 (0, hy, hz)에 오도록 모델 원점을 옮긴다
-	var hip: Vector3 = Basis(AX_X, rot) * hip_v
-	rig.position = Vector3(0, base_y + lerp_k.call("hy") - hip.y, hip_v.z + lerp_k.call("hz") - hip.z)
-	_turn(B["thl"], AX_X, lerp_k.call("thigh"))
-	_turn(B["thr"], AX_X, lerp_k.call("thigh"))
-	_turn(B["shl"], AX_X, lerp_k.call("shin"))
-	_turn(B["shr"], AX_X, lerp_k.call("shin"))
-	_turn(B["spine"], AX_X, lerp_k.call("spine"))
-	_turn(B["ul"], AX_X, lerp_k.call("armX"))
-	_turn(B["ur"], AX_X, lerp_k.call("armX"))
-	_turn(B["ul"], AX_Z, lerp_k.call("armZ"))
-	_turn(B["ur"], AX_Z, -lerp_k.call("armZ"))
+	var k: Dictionary = LittleElfPoses.getup(u)
+	var m: float = -1.0 if slot % 2 == 1 else 1.0  # 홀수 요정은 오른쪽으로 짚는다
+	var body: Basis = Basis(AX_Z, -k["tilt"] * m) * Basis(AX_X, k["pitch"]) * Basis(AX_Y, k["roll"] * m)
+	rig.rotation = body.get_euler(EULER_ORDER_XYZ)
+	# 엉덩이가 정한 자리에 오도록 모델 원점을 옮긴다
+	rig.position = _spot(k, "h", m) - body * hip_v
+	_turn(B["spine"], AX_X, k["spine"])
+	_turn(B["spine"], AX_Y, k["twist"] * m)
+	_turn(B["head"], AX_X, k["head"])
+	_turn(B["head"], AX_Y, k["headY"] * m)
+	if not _leg.is_empty():
+		var front: Vector3 = body.z
+		for n: Array in [["n", "l" if m > 0.0 else "r", 1.0], ["f", "r" if m > 0.0 else "l", -1.0]]:
+			var s: String = n[1]
+			_reach_to(["th" + s, "sh" + s, "fo" + s] if s == "l" else ["thr", "shr", "for"], _spot(k, n[0], m), front + Vector3.UP * 0.35)
+			# 발바닥: 몸이 돌아간 쪽을 조금 따라간다
+			var foot: int = B["fol" if s == "l" else "for"]
+			var want: Quaternion = Quaternion(AX_Y, k["roll"] * m * 0.5) * Quaternion(AX_X, k[n[0] + "p"]) * (_leg["fol" if s == "l" else "for"] as Quaternion)
+			_swing(foot, want * _facing(foot).inverse())
+			# 손: 팔꿈치는 바깥 뒤로
+			var h: String = "a" if n[0] == "n" else "b"
+			_reach_to(["u" + s, "f" + s, "g" + s], _spot(k, h, m), body * Vector3(0.7 * m * float(n[2]), 0.0, -1.0), k[h + "w"])
 	if _proc_once and u >= 1.0:
 		_proc = ""
 		_proc_w = 0.0
+
+
+## 열쇠 자세의 자리(엉덩이 높이 배수)를 인물 노드 기준으로
+func _spot(k: Dictionary, what: String, m: float) -> Vector3:
+	return Vector3(float(k[what + "x"]) * m, float(k[what + "y"]), k[what + "z"]) * hip_h + Vector3(0, base_y, 0)
 
 
 ## 가벼운 선물 들기·집기·지쳐 손 털기·앉기·고개 숙이기
@@ -598,9 +653,37 @@ func _hold_and_extras(dt: float, time_sec: float, moving: bool, pose: Dictionary
 		_turn(B["shr"], AX_X, 1.7 * c)
 		_turn(B["spine"], AX_X, 0.45 * c)
 		_turn(B["head"], AX_X, -0.3 * c)
+	_ride_pose(time_sec, pose)
 	# 고개 숙이기(0 = 앞, 1 = 발밑)
 	if _look_down > 0.001:
 		_turn(B["head"], AX_X, 0.75 * _look_down)
+
+
+## 썰매 의자에 걸터앉기. 엉덩이가 인물 원점에 온다. pose: {sit 0~1, lean 옆으로 기울기(+ = 제 왼쪽이 위로), turn 고개 돌리기, brace 움츠려 버티기 0~1, grip 의자 잡기 0~1}
+func _ride_pose(time_sec: float, pose: Dictionary) -> void:
+	var k: float = pose.get("sit", 0.0)
+	shadow.visible = k < 0.5
+	if k <= 0.001:
+		return
+	var brace: float = pose.get("brace", 0.0)
+	rig.position.y -= hip_h * k
+	# 발이 바닥에 닿지 않아 정강이를 번갈아 흔든다(버틸 때는 발을 모아 당긴다)
+	var swing: float = sin(time_sec * 2.6 + slot * 1.7) * 0.2 * (1.0 - brace)
+	_turn(B["thl"], AX_X, (-1.4 - 0.2 * brace) * k)
+	_turn(B["thr"], AX_X, (-1.4 - 0.2 * brace) * k)
+	_turn(B["shl"], AX_X, (1.2 + 0.35 * brace + swing) * k)
+	_turn(B["shr"], AX_X, (1.2 + 0.35 * brace - swing) * k)
+	var lean: float = pose.get("lean", 0.0)
+	_turn(B["spine"], AX_X, (0.04 + 0.4 * brace) * k)
+	_turn(B["spine"], AX_Z, lean * k)
+	_turn(B["head"], AX_Z, -0.4 * lean * k)
+	_turn(B["head"], AX_X, -0.2 * brace * k)
+	_turn(B["head"], AX_Y, float(pose.get("turn", 0.0)) * k)
+	# 두 손으로 엉덩이 옆 의자 끝을 잡는다
+	var grip: float = pose.get("grip", 0.0)
+	if grip > 0.001 and not _leg.is_empty():
+		for s: Array in [["ul", "fl", "gl", 1.0], ["ur", "fr", "gr", -1.0]]:
+			_reach_to(s, Vector3(0.2 * float(s[3]), -0.03, 0.06), Vector3(0.8 * float(s[3]), 0.0, -1.0), grip * k)
 
 
 ## 등에 멘 자루: 자루 목을 오른쪽 어깨에 걸치고(오른손으로 잡음) 몸통은 등 뒤로. 걸을 때 조금 출렁.

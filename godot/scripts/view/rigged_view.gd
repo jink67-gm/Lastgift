@@ -34,6 +34,9 @@ const IDLE_CLIP: String = "Idle_Neutral"
 const ARMS: Dictionary = {"none": [0.0, 0.0], "light": [0.6, 1.0], "grip": [0.45, 0.25], "heavy": [0.7, 0.35]}
 ## 벌림 각 → 두 손목 사이(요정 크기 1, 위 자세에서 잰 값)
 const SPREAD: Array = [[-0.6, 0.186], [-0.4, 0.219], [-0.2, 0.258], [0.0, 0.303], [0.2, 0.351], [0.4, 0.403]]
+## 앉을 때 허벅지·정강이 길이 배수
+const SIT_THIGH: float = 1.5
+const SIT_SHIN: float = 0.72
 ## 들고 있을 때 몸통 흔들림을 덜어 내는 정도
 const STEADY: float = 0.8
 
@@ -63,6 +66,9 @@ var _last: float = -1.0
 var _gait: String = "idle"
 var _override: StringName = &""
 var _look_down: float = 0.0
+## 앉기: [허벅지, 정강이, 발, 서 있을 때 정강이 기준 발 자리, 정강이 길이]. 이 모델의 발 뼈는 다리에 매달려 있지 않아 따로 옮긴다
+var _legs: Array = []
+var _hip_h: float = 0.0
 
 
 func _ready() -> void:
@@ -93,6 +99,10 @@ func _ready() -> void:
 			_arm_bones.append(b)
 	var clean: Array[int] = _arm_bones.duplicate()
 	clean.append(_head)
+	# 앉기가 옮기는 뼈들(동작에 줄이 없으면 앉은 값이 쌓인다)
+	for n: String in ["Torso", "UpperLegL", "UpperLegR", "LowerLegL", "LowerLegR", "FootL", "FootR"]:
+		if bone(n) >= 0:
+			clean.append(bone(n))
 	keep_clean(clean)
 	_play(StringName(PREFIX + IDLE_CLIP), 0.0)
 	step_animation(0.5)
@@ -108,6 +118,12 @@ func _ready() -> void:
 		_rest.append(skeleton.get_bone_pose_rotation(b))
 	if _chest >= 0:
 		_chest_rest = _view_rot(_chest)
+	for side: String in ["L", "R"]:
+		var l: Array = [bone("UpperLeg" + side), bone("LowerLeg" + side), bone("Foot" + side)]
+		if l.min() >= 0:
+			_legs.append(l + [skeleton.get_bone_global_pose(l[1]).affine_inverse() * skeleton.get_bone_global_pose(l[2]),
+				skeleton.get_bone_global_pose(l[1]).origin.distance_to(skeleton.get_bone_global_pose(l[2]).origin)])
+			_hip_h = _bone_x(l[0]).origin.y
 
 
 func _scale_bone(n: String, s: Vector3) -> void:
@@ -356,3 +372,50 @@ func animate(time_sec: float, moving: bool, pose: Dictionary = {}) -> void:
 		turn_world(_head, global_basis.get_rotation_quaternion() * AX_X, _look_down * 0.75)
 	# 집을 때 살짝 웅크린다, 무거운 짐을 들면 몸이 조금 낮아진다
 	rig.position.y = base_y - reach * 0.09 - (0.03 if carry == "heavy" else 0.0)
+	_ride_pose(time_sec, pose)
+
+
+## 뼈를 뼈대 기준 자리로 옮긴다(회전·크기는 그대로)
+func _put_bone(b: int, at: Vector3) -> void:
+	var par: int = skeleton.get_bone_parent(b)
+	skeleton.set_bone_pose_position(b, skeleton.get_bone_global_pose(par).affine_inverse() * at if par >= 0 else at)
+
+
+## 썰매 의자에 걸터앉기. 엉덩이가 인물 원점에 온다. pose: {sit 0~1, lean 옆으로 기울기, turn 몸통·고개 돌리기, brace 움츠려 버티기 0~1}
+func _ride_pose(time_sec: float, pose: Dictionary) -> void:
+	var k: float = pose.get("sit", 0.0)
+	shadow.visible = k < 0.5
+	if k <= 0.001 or _legs.is_empty():
+		return
+	rig.position.y -= _hip_h * k
+	var q: Quaternion = global_basis.get_rotation_quaternion()
+	var brace: float = pose.get("brace", 0.0)
+	var lean: float = pose.get("lean", 0.0)
+	var turn: float = pose.get("turn", 0.0)
+	var swing: float = sin(time_sec * 2.2) * 0.14 * (1.0 - brace)
+	for i: int in _legs.size():
+		var l: Array = _legs[i]
+		turn_world(l[0], q * AX_X, -1.4 * k)
+		# 다리 뼈 비율(허벅지 짧고 정강이 김)대로 굽히면 정강이가 늘어나 보인다 → 무릎은 앞으로, 발은 당겨 둘을 비슷하게
+		var hip: Vector3 = skeleton.get_bone_global_pose(l[0]).origin
+		var knee: Vector3 = skeleton.get_bone_global_pose(l[1]).origin
+		_put_bone(l[1], hip + (knee - hip) * lerpf(1.0, SIT_THIGH, k))
+		turn_world(l[1], q * AX_X, (1.15 + 0.3 * brace + (swing if i == 0 else -swing)) * k)
+		var rel: Transform3D = l[3]
+		var shin: Transform3D = skeleton.get_bone_global_pose(l[1])
+		# 길이는 잰 값으로(허벅지 뼈 크기가 축마다 달라, 그대로 쓰면 굽힌 각에 따라 길이가 변한다)
+		_put_bone(l[2], shin.origin + (shin.basis * rel.origin).normalized() * float(l[4]) * lerpf(1.0, SIT_SHIN, k))
+		var par: int = skeleton.get_bone_parent(l[2])
+		var up: Quaternion = skeleton.get_bone_global_pose(par).basis.get_rotation_quaternion() if par >= 0 else Quaternion.IDENTITY
+		skeleton.set_bone_pose_rotation(l[2], up.inverse() * (shin.basis * rel.basis).get_rotation_quaternion())
+	var torso: int = bone("Torso")
+	turn_world(torso, q * AX_X, 0.35 * brace * k)
+	turn_world(torso, q * AX_Z, lean * k)
+	turn_world(torso, q * AX_Y, turn * 0.5 * k)
+	turn_world(_head, q * AX_Y, turn * 0.5 * k)
+	# 손: 무릎 위에 얹는다(몸통이 돌아간 쪽을 기준으로)
+	var side: Vector3 = q * (Quaternion(AX_Y, turn * 0.5 * k) * AX_X)
+	for b: int in [_ul, _ur]:
+		turn_world(b, side, -0.1 * k)
+	for b: int in [_ll, _lr]:
+		turn_world(b, side, -0.85 * k)

@@ -114,6 +114,7 @@ func _ready() -> void:
 	end_cam.near = 0.1
 	end_cam.far = 700.0
 	add_child(end_cam)
+	StaticBatch.create(place)
 	fader = OcclusionFader.create(self)
 	colliders_view = ColliderView.build(Chapter3.ELF_COLLIDERS)
 	colliders_view.visible = false

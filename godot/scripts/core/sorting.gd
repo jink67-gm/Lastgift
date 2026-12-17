@@ -538,9 +538,11 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 		elif kind == "sewing":
 			sew_inputs[pid] = JS.with_(sew_inputs[pid], {"actionDown": true})
 
-	# 루돌프를 이끄는 요정은 루돌프 걸음에 맞춰 천천히 걷는다
+	# 루돌프를 이끄는 요정은 조금 천천히 걷는다(두 마리를 이끌어도 한 번만)
+	var led: Array = []
 	for rd: Dictionary in s["rudolphs"]:
-		if rd["mode"] == "follow" and rd["leader"] != null and sew_inputs.has(rd["leader"]):
+		if rd["mode"] == "follow" and rd["leader"] != null and sew_inputs.has(rd["leader"]) and not led.has(rd["leader"]):
+			led.append(rd["leader"])
 			var li: Dictionary = sew_inputs[rd["leader"]]
 			var k: float = float(RUDOLPH_FOLLOW["lead"]) / Sewing.FREE_SPEED
 			sew_inputs[rd["leader"]] = JS.with_(li, {"move": {"x": float(li["move"]["x"]) * k, "y": float(li["move"]["y"]) * k}})
@@ -575,12 +577,12 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 		items.append(JS.with_(i, {"x": p["x"], "z": p["z"]}) if not p.is_empty() else i)
 	s = JS.with_(s, {"items": items})
 	s = _update_ball(s, dt, fx)
-	s = _update_rudolphs(s, inputs, dt, fx)
+	s = _update_rudolphs(s, dt, fx)
 	return {"state": _check_complete(s, fx), "events": fx}
 
 
-## 루돌프: 이끄는 요정이 누르고 있는 동안만, 그 요정이 지나온 자리를 따라 천천히 걷는다
-static func _update_rudolphs(s: Dictionary, inputs: Dictionary, dt: float, fx: Array) -> Dictionary:
+## 루돌프: 한 번 달래면 이어진 채로 그 요정이 지나온 자리를 따라 걷는다. lose m보다 멀어지면 끊어져 그 자리에 선다
+static func _update_rudolphs(s: Dictionary, dt: float, fx: Array) -> Dictionary:
 	var any: bool = false
 	for r: Dictionary in s["rudolphs"]:
 		if r["mode"] == "follow":
@@ -595,8 +597,7 @@ static func _update_rudolphs(s: Dictionary, inputs: Dictionary, dt: float, fx: A
 			out.append(r)
 			continue
 		var p: Dictionary = JS.find_by(s["sewing"]["players"], "id", r["leader"])
-		var inp: Dictionary = inputs.get(p.get("id", ""), {}) if not p.is_empty() else {}
-		if p.is_empty() or not p["connected"] or not inp.get("actionHeld", false) or XZ.dist(r, p) > float(f["lose"]):
+		if p.is_empty() or not p["connected"] or XZ.dist(r, p) > float(f["lose"]):
 			var far: bool = not p.is_empty() and XZ.dist(r, p) > float(f["lose"])
 			var mx: float = (float(r["x"]) + float(p["x"])) / 2.0 if not p.is_empty() else float(r["x"])
 			var mz: float = (float(r["z"]) + float(p["z"])) / 2.0 if not p.is_empty() else float(r["z"])

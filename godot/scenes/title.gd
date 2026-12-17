@@ -44,6 +44,7 @@ func _ready() -> void:
 		var o: Node = plaza.find_child(n, true, false)
 		if o:
 			(o as Node3D).visible = false
+	StaticBatch.create(plaza, PlazaView.MOVING)
 	var elf_scene: PackedScene = load("res://scenes/characters/little_elf.tscn")
 	for i: int in 4:
 		var e: LittleElfView = elf_scene.instantiate() as LittleElfView

@@ -19,6 +19,9 @@ var flake_scale: PackedFloat32Array = PackedFloat32Array()
 ## 눈송이마다 지금 그리는 크기(m)
 var size_m: PackedFloat32Array = PackedFloat32Array()
 var _count: int = 0
+var _want: float = 0.0
+## 눈송이 비율(느린 기기에서 Graphics가 줄인다)
+static var density: float = 1.0
 var _t: float = 0.0
 var _storm: float = 0.0
 ## 화면 세로 픽셀당 월드 길이(놀이 사진기 size / 화면 높이). update에서 받는다
@@ -84,9 +87,14 @@ func count() -> int:
 
 ## 보일 눈송이 수(0이면 끔)
 func set_count(n: float) -> void:
-	_count = clampi(int(round(n)), 0, MAX)
+	_want = n
+	_count = clampi(int(round(n * density)), 0, MAX)
 	multimesh.visible_instance_count = _count
 	visible = _count > 0
+
+
+func refresh() -> void:
+	set_count(_want)
 
 
 ## 눈보라(0~1): 눈송이가 커지고 바람에 옆으로 날린다

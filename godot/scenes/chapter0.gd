@@ -30,7 +30,9 @@ const SHAKE_SEC: float = 0.28
 const FROST: Color = Color("#6cc8ff")
 const GOLD: Color = Color("#ffc94a")
 const LEASH_RED: Color = Color("#ff5a4a")
-const MOTION_SEC: Dictionary = {"HandDig": 0.85, "ShakePole": 0.85, "MakeSnowball": 1.0, "Cast": 0.8}
+const MOTION_SEC: Dictionary = {"HandDig": 0.85, "ShakePole": 0.85, "Cast": 0.8, "Scoop": 0.6, "Pack": 0.9}
+## 빛줄기 없이 손으로 하는 동작
+const NO_LIGHT: Color = Color(1, 1, 1, 0)
 ## 끝 장면: 집어 들기 → 빛길 켜짐 → 빛을 따라 거리로
 const ENDING: Dictionary = {"walk": 1.3, "pick": 1.45, "trail": 2.0, "go": 2.9, "next": 7.2}
 ## 빛 세기(plaza_walk와 같은 실측 값)
@@ -98,6 +100,9 @@ var events: Array = []
 var shown: Dictionary = {}
 var gait: Dictionary = {}
 var motions: Dictionary = {}
+## 던지려고 팔을 젖힌 요정 → 젖히기 시작한 때 / 눈뭉치가 손을 떠날 때(그때까지 손에 보인다)
+var winding: Dictionary = {}
+var release_at: Dictionary = {}
 var act_at: Dictionary = {}
 var react: Dictionary = {}
 var slide_from: Dictionary = {}
@@ -145,6 +150,7 @@ func _ready() -> void:
 	camera.near = 0.1
 	camera.far = 300.0
 	add_child(camera)
+	StaticBatch.create(plaza, PlazaView.MOVING)
 	fader = OcclusionFader.create(self)
 	var walls: Array = (D0["CH0"] as Dictionary)["walls"]
 	colliders_view = ColliderView.build(walls)
@@ -469,13 +475,41 @@ func _nearest_snow(me: Dictionary) -> Dictionary:
 	return best
 
 
-## 요정 마법 동작: 손 동작 + 손끝에서 대상으로 빛줄기. hold: 꾹 누르는 동안(dur초에 걸쳐 천천히)
-func _motion(id: String, clip: String, face: Vector3, color: Color, gather: Variant = null, dur: float = NAN, hold: bool = false) -> void:
+## 요정 동작: 손 동작 + (color가 있으면) 손끝에서 대상으로 빛줄기. hold: 꾹 누르는 동안(dur초에 걸쳐 한 번)
+func _motion(id: String, clip: String, face: Vector3, color: Color, dur: float = NAN, hold: bool = false, u0: float = 0.0) -> void:
 	var i: int = _index_of(id)
 	var d: float = float(MOTION_SEC[clip]) if is_nan(dur) else dur
-	if i >= 0 and not elves[i].act(clip, {"once": true, "fade": 0.15, "speed": float(MOTION_SEC[clip]) / d}):
+	if i >= 0 and not elves[i].act(clip, {"once": true, "fade": 0.15, "speed": float(MOTION_SEC[clip]) / d, "at": u0}):
 		act_at[id] = elapsed
-	motions[id] = {"clip": clip, "at": elapsed, "dur": d, "hold": hold, "face": face, "color": color, "gather": gather}
+	# 이어서 되풀이하는 중이면 이미 대상을 보고 있다
+	var again: bool = hold and (motions.get(id, {}) as Dictionary).get("hold", false)
+	motions[id] = {"clip": clip, "at": elapsed - u0 * d, "dur": d, "hold": hold, "face": face, "color": color, "again": again}
+
+
+## 꾹 누르는 동안의 동작: 게이지가 한 번 찰 때마다 처음부터 다시 한다(게이지와 같은 박자)
+func _hold_motion(id: String, ch: Dictionary) -> void:
+	var sec: float = float(RD["RUDOLPH_FOLLOW"]["calm"]) if ch["kind"] == "calm" else float(D0["HOLD"]["sec"])
+	var u: float = clampf(float(ch["t"]) / sec, 0.0, 1.0)
+	match String(ch["kind"]):
+		"calm":
+			var s: Dictionary = rd_shown[ch["key"]]
+			_motion(id, "Cast", Vector3(s["x"], 1.5, s["z"]), GOLD, sec, true, u)
+		"dig":
+			var dig: Dictionary = D0["DIG"]
+			_motion(id, "HandDig", Vector3(dig["x"], 0.35, dig["z"]), FROST, sec, true, u)
+		"shake":
+			var top: Dictionary = D0["SHAKE"]["top"]
+			_motion(id, "ShakePole", Vector3(top["x"], top["y"], top["z"]), FROST, sec, true, u)
+		_:
+			var src: Dictionary = _nearest_snow(_pos(id))
+			_motion(id, "Scoop", Vector3(src["x"], 0.3, src["z"]), NO_LIGHT, sec, true, u)
+			_later(0.3, func() -> void:
+				if not (sort["charge"] as Dictionary).has(id):
+					return
+				var h: Array[Vector3] = elves[_index_of(id)].hands()
+				if not h.is_empty():
+					fx.puff((h[0].x + h[1].x) / 2.0, 0.15, (h[0].z + h[1].z) / 2.0, 8, 0.9)
+			)
 
 
 func _on_event(e: Dictionary) -> void:
@@ -523,23 +557,7 @@ func _play_event(e: Dictionary) -> void:
 	var t: String = e["type"]
 	var dig: Dictionary = D0["DIG"]
 	var shk: Dictionary = D0["SHAKE"]
-	var hold_sec: float = (D0["HOLD"] as Dictionary)["sec"]
-	if t == "charge":
-		var me: Dictionary = _pos(e["playerId"])
-		var src: Dictionary = _nearest_snow(me)
-		var ch: Dictionary = (sort["charge"] as Dictionary).get(e["playerId"], {})
-		var rd: Variant = ch.get("key") if e["kind"] == "calm" else null
-		if rd != null:
-			var s: Dictionary = rd_shown[rd]
-			_motion(e["playerId"], "Cast", Vector3(s["x"], 1.5, s["z"]), GOLD, null, float(RD["RUDOLPH_FOLLOW"]["calm"]), true)
-		elif e["kind"] == "dig":
-			_motion(e["playerId"], "HandDig", Vector3(dig["x"], 0.35, dig["z"]), FROST, null, hold_sec, true)
-		elif e["kind"] == "shake":
-			var top: Dictionary = shk["top"]
-			_motion(e["playerId"], "ShakePole", Vector3(top["x"], top["y"], top["z"]), FROST, null, hold_sec, true)
-		else:
-			_motion(e["playerId"], "Cast", Vector3(src["x"], 0.3, src["z"]), FROST, null, hold_sec, true)
-	elif t == "chargeStop":
+	if t == "chargeStop":
 		var mo: Dictionary = motions.get(e["playerId"], {})
 		if mo.get("hold", false):
 			motions.erase(e["playerId"])
@@ -573,10 +591,8 @@ func _play_event(e: Dictionary) -> void:
 	elif t == "snowball":
 		var me: Dictionary = _pos(e["playerId"])
 		var src: Dictionary = _nearest_snow(me)
-		# 눈가루가 빙글빙글 떠올라 요정 앞 한 점에 모여 눈뭉치가 되고, 손으로 둥실 날아온다
-		var g: Vector3 = Vector3(float(me["x"]) + (float(src["x"]) - float(me["x"])) * 0.45, 1.0 * ELF_SCALE, float(me["z"]) + (float(src["z"]) - float(me["z"])) * 0.45)
-		_motion(e["playerId"], "MakeSnowball", Vector3(src["x"], 0.3, src["z"]), FROST, g)
-		_later(0.05, func() -> void: fx.gather(src, func() -> Vector3: return g, 0.4, 18))
+		# 퍼 올린 눈을 들고 일어나 두 손으로 꾹꾹 뭉친다
+		_motion(e["playerId"], "Pack", Vector3(src["x"], 0.3, src["z"]), NO_LIGHT)
 	elif t == "throw":
 		_throw(e)
 	elif t == "calm":
@@ -602,7 +618,6 @@ func _play_event(e: Dictionary) -> void:
 
 
 func _throw(e: Dictionary) -> void:
-	act_at[e["playerId"]] = elapsed
 	var tg: Variant = e["target"]
 	var y: float = 0.06
 	if tg == "tree":
@@ -617,12 +632,27 @@ func _throw(e: Dictionary) -> void:
 		y = 0.8
 	elif tg != null:
 		y = 0.9 * ELF_SCALE
-	# 오른손에서 떠난다(손 뼈가 없으면 어깨 높이). 세게 던질수록 빠르다
-	var i: int = _index_of(e["playerId"])
+	# 젖힌 팔을 앞으로 뿌리고(톡 눌렀으면 짧게 젖혔다가), 팔이 앞으로 나온 순간 오른손에서 떠난다
+	var id: String = e["playerId"]
+	var i: int = _index_of(id)
+	var cocked: float = LittleElfPoses.PITCH_COCKED
+	var u0: float = cocked * clampf((elapsed - float(winding.get(id, elapsed))) / LittleElfPoses.WIND_UP_SEC, 0.2, 1.0)
+	winding.erase(id)
+	motions.erase(id)
+	if i >= 0:
+		elves[i].act("Pitch", {"once": true, "fade": 0.15, "at": u0})
+	var wait: float = (LittleElfPoses.PITCH_RELEASE - u0) * LittleElfPoses.PITCH_SEC
+	release_at[id] = elapsed + wait
+	_later(wait, func() -> void: _launch(e, i, y))
+
+
+func _launch(e: Dictionary, i: int, y: float) -> void:
+	var tg: Variant = e["target"]
 	var h: Array[Vector3] = elves[i].hands() if i >= 0 else []
 	var from: Vector3 = h[1] if not h.is_empty() else Vector3(e["from"]["x"], 0.95 * ELF_SCALE, e["from"]["z"])
 	var to: Vector3 = Vector3(e["to"]["x"], y, e["to"]["z"])
 	var power: float = float(e.get("power", 1.0))
+	# 세게 던질수록 빠르다
 	var sec: float = from.distance_to(to) / (float(D0["THROW"]["speed"]) * (0.75 + 0.45 * power))
 	fx.throw_ball(from, to, sec, func() -> void:
 		fx.puff(to.x, to.y, to.z, 20 if tg != null else 12, 2.0 if tg != null else 1.4)
@@ -636,7 +666,7 @@ func _throw(e: Dictionary) -> void:
 				fx.puff(randf_range(-1.2, 1.2), 2.6 + k * 0.5, randf_range(-1.2, 1.2), 6, 0.6)
 		elif tg is String:
 			react[tg] = elapsed
-	, FROST)
+	, Color.WHITE)
 
 
 # ───────────── 화면 ─────────────
@@ -741,7 +771,21 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 	var ps: Dictionary = _follow(id, p["x"], p["z"], p["facing"], kf)
 	e.position = Vector3(ps["x"], 0, ps["z"])
 	e.rotation = Vector3(0, ps["yaw"], 0)
+	# 꾹 누르는 동안은 동작을 되풀이하고, 눈뭉치 힘을 모으는 동안은 팔을 젖히고 있는다
 	var mo: Dictionary = motions.get(id, {})
+	var charging: Dictionary = (sort["charge"] as Dictionary).get(id, {})
+	if not charging.is_empty() and ending.is_empty() and (mo.is_empty() or not mo["hold"] or elapsed - float(mo["at"]) >= float(mo["dur"])):
+		_hold_motion(id, charging)
+		mo = motions[id]
+	if (sort["aim"] as Dictionary).has(id) and (sort["snowballs"] as Array).has(id):
+		if not winding.has(id):
+			winding[id] = elapsed
+			motions.erase(id)
+			mo = {}
+			e.act("WindUp", {"fade": 0.15})
+	elif winding.has(id):
+		winding.erase(id)
+		e.act("")
 	if not mo.is_empty() and ending.is_empty():
 		var t: float = elapsed - float(mo["at"])
 		if t > float(mo["dur"]) or (p["moving"] and t > 0.15 and not mo["hold"]):
@@ -754,7 +798,7 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 			var rate: float = 4.0 + 10.0 * u if mo["hold"] else 10.0  # 초당 빛 수(웹판 절반 남짓. 많으면 정신없다)
 			var on: bool = u > 0.08 if mo["hold"] else (u > 0.22 and u < 0.6)
 			var h: Array[Vector3] = e.hands()
-			if on and not h.is_empty():
+			if on and (mo["color"] as Color).a > 0.0 and not h.is_empty():
 				var want_n: float = frame * rate
 				var n: int = int(ceil(want_n)) if randf() < want_n - floorf(want_n) else int(floorf(want_n))
 				for k: int in n:
@@ -765,7 +809,7 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 			var face: Vector3 = mo["face"]
 			var want: float = atan2(face.x - float(ps["x"]), face.z - float(ps["z"]))
 			var d: float = wrapf(want - float(ps["yaw"]), -PI, PI)
-			e.rotation.y = float(ps["yaw"]) + d * minf(1.0, t / 0.12) * (1.0 - maxf(0.0, (t - float(mo["dur"]) + 0.12) / 0.12))
+			e.rotation.y = float(ps["yaw"]) + d * (1.0 if mo["again"] else minf(1.0, t / 0.12)) * (1.0 if not charging.is_empty() else 1.0 - clampf((t - float(mo["dur"]) + 0.12) / 0.12, 0.0, 1.0))
 	if not ending.is_empty():
 		_draw_ending_elf(i, e, ps)
 		rings[i].visible = false
@@ -810,24 +854,16 @@ func _draw_elf(i: int, p: Dictionary, c: Dictionary, cs: Dictionary, kf: float, 
 	var h: Array[Vector3] = e.hands()
 	if p["holding"] != null and c["lifted"] and not h.is_empty():
 		out = [(h[0].y + h[1].y) / 2.0, 1]
-	# 쥔 눈뭉치: 오른손에(만드는 중이면 공중에서 뭉쳐 손으로 날아온다)
+	# 쥔 눈뭉치: 오른손에(뭉치는 중이면 두 손 사이에서 커지다가 오른손으로). 던지면 팔이 앞으로 나올 때까지 손에 있다
 	var hb: MeshInstance3D = hand_balls[i]
-	hb.visible = (sort["snowballs"] as Array).has(id)
-	var making: float = elapsed - float(mo["at"]) if not mo.is_empty() and mo["clip"] == "MakeSnowball" and mo["gather"] != null and motions.has(id) else -1.0
-	if making >= 0.0 and making < 0.35:
-		hb.visible = false
-	hb.scale = Vector3.ONE * (0.3 + 0.7 * ((making - 0.35) / 0.33) if making >= 0.35 and making < 0.68 else 1.0)
+	hb.visible = (sort["snowballs"] as Array).has(id) or elapsed < float(release_at.get(id, -1.0))
+	hb.scale = Vector3.ONE
 	if hb.visible:
-		var hand: Vector3 = h[1] if not h.is_empty() else Vector3(float(ps["x"]) + sin(ps["yaw"]) * 0.35, 0.75 * ELF_SCALE, float(ps["z"]) + cos(ps["yaw"]) * 0.35)
-		if making >= 0.35 and making < 0.92:
-			var g: Vector3 = mo["gather"]
-			var f: float = clampf((making - 0.68) / 0.24, 0.0, 1.0)
-			var fs: float = f * f * (3.0 - 2.0 * f)
-			hb.position = g.lerp(hand, fs)
-			hb.position.y += sin(elapsed * 9.0) * 0.03 * (1.0 - fs) + sin(PI * fs) * 0.15
-			hb.rotation.y = elapsed * 6.0
-		else:
-			hb.position = hand
+		hb.position = h[1] if not h.is_empty() else Vector3(float(ps["x"]) + sin(ps["yaw"]) * 0.35, 0.75 * ELF_SCALE, float(ps["z"]) + cos(ps["yaw"]) * 0.35)
+		if motions.has(id) and mo.get("clip", "") == "Pack" and not h.is_empty():
+			var u: float = (elapsed - float(mo["at"])) / float(mo["dur"])
+			hb.position = ((h[0] + h[1]) / 2.0).lerp(h[1], smoothstep(0.78, 0.95, u))
+			hb.scale = Vector3.ONE * lerpf(0.55, 1.0, smoothstep(0.1, 0.75, u))
 	# 눈뭉치 힘 모으기: 떨어질 자리 고리(맞을 것이 있으면 초록)
 	var am: Variant = (sort["aim"] as Dictionary).get(id)
 	var ar: MeshInstance3D = aim_rings[i]

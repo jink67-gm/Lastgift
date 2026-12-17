@@ -44,7 +44,8 @@ func _ready() -> void:
 	var pitch: float = atan(1.0 / sqrt(2.0))
 	cam_offset = Vector3(sin(CAMERA_YAW) * cos(pitch), sin(pitch), cos(CAMERA_YAW) * cos(pitch)) * CAM_DIST
 	_light()
-	add_child(PlazaView.create("normal", true))
+	var plaza: Node3D = PlazaView.create("normal", true)
+	add_child(plaza)
 	tracks = SnowTracks.new()
 	add_child(tracks)
 	snow = Snowfall.new()
@@ -83,6 +84,7 @@ func _ready() -> void:
 	camera.near = 0.1
 	camera.far = 200.0
 	add_child(camera)
+	StaticBatch.create(plaza, PlazaView.MOVING)
 	fader = OcclusionFader.create(self)
 	colliders_view = ColliderView.build(cols)
 	colliders_view.visible = false

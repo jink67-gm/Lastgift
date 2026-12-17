@@ -1040,7 +1040,7 @@ export function startChapter0(models: Models, opts?: StoryOptions): void {
       treeObj.rotation.z = wobble('tree', 0.035, 1.0, 18);
       treeObj.rotation.x = wobble('tree', 0.025, 1.0, 13);
     }
-    // 루돌프: 서 있으면 풀을 뜯다 두리번(달래는 요정이 있으면 그쪽을 본다), 누르고 있는 요정을 천천히 따라 걷고, 썰매 앞에 오면 고삐를 맨다(프롤로그 동안은 프롤로그가 움직인다)
+    // 루돌프: 서 있으면 풀을 뜯다 두리번(달래는 요정이 있으면 그쪽을 본다), 이어진 요정을 따라 걷고, 썰매 앞에 오면 고삐를 맨다(프롤로그 동안은 프롤로그가 움직인다)
     if (!prologue || prologue.done) {
       const onlyRudolph = sort.crateSorted && sort.items.every((i) => i.sorted);
       sort.rudolphs.forEach((r, k) => {

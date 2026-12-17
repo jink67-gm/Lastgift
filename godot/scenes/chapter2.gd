@@ -109,6 +109,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_resize)
 	_resize()
 	_draw(0.0)
+	StaticBatch.create(place)
 	if with_videos:
 		_play("intro2", func(_ok: bool) -> void: intro_fade = 0.8)
 

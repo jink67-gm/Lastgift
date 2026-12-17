@@ -70,13 +70,14 @@ func _add(root: Node3D) -> void:
 			mi.add_child(mask)
 			masks.append(mask)
 		var xf: Transform3D = mi.global_transform if mi.is_inside_tree() else _local_to(root, mi)
-		var faces: PackedVector3Array = mi.mesh.get_faces()
-		for i: int in faces.size():
-			faces[i] = xf * faces[i]
-		var pb: AABB = xf * mi.mesh.get_aabb()
-		parts.append({"box": pb, "faces": faces})
-		box = pb if first else box.merge(pb)
-		first = false
+		# 합쳐 그린 덩어리(StaticBatch)는 원래 조각마다 나눠 담는다(상자로 거를 수 있게)
+		for part: Dictionary in mi.get_meta("parts", [{"mesh": mi.mesh, "xf": Transform3D.IDENTITY}]):
+			var pm: Mesh = part["mesh"]
+			var pxf: Transform3D = xf * (part["xf"] as Transform3D)
+			var pb: AABB = pxf * pm.get_aabb()
+			parts.append({"box": pb, "faces": pxf * pm.get_faces()})
+			box = pb if first else box.merge(pb)
+			first = false
 	if not parts.is_empty():
 		items.append({"root": root, "box": box, "parts": parts, "mats": mats, "masks": masks, "extras": extras, "opacity": 1.0, "hit": false})
 
@@ -89,6 +90,9 @@ static func _local_to(root: Node3D, n: Node3D) -> Transform3D:
 		xf = cur.transform * xf
 		cur = cur.get_parent() as Node3D
 	return xf
+
+
+var _turn: bool = false
 
 
 static func _own(m: Material, mats: Array) -> Material:
@@ -117,9 +121,12 @@ static func _hits(it: Dictionary, from: Vector3, dir: Vector3, far: float) -> bo
 
 ## points: 가려지면 안 되는 점(요정 머리·몸통, 짐). dir: 사진기가 보는 방향
 func update(points: Array, dir: Vector3, dt: float) -> void:
-	for it: Dictionary in items:
-		it["hit"] = false
-	for p: Vector3 in points:
+	# 가렸는지는 두 프레임에 한 번만 잰다(흐려지는 움직임은 매 프레임)
+	_turn = not _turn
+	if _turn or points.is_empty():
+		for it: Dictionary in items:
+			it["hit"] = false
+	for p: Vector3 in points if _turn else []:
 		# 직교 사진기: 요정 점에서 사진기 쪽으로 멀리 물러난 곳에서 요정을 향해 쏜다
 		var from: Vector3 = p - dir * 80.0
 		for it: Dictionary in items:

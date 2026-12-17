@@ -4,6 +4,8 @@ extends RefCounted
 
 ## 요정을 가리면 잠시 흐려지는 큰 물체(화단은 낮아서 뺀다)
 const FADEABLE: PackedStringArray = ["cabin", "workshop", "shed", "pine", "tree", "clockTower", "sleigh", "santa", "lamp", "gate"]
+## 장면이 움직이거나 숨기는 물체(StaticBatch가 저마다 따로 합친다)
+const MOVING: Array[String] = ["stall", "snowman", "tree", "sleigh", "runnerSouth", "runnerNorth", "snowPile", "santa"]
 const SNOW: String = "#f7fbff"
 
 

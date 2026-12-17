@@ -152,6 +152,7 @@ func _ready() -> void:
 	state = Chapter4.create_chapter4(PLAYERS)
 	_build_actors()
 	_build_cameras()
+	StaticBatch.create(place)
 	fader = OcclusionFader.create(self)
 	colliders_view = ColliderView.build(Chapter4.CH4_COLLIDERS)
 	colliders_view.visible = false

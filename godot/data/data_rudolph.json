@@ -44,9 +44,9 @@
  "RUDOLPH_FOLLOW": {
   "calm": 1,
   "gap": 2.2,
-  "speed": 1,
+  "speed": 1.5,
   "home": 3,
   "lose": 6,
-  "lead": 1
+  "lead": 2
  }
 }

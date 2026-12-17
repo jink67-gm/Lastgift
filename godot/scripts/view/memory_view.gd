@@ -41,6 +41,7 @@ func _init(list: Array) -> void:
 	moon.light_color = Color("#c9d8f4")
 	moon.light_energy = 1.05 * 0.0686
 	moon.shadow_enabled = true
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	moon.directional_shadow_max_distance = 60.0
 	moon.basis = Basis.looking_at(Vector3(8, -16, -6))
 	vp.add_child(moon)

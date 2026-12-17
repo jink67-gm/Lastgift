@@ -152,9 +152,56 @@ func test_elf_keyed_and_getup() -> void:
 	var t: float = run(e, 1.0, 60)
 	truthy(e.rig.rotation.x < -1.0, "뒤로 넘어짐 %f" % e.rig.rotation.x)
 	e.act("GetUp", {"once": true})
-	run(e, t, 120)
+	run(e, t, int(LittleElfView.GETUP_SEC * 60.0) + 10)
 	near(e.rig.rotation.x, 0.0, "일어선 몸", 3)
 	near(e.rig.position.y, e.base_y, "발이 땅에", 3)
+	e.free()
+
+
+## 꾹 누르는 동안(4·5장): 동작 한 번보다 오래 눌러도 멈추지 않고 되풀이한다
+func test_elf_hold_loops() -> void:
+	for clip: String in ["HandDig", "Push", "Unlock"]:
+		var e: LittleElfView = spawn("res://scenes/characters/little_elf.tscn") as LittleElfView
+		e.act(clip)
+		var t: float = run(e, 0.0, 150)
+		var seen: float = 0.0
+		for i: int in 60:
+			e.act(clip)
+			t = run(e, t, 1)
+			var k: Dictionary = LittleElfPoses.sample(LittleElfPoses.keys_of(clip), LittleElfPoses.loop_u(clip, e._proc_t / float(LittleElfPoses.KEYED_SEC[clip])))
+			seen = maxf(seen, absf(k["ar"]))
+		truthy(seen > 0.5, "%s: 2.5초 뒤에도 팔을 쓴다 %.2f" % [clip, seen])
+		e.free()
+
+
+## 일어나기: 발을 딛고 일어서는 동안 미끄러지지 않고, 자세가 갑자기 튀지 않고, 끝이 서 있는 자세와 이어진다
+func test_elf_getup_smooth() -> void:
+	var e: LittleElfView = spawn("res://scenes/characters/little_elf.tscn") as LittleElfView
+	e.animate(0.0, false)
+	e.act("GetUp", {"once": true})
+	var foot0: Vector3 = Vector3.INF
+	var slide: float = 0.0
+	var head0: Vector3 = Vector3.INF
+	var jump: float = 0.0
+	var hand: float = 0.0
+	for i: int in 180:
+		e.animate((i + 1) / 60.0, false)
+		var u: float = (i + 1) / 60.0 / LittleElfView.GETUP_SEC
+		var head: Vector3 = e.bone_world(e.B["head"])
+		if head0.is_finite():
+			jump = maxf(jump, head.distance_to(head0))
+		head0 = head
+		if u >= 0.74:
+			var foot: Vector3 = e.bone_world(e.B["for"])  # 디디는 발(짝수 요정은 오른발)
+			if not foot0.is_finite():
+				foot0 = foot
+			slide = maxf(slide, foot.distance_to(foot0))
+		# 윗몸을 밀어 올리고 허리를 돌리는 동안 짚은 손은 눈 위에 있다
+		if u >= 0.4 and u <= 0.7:
+			hand = maxf(hand, e.bone_world(e.B["gl"]).y)
+	truthy(hand < 0.12, "짚은 손이 눈에서 뜬 높이 %f" % hand)
+	truthy(slide < 0.015, "디딘 발이 미끄러진 거리 %f" % slide)
+	truthy(jump < 0.04, "한 화면 사이 머리가 움직인 거리 %f" % jump)
 	e.free()
 
 

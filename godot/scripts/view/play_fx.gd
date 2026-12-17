@@ -120,16 +120,18 @@ func sparkle(x: float, y: float, z: float, n: int = 12, size: float = 0.5, color
 
 ## 눈뭉치가 from에서 to로 포물선을 그리며 날아가고, 닿으면 land()
 func throw_ball(from: Vector3, to: Vector3, sec: float, land: Callable, trail: Variant = null) -> void:
+	# 실제로 던진 공처럼: 오래 날수록 높이 솟는다(g t² / 8)
+	var arc: float = 9.8 * sec * sec / 8.0
 	var o: MeshInstance3D = Chapter0Props.snowball()
 	o.position = from
 	add_child(o)
-	flies.append({"o": o, "from": from, "to": to, "sec": maxf(0.15, sec), "t": 0.0, "land": land, "trail": trail, "own": true})
+	flies.append({"o": o, "from": from, "to": to, "sec": maxf(0.15, sec), "t": 0.0, "land": land, "trail": trail, "own": true, "arc": arc})
 
 
 ## 물건 하나를 from에서 to로 마법처럼 띄워 보낸다(반짝이 꼬리). 닿으면 land()
 func float_to(o: Node3D, from: Vector3, to: Vector3, sec: float, land: Callable, trail: Color = Color("#ffe6a0")) -> void:
 	o.position = from
-	flies.append({"o": o, "from": from, "to": to, "sec": maxf(0.15, sec), "t": 0.0, "land": land, "trail": trail, "own": false})
+	flies.append({"o": o, "from": from, "to": to, "sec": maxf(0.15, sec), "t": 0.0, "land": land, "trail": trail, "own": false, "arc": 0.5 + from.distance_to(to) * 0.12})
 
 
 func count() -> int:
@@ -145,7 +147,7 @@ func update(dt: float) -> void:
 		var to: Vector3 = f["to"]
 		var o: Node3D = f["o"]
 		o.position = from.lerp(to, k)
-		o.position.y += sin(PI * k) * (0.5 + from.distance_to(to) * 0.12)
+		o.position.y += 4.0 * k * (1.0 - k) * float(f["arc"])
 		if f["trail"] != null and randf() < dt * 18.0:
 			var g: MeshInstance3D = _glint(f["trail"], 0.16 + randf() * 0.1)
 			g.position = o.position + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.12

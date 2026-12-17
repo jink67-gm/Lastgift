@@ -300,7 +300,7 @@ describe('0장 놀거리: 도토 썰매 수리 돕기', () => {
 });
 
 describe('0장 놀거리: 달아난 루돌프 찾기', () => {
-  it('루돌프 곁에서 꾹(달래기) → 누르고 있는 동안만 그 요정 뒤를 천천히 따라 걷고, 떼면 그 자리에 선다 → 썰매 앞 고삐 자리 가까이 오면 선다. 둘 다 와야 0장이 끝난다', () => {
+  it('루돌프 곁에서 꾹(달래기) → 손을 떼도 이어진 채 그 요정 뒤를 따라 걷는다 → 썰매 앞 고삐 자리 가까이 오면 선다. 둘 다 와야 0장이 끝난다', () => {
     const sim = new Sim();
     sim.s = { ...fixAllParts(sim.s), crateSorted: true, items: fixAllParts(sim.s).items.map((i) => ({ ...i, sorted: true })) };
     const la = RUDOLPH_LOST.a;
@@ -309,35 +309,32 @@ describe('0장 놀거리: 달아난 루돌프 찾기', () => {
     // 짧게 누르면 그대로
     sim.hold('a', 0.4);
     expect(sim.s.rudolphs[0]!.mode).toBe('lost');
-    // 꾹 누른 채로(손을 떼지 않고) 걸으면 따라온다
+    // 꾹 눌러 이어지면 손을 떼고 걸어도 따라온다
     sim.tick({ a: { actionDown: true, actionHeld: true } });
     for (let i = 0; i < (RUDOLPH_FOLLOW.calm + 0.1) / DT; i++) sim.tick({ a: { actionHeld: true } });
     expect(sim.s.rudolphs[0]!.mode).toBe('follow');
     expect(sim.count('calm')).toBe(1);
-    const heldWalk = (to: { x: number; z: number }, sec: number) => {
+    const walk = (to: { x: number; z: number }, sec: number) => {
       for (let i = 0; i < sec / DT; i++) {
         const p = sim.s.sewing.players[0]!;
         const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
         const k = d < 0.05 ? 0 : Math.min(1, d / (3.6 * DT)) / d;
-        sim.tick({ a: { actionHeld: true, move: groundToScreen({ x: dx * k, z: dz * k }, YAW) } });
+        sim.tick({ a: { move: groundToScreen({ x: dx * k, z: dz * k }, YAW) } });
       }
     };
-    heldWalk({ x: la.x + 4, z: la.z + 2.5 }, 4);
+    walk({ x: la.x + 4, z: la.z + 2.5 }, 4);
     const r = sim.s.rudolphs[0]!;
     const p = sim.s.sewing.players[0]!;
     expect(r.mode).toBe('follow');
     expect(Math.hypot(r.x - la.x, r.z - la.z)).toBeGreaterThan(1.5);
     expect(Math.hypot(r.x - p.x, r.z - p.z)).toBeLessThan(RUDOLPH_FOLLOW.gap + 0.5);
-    // 손을 떼면 그 자리에 선다(처음 자리로 돌아가지 않는다)
-    const stopAt = { x: r.x, z: r.z };
-    sim.tick();
-    expect(sim.s.rudolphs[0]).toMatchObject({ mode: 'lost', leader: null, x: stopAt.x, z: stopAt.z });
-    for (let i = 0; i < 30; i++) sim.tick();
-    expect(sim.s.rudolphs[0]).toMatchObject({ x: stopAt.x, z: stopAt.z });
-    // 다시 곁에서 꾹 → 계속 누른 채 고삐 자리로 데려오면 선다
-    sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a', x: RUDOLPH_HITCH.a.x - 3.5, z: RUDOLPH_HITCH.a.z } : q)) };
+    // 가만히 서 있어도 끊기지 않는다
+    for (let i = 0; i < 60; i++) sim.tick();
+    expect(sim.s.rudolphs[0]!.mode).toBe('follow');
+    // 고삐 자리로 데려오면 선다
+    sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a', trail: [], x: RUDOLPH_HITCH.a.x - 3.5, z: RUDOLPH_HITCH.a.z } : q)) };
     sim.place('a', RUDOLPH_HITCH.a.x + 0.5, RUDOLPH_HITCH.a.z + 1.5, 0);
-    heldWalk({ x: RUDOLPH_HITCH.a.x + 0.5, z: RUDOLPH_HITCH.a.z + 1.5 }, 1.5);
+    walk({ x: RUDOLPH_HITCH.a.x + 0.5, z: RUDOLPH_HITCH.a.z + 1.5 }, 1.5);
     expect(sim.s.rudolphs[0]!.mode).toBe('home');
     expect(sim.count('rudolphHome')).toBe(1);
     expect(sim.s.complete).toBe(false); // 한 마리 더
@@ -345,24 +342,24 @@ describe('0장 놀거리: 달아난 루돌프 찾기', () => {
     sim.tick();
     expect(sim.s.complete).toBe(true);
   });
-  it('이끄는 요정은 루돌프 걸음에 맞춰 천천히 걷고 루돌프는 걸어서 따라오며, 너무 멀어지면 그 자리에 선다', () => {
+  it('이끄는 요정은 조금 천천히 걷고 루돌프는 걸어서 따라오며, 쉬지 않고 앞서가 너무 멀어지면 끊어져 그 자리에 선다', () => {
     const sim = new Sim();
     const la = RUDOLPH_LOST.a;
     sim.s = { ...sim.s, rudolphs: sim.s.rudolphs.map((q) => (q.id === 'a' ? { ...q, mode: 'follow', leader: 'a' } : q)) };
     sim.place('a', la.x - 2.5, la.z, -Math.PI / 2);
     const x0 = sim.s.rudolphs[0]!.x;
-    for (let i = 0; i < 1 / DT; i++) sim.tick({ a: { actionHeld: true, move: groundToScreen({ x: -1, z: 0 }, YAW) } });
+    for (let i = 0; i < 1 / DT; i++) sim.tick({ a: { move: groundToScreen({ x: -1, z: 0 }, YAW) } });
     const r = sim.s.rudolphs[0]!;
     const p = sim.s.sewing.players[0]!;
     expect(x0 - r.x).toBeGreaterThan(0.3);
     expect(x0 - r.x).toBeLessThanOrEqual(RUDOLPH_FOLLOW.speed + 0.05); // 1초에 이만큼만
-    // 이끄는 요정도 루돌프 걸음으로 천천히(맨몸이면 2.8 m/s): 둘 사이가 벌어지지 않는다
+    // 이끄는 요정도 조금 천천히(맨몸이면 2.8 m/s): 금방 끊어지지 않는다
     expect(la.x - 2.5 - p.x).toBeLessThanOrEqual(RUDOLPH_FOLLOW.lead + 0.05);
     expect(la.x - 2.5 - p.x).toBeGreaterThan(0.5);
     expect(Math.hypot(r.x - p.x, r.z - p.z)).toBeLessThan(RUDOLPH_FOLLOW.lose);
     // 멀리 떨어지면(놓치면) 그 자리에 선다
     sim.place('a', r.x - RUDOLPH_FOLLOW.lose - 1, r.z, -Math.PI / 2);
-    sim.tick({ a: { actionHeld: true } });
+    sim.tick();
     expect(sim.s.rudolphs[0]!.mode).toBe('lost');
     // 멀어져 끊긴 것은 far로 알린다(화면: 빛 끈이 툭 끊긴다)
     const lost = sim.events.filter((e) => e.type === 'rudolphLost') as Extract<SortEvent, { type: 'rudolphLost' }>[];

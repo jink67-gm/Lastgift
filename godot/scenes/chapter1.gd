@@ -19,6 +19,9 @@ const ELF_SCALE: float = 1.2
 ## 1장 화면 넓이 배율(광장 기준 구도 대비)
 const VIEW_K: float = 1.3
 const SIM_DT: float = 1.0 / 60.0
+## 던지기 동작을 어디서부터(짧게 젖힌 데서) · 던진 뒤 눈뭉치가 손을 떠날 때까지(초)
+const PITCH_FROM: float = 0.2
+const PITCH_WAIT: float = (LittleElfPoses.PITCH_RELEASE - PITCH_FROM) * LittleElfPoses.PITCH_SEC
 const ACCEL_SEC: float = 0.06
 const ESTABLISH_LANE: Vector2 = Vector2(19, -2)
 const ESTABLISH_VIEW_H: float = 52.0
@@ -77,6 +80,9 @@ var elapsed: float = 0.0
 var events: Array = []
 var shown: Dictionary = {}
 var act_at: Dictionary = {}
+## 한 번 하는 동작이 끝나는 때(그 전에 걷기 시작하면 거둔다. 던지기는 걸으면서도 끝까지)
+var busy_until: Dictionary = {}
+var pitch_at: Dictionary = {}
 var rattles: Dictionary = {}
 var found_at: float = -1.0
 var caught_at: float = -9.0
@@ -122,6 +128,7 @@ func _ready() -> void:
 	end_cam.near = 0.1
 	end_cam.far = 700.0
 	add_child(end_cam)
+	StaticBatch.create(place)
 	fader = OcclusionFader.create(self)
 	colliders_view = ColliderView.build(Chapter1.COLLIDERS_SHUT)
 	colliders_view.visible = false
@@ -257,7 +264,7 @@ func _player(id: String) -> Dictionary:
 	return JS.find_by(state["players"], "id", id)
 
 
-## 키 → 코어 입력. 눈뭉치를 쥐었으면 행동은 던지기 키(1P F, 2P /)로만(웹판과 같다)
+## 키 → 코어 입력. 눈뭉치를 쥐었으면 행동 키(E·Enter)로도 던지기 키(1P F, 2P /)로도 던진다
 func _input_of(i: int, live: bool) -> Dictionary:
 	var it: Intent = keys[i].sample()
 	var th: Intent = throw_keys[i].sample()
@@ -269,8 +276,8 @@ func _input_of(i: int, live: bool) -> Dictionary:
 		return {"move": {"x": 0.0, "y": 0.0}, "actionDown": false, "actionHeld": false, "cancelThrow": true}
 	var p: Dictionary = _player(PLAYERS[i])
 	var holding_ball: bool = p.get("snowball", false) == true
-	var down: bool = th.action_down if holding_ball else it.action_down
-	var held: bool = th.action_held if holding_ball else it.action_held
+	var down: bool = it.action_down or (holding_ball and th.action_down)
+	var held: bool = it.action_held or (holding_ball and th.action_held)
 	return {"move": {"x": it.move.x, "y": it.move.y}, "actionDown": down, "actionHeld": held, "crouch": it.crouch, "cancelThrow": false}
 
 
@@ -387,10 +394,15 @@ func _on_event(e: Dictionary) -> void:
 	if ty == "splat":
 		_splat(e)
 	if ty == "throw" and i >= 0:
-		if not elves[i].act("Throw", {"once": true, "fade": 0.1}):
-			elves[i].act("Interact", {"once": true})
-	if (ty == "gateOpened" or ty == "gateLocked" or ty == "snowball" or ty == "porchSwitch") and i >= 0:
+		elves[i].act("Pitch", {"once": true, "fade": 0.15, "at": PITCH_FROM})
+		busy_until[pid] = elapsed + (1.0 - PITCH_FROM) * LittleElfPoses.PITCH_SEC
+		pitch_at[pid] = elapsed
+	if (ty == "gateOpened" or ty == "gateLocked" or ty == "porchSwitch") and i >= 0:
 		elves[i].act("Interact", {"once": true})
+		busy_until[pid] = elapsed + 0.5
+	if ty == "snowball" and i >= 0:
+		elves[i].act("Pack", {"once": true, "fade": 0.2, "at": 0.0})
+		busy_until[pid] = elapsed + LittleElfPoses.PACK_SEC
 	if ty == "snowball" and i >= 0:
 		fx.puff(elves[i].position.x, 0.1, elves[i].position.z, 4, 0.8)
 	if ty == "complete" and ending < 0.0:
@@ -533,7 +545,9 @@ func _draw_elf(i: int, p: Dictionary, kf: float, looks: Array) -> void:
 		pose["span"] = 0.42 / ELF_SCALE
 	e.animate(elapsed, p["moving"], pose)
 	if elapsed - caught_at > 0.7 or i != caught_who:
-		if ending < 0.0:
+		var busy: bool = elapsed < float(busy_until.get(id, -1.0))
+		if ending < 0.0 and (not busy or (p["moving"] and not _pitching(id))):
+			busy_until.erase(id)
 			e.act("")
 	# 지도: 편 요정 손 위 종이
 	var pm: Node3D = paper_maps[i]
@@ -543,7 +557,7 @@ func _draw_elf(i: int, p: Dictionary, kf: float, looks: Array) -> void:
 	# 대상 고리: 지금 행동하면 집을 선물
 	var a: Dictionary = Chapter1.plan_action(state, id) if ending < 0.0 else {"kind": "none"}
 	var icon: String = ActionIcons.of_ch1(a)
-	controls.hint(i, icon, ("F" if i == 0 else "/") if icon == "throw" else "")
+	controls.hint(i, icon)
 	if i == 0:  # 앉기 안내: 유나네를 찾은 뒤(앞마당에서 숨을 때). 2P는 오른쪽 Shift
 		controls.crouch_hint(state["found"] and ending < 0.0, p.get("crouching", false) == true, "C · ⇧")
 	var ring: MeshInstance3D = rings[i]
@@ -554,12 +568,12 @@ func _draw_elf(i: int, p: Dictionary, kf: float, looks: Array) -> void:
 	ring.scale = Vector3.ONE * (0.8 + sin(elapsed * 6.0) * 0.05)
 	# 쥔 눈뭉치(오른손) + 떨어질 곳(과녁이면 초록, 과녁·벽에는 세워서)
 	var hb: MeshInstance3D = hand_balls[i]
-	hb.visible = p.get("snowball", false) == true
+	hb.visible = p.get("snowball", false) == true or elapsed - float(pitch_at.get(id, -9.0)) < PITCH_WAIT
 	if hb.visible:
 		var h: Array[Vector3] = e.hands()
-		hb.position = h[1] + Vector3(0, 0.08, 0) if not h.is_empty() else Vector3(ps["x"], float(ps["y"]) + 1.2 * ELF_SCALE, ps["z"])
+		hb.position = h[1] if not h.is_empty() else Vector3(ps["x"], float(ps["y"]) + 1.2 * ELF_SCALE, ps["z"])
 	var ar: MeshInstance3D = aim_rings[i]
-	ar.visible = hb.visible and ending < 0.0
+	ar.visible = p.get("snowball", false) == true and ending < 0.0
 	if ar.visible:
 		var tg: Dictionary = Chapter1.aim_throw(state, p)
 		var upright: bool = tg["target"] != null or tg["wall"] == true
@@ -593,7 +607,11 @@ func _draw_items() -> void:
 		hold_tween.apply(it["id"], v, idx >= 0, elapsed)
 
 
-## 날아가는 눈뭉치: 던진 손 높이에서 과녁 높이(빗나가면 땅)까지 포물선
+func _pitching(id: String) -> bool:
+	return elapsed - float(pitch_at.get(id, -9.0)) < (1.0 - PITCH_FROM) * LittleElfPoses.PITCH_SEC
+
+
+## 날아가는 눈뭉치: 던진 손에서(팔이 앞으로 나온 순간부터) 과녁 높이(빗나가면 땅)까지 포물선
 func _draw_balls() -> void:
 	var balls: Array = state.get("balls", [])
 	while flying.size() < balls.size():
@@ -607,12 +625,20 @@ func _draw_balls() -> void:
 		if not m.visible:
 			continue
 		var b: Dictionary = balls[k]
-		var u: float = minf(1.0, float(b["t"]) / float(b["dur"]))
+		var fly: float = maxf(0.05, float(b["dur"]) - PITCH_WAIT)
+		var u: float = minf(1.0, (float(b["t"]) - PITCH_WAIT) / fly)
+		if u < 0.0:
+			m.visible = false
+			continue
 		var x0: float = b["x0"]
 		var z0: float = b["z0"]
 		var x1: float = b["x1"]
 		var z1: float = b["z1"]
-		var dist: float = XZ.hypot(x1 - x0, z1 - z0)
+		# 손은 몸보다 조금 앞에 나와 있다
+		var dist: float = maxf(0.01, XZ.hypot(x1 - x0, z1 - z0))
+		var ahead: float = minf(0.35, dist * 0.5) / dist
+		x0 += (x1 - x0) * ahead
+		z0 += (z1 - z0) * ahead
 		var tgt: Variant = b.get("target")
 		var end_y: float = DataCh1.porch_ground_y(XZ.of(x1, z1))
 		if b.get("y1") != null and (tgt != null or b.get("wall", false) == true):
@@ -623,8 +649,8 @@ func _draw_balls() -> void:
 			end_y = wt["y"]
 		elif tgt == "bucket":
 			end_y = bu["y"]
-		var start_y: float = DataCh1.porch_ground_y(XZ.of(x0, z0)) + 1.3 * ELF_SCALE
-		m.position = Vector3(x0 + (x1 - x0) * u, start_y * (1.0 - u) + end_y * u + 4.0 * (1.0 + dist * 0.12) * u * (1.0 - u), z0 + (z1 - z0) * u)
+		var start_y: float = DataCh1.porch_ground_y(XZ.of(x0, z0)) + 0.95 * ELF_SCALE
+		m.position = Vector3(x0 + (x1 - x0) * u, start_y * (1.0 - u) + end_y * u + 4.0 * (9.8 * fly * fly / 8.0) * u * (1.0 - u), z0 + (z1 - z0) * u)
 
 
 ## 앞세워 보여 줄 곳: 찾았으면 유나 창가(무궁화 꽃: 창가가 늘 화면에), 아니면 없음(어느 집인지 화면이 알려 주면 안 된다)
