@@ -29,7 +29,7 @@ export const PROLOGUE = {
   },
   crash: {
     /** 눈보라 밤하늘 */
-    storm: [11.6, 30.0] as Span,
+    storm: [11.6, 33.0] as Span,
     /** 사진기를 고정한 채 아무도 없는 눈보라 광장(폭풍 전 고요) */
     quiet: [12.0, 14.0] as Span,
     /** 하늘을 가르는 별빛 */
@@ -44,16 +44,16 @@ export const PROLOGUE = {
     black: [20.6, 21.2] as Span,
     /** 까만 화면이 걷히면 요정들이 광장 눈밭에 누워 있다 */
     wake: [22.2, 23.4] as Span,
-    /** 하나씩 일어나 두리번거린다 */
-    elfUp: [23.5, 25.9] as Span,
+    /** 하나씩, 부딪힌 충격에 천천히 일어난다 */
+    elfUp: [23.5, 28.8] as Span,
     /** 물러나며 광장을 훑고, 흩어진 선물의 그림 이름표가 하나씩 나타난다 */
-    tags: [26.2, 28.6] as Span,
+    tags: [29.2, 31.6] as Span,
     /** 눈보라가 잦아든다 */
     calm: [19.5, 24.0] as Span,
   },
   /** 0장 플레이 화면으로 넘어가는 어둡게 하기 */
-  fadeOut: [29.5, 30.0] as Span,
-  end: 30.0,
+  fadeOut: [32.5, 33.0] as Span,
+  end: 33.0,
 } as const;
 
 /** t가 구간 안에서 어디쯤인가(0~1로 자른다) */

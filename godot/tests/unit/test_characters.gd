@@ -184,20 +184,20 @@ func test_elf_getup_smooth() -> void:
 	var head0: Vector3 = Vector3.INF
 	var jump: float = 0.0
 	var hand: float = 0.0
-	for i: int in 180:
+	for i: int in int(LittleElfView.GETUP_SEC * 60.0) + 10:
 		e.animate((i + 1) / 60.0, false)
 		var u: float = (i + 1) / 60.0 / LittleElfView.GETUP_SEC
 		var head: Vector3 = e.bone_world(e.B["head"])
 		if head0.is_finite():
 			jump = maxf(jump, head.distance_to(head0))
 		head0 = head
-		if u >= 0.74:
+		if u >= 0.78:
 			var foot: Vector3 = e.bone_world(e.B["for"])  # 디디는 발(짝수 요정은 오른발)
 			if not foot0.is_finite():
 				foot0 = foot
 			slide = maxf(slide, foot.distance_to(foot0))
 		# 윗몸을 밀어 올리고 허리를 돌리는 동안 짚은 손은 눈 위에 있다
-		if u >= 0.4 and u <= 0.7:
+		if u >= 0.43 and u <= 0.75:
 			hand = maxf(hand, e.bone_world(e.B["gl"]).y)
 	truthy(hand < 0.12, "짚은 손이 눈에서 뜬 높이 %f" % hand)
 	truthy(slide < 0.015, "디딘 발이 미끄러진 거리 %f" % slide)

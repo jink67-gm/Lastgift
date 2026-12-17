@@ -34,6 +34,18 @@ const ELF_SCALE: float = 1.2
 ## 끝난 뒤 놀이 화면이 깜깜한 데서 밝아지는 시간(초)
 const AFTER_DIM: float = 0.45
 
+## 느린 기기(초당 4장까지)에서도 장면이 실제 시간대로 흐른다: 소리와 어긋나지 않는다. 이보다 더 멈칫하면 그만큼 늦춘다
+const SLOWEST: float = 0.25
+## 소리 박자: [시각(초), 효과음]. 곡 둘(bgm_intro1·2)도 장면 시각에 맞춰 만들었다(tools/audio/make_intro.py).
+## PROLOGUE 시각을 바꾸면 여기와 곡도 함께 맞춘다
+const MUSIC_CUES: Array = [[0.0, "intro1"], [22.0, "intro2"]]
+const SOUND_CUES: Array = [
+	[3.7, "in_bells"], [6.8, "in_blizzard"], [7.8, "in_bolt"], [8.3, "in_rattle"], [9.7, "in_fall"], [13.8, "in_star"],
+	[16.2, "in_pass"], [18.4, "in_crash"], [18.45, "in_snap"], [18.6, "in_gallop"], [22.0, "in_daze"],
+]
+## 일어나는 동안의 소리: [동작 진행(0~1), 효과음]. 구르기 → 손 짚기 → 고개 젓기 → 다시 짚고 → 일어서기
+const GETUP_CUES: Array = [[0.21, "in_roll"], [0.34, "in_press"], [0.53, "in_shake"], [0.68, "in_press"], [0.85, "in_stand"]]
+
 var ch: Node3D
 var t: float = 0.0
 ## 연출 중(0장은 멈춰 있다)
@@ -81,6 +93,10 @@ var after_dim: float = 1.0
 var cam_pos: Vector3 = Vector3.ZERO
 var cam_tgt: Vector3 = Vector3.ZERO
 var flags: Dictionary = {}
+## 화면이 멈칫해 장면이 실제 시간보다 늦어진 만큼(초)과, 멈칫하지 않고 이어진 화면 수: 음악을 장면에 맞추는 데 쓴다
+var lost: float = 0.0
+var steady: int = 0
+var clock: int = 0
 var last_act: Dictionary = {}
 
 
@@ -117,6 +133,7 @@ func _ready() -> void:
 	pile = ch.plaza.find_child("snowPile", true, false) as Node3D
 	_measure_sleigh()
 	_build_benches()
+	ch.sfx.warm((SOUND_CUES + GETUP_CUES).map(func(c: Array) -> String: return c[1]))
 	flight_path = Shapes.resample(Shapes.catmull(PackedVector3Array(FLIGHT_PTS), 160), 400)
 	var end: Vector3 = _sleigh_end().origin
 	crash_path = Shapes.resample(Shapes.catmull(PackedVector3Array([Vector3(-52, 24, -2), Vector3(-30, 14, -4), Vector3(-12, 6.5, -4.5), Vector3(-1, 2.2, -5.6), end]), 120), 300)
@@ -339,7 +356,13 @@ func _show_ground(on: bool) -> void:
 # ───────────── 흐름 ─────────────
 
 func _process(delta: float) -> void:
-	var dt: float = minf(delta, 0.1)
+	# 엔진은 화면이 느리면 delta를 0.13초쯤에서 자른다 → 실제 시계로 잰다(영상으로 뽑을 때는 엔진 시각 그대로)
+	var now: int = Time.get_ticks_usec()
+	var real: float = delta if clock == 0 or OS.has_feature("movie") else (now - clock) / 1000000.0
+	clock = now
+	var dt: float = minf(real, SLOWEST)
+	lost += real - dt
+	steady = steady + 1 if real < SLOWEST else 0
 	if running:
 		step(dt)
 	else:
@@ -368,6 +391,7 @@ func step(dt: float) -> void:
 		finish()
 		return
 	_pose(dt)
+	_sound_cues()
 	ch.fx.update(dt)
 	ch.fader.update([], -cam.global_basis.z, dt)  # 놀이 화면에서 흐려 둔 것을 되돌린다
 	shake = maxf(0.0, shake - dt * 1.8)
@@ -386,6 +410,25 @@ func _at() -> float:
 func skip() -> void:
 	if running:
 		finish()
+
+
+## 시각이 된 곡·효과음을 한 번씩 낸다
+func _sound_cues() -> void:
+	for c: Array in MUSIC_CUES:
+		# 장면을 막 열어 화면이 멈칫하는 동안에는 기다렸다가, 지금 시각에 맞는 자리부터 튼다
+		var late: float = t - float(c[0])
+		if late < 0.0 or ch.sfx.muted or (steady < 3 and late < 0.5):
+			continue
+		if _once("music " + c[1]):
+			Music.cue(c[1], late)
+			lost = 0.0
+		elif lost > 0.5 and steady >= 3 and Music.track == c[1]:
+			lost = 0.0
+			if late < 18.0:
+				Music.cue(c[1], late)
+	for c: Array in SOUND_CUES:
+		if t >= float(c[0]) and _once("sound " + c[1]):
+			ch.sfx.play(c[1])
 
 
 func _seg(s: Variant) -> float:
@@ -580,7 +623,6 @@ func _flight(dt: float) -> void:
 			bolt.global_position = sleigh.global_transform * Vector3(-0.2, 0.06, 0.62)
 			bolt_v = _sleigh_rot() * Vector3(-6, 3, 2.5)
 			ch.fx.sparkle(bolt.global_position.x, bolt.global_position.y, bolt.global_position.z, 8, 0.4)
-			ch.sfx.play("throw")
 		bolt_v.y -= 9.8 * dt
 		bolt.global_position += bolt_v * dt
 		bolt.rotation.x += dt * 20.0
@@ -797,7 +839,6 @@ func _crash(dt: float) -> void:
 				v.harness(false)
 				v.magic_ring(false)
 				_beam(k, null)
-			ch.sfx.play("lost")
 		var kr: float = _seg(C["rudolphs"])
 		var ids2: Array = ch.rd_views.keys()
 		for k: int in ids2.size():
@@ -817,7 +858,6 @@ func _crash(dt: float) -> void:
 		# 화면 밖(오른쪽)에서 쿵: 사진기가 흔들리고 눈보라가 하얗게 인다
 		impacted = true
 		shake = 1.3
-		ch.sfx.play("thud")
 		var at: Vector3 = _sleigh_end().origin
 		ch.fx.puff(at.x + 2.0, 0.5, at.z, 30, 3.0)
 
@@ -830,13 +870,15 @@ func _aftermath(dt: float) -> void:
 	var tags0: float = C["tags"][0]
 	for i: int in ch.elves.size():
 		var e: LittleElfView = ch.elves[i]
-		var rise: float = up0 - 0.25 + i * 0.4
+		var rise: float = up0 - 0.25 + i * 0.6
 		var lie: float = 0.35 + (0.4 if i % 2 == 1 else -0.35)
 		var yaw: float = lie
 		if t >= rise:
 			if _once("rose%d" % i):
 				e.act("GetUp", {"once": true})
-				ch.sfx.play("step")
+			for c: Array in GETUP_CUES:
+				if t >= rise + float(c[0]) * LittleElfView.GETUP_SEC and _once("getup%d %s" % [i, c]):
+					ch.sfx.play(c[1])
 			# 다 일어선 뒤에야 놀이 시작 방향으로 돌아선다(일어나는 동안은 발을 딛고 그대로)
 			yaw = lie + (float(ps[i]["facing"]) - lie) * _ease(Prologue.seg(t, [rise + LittleElfView.GETUP_SEC, tags0 + 0.9]))
 		e.rotation = Vector3(0, yaw, 0)
@@ -860,6 +902,7 @@ func _gift_glints() -> void:
 		if t >= tags0 + i * 0.3 and _once("glint%d" % i):
 			var v: Node3D = ch.crate if ids[i] == "crate" else ch.gifts[ids[i]]["v"]
 			ch.fx.sparkle(v.global_position.x, 0.5, v.global_position.z, 12, 0.5, Color("#ffc94a"))
+			ch.sfx.play("sparkle")
 
 
 ## 사진기: ① 고정(빈 광장 → 별빛 → 썰매) ② 누운 요정들 곁에 낮게 → 일어나면 물러나 머리끝까지 ③ 물러나며 광장 전체
@@ -901,6 +944,10 @@ func finish() -> void:
 		return
 	if not flight_done:
 		_end_flight()
+	if t < float(P["end"]):
+		ch.sfx.hush()  # 건너뛰었다
+	if Music.track.begins_with("intro"):
+		Music.play("ch0")
 	running = false
 	t = float(P["end"])
 	sleigh.visible = true

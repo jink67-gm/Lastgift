@@ -32,7 +32,7 @@ const SLING_SEC: float = 1.2
 ## 등에 멘 자루: 자루 목을 오른쪽 어깨에 걸치고 몸통은 등 뒤로(요정 크기 1 기준, 요정 오른쪽 = -x)
 const PACK: Dictionary = {"shoulder": Vector3(-0.13, 0.2, -0.02), "dir": Vector3(-0.12, 0.72, 0.62), "neck": 0.8, "scale": 0.6}
 ## 일어나기 걸리는 시간(초)
-const GETUP_SEC: float = 2.7
+const GETUP_SEC: float = 4.8
 ## 일어나기에서 자리에 맞춰 굽히는 팔다리: [위 마디, 아래 마디, 끝]
 const LIMBS: Array = [["thl", "shl", "fol"], ["thr", "shr", "for"], ["ul", "fl", "gl"], ["ur", "fr", "gr"]]
 const CLIP_OF_GAIT: Dictionary = {"idle": &"Idle", "walk": &"Walk", "carry": &"Carry", "carryWalk": &"CarryWalk"}

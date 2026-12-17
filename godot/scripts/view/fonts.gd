@@ -11,6 +11,8 @@ const BOLD: String = "res://assets/fonts/galmuri/Galmuri11-Bold.ttf"
 static func setup() -> void:
 	if OS.has_feature("web"):
 		ThemeDB.fallback_font = load(REGULAR)
+		# 기본 테마에는 한글이 없는 글꼴이 이미 정해져 있어, 예비 글꼴만 바꾸면 단추·이름표가 네모로 깨진다
+		ThemeDB.get_default_theme().default_font = load(REGULAR)
 
 
 ## 이름 목록의 기기 글꼴(웹에서는 갈무리: 굵기 700 이상이면 굵은 갈무리)

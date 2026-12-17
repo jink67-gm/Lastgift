@@ -70,6 +70,25 @@ func play(name_: String) -> void:
 	p.play()
 
 
+## 장면 박자에 맞춘 곡을 한 번만 튼다(되풀이 없이 처음부터 제 크기로). 앞 곡은 천천히 작아진다.
+## from: 곡의 몇 초부터. 이미 울리는 곡이면 그 자리로 옮긴다(화면이 멈칫해 어긋났을 때)
+func cue(name_: String, from: float = 0.0) -> void:
+	if name_ == track:
+		_players[_front].play(from)
+		return
+	track = name_
+	_fade_to[_front] = 0.0
+	if not ResourceLoader.exists(path_of(name_)):
+		return
+	_front = 1 - _front
+	var p: AudioStreamPlayer = _players[_front]
+	p.stream = load(path_of(name_))
+	_fade[_front] = 1.0
+	_fade_to[_front] = 1.0
+	p.volume_db = BASE_DB + DUCK_DB * _duck
+	p.play(from)
+
+
 func stop() -> void:
 	track = ""
 	_fade_to[_front] = 0.0

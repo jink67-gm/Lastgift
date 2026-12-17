@@ -39,6 +39,22 @@ const BANK: Dictionary = {
 	"bell_soft": {"files": ["codex/sfx_bell_soft"], "db": -8.0, "pitch": 0.0},
 	"ui_click": {"files": ["codex/sfx_ui_click"], "db": -8.0, "pitch": 0.04},
 	"ui_start": {"files": ["codex/sfx_ui_start"], "db": -6.0, "pitch": 0.0},
+	# 인트로(tools/audio/make_intro.py)
+	"in_bells": {"files": ["codex/sfx_in_bells"], "db": -4.0, "pitch": 0.0},
+	"in_blizzard": {"files": ["codex/sfx_in_blizzard"], "db": -3.0, "pitch": 0.0},
+	"in_bolt": {"files": ["codex/sfx_in_bolt"], "db": -4.0, "pitch": 0.0},
+	"in_rattle": {"files": ["codex/sfx_in_rattle"], "db": -8.0, "pitch": 0.03},
+	"in_fall": {"files": ["codex/sfx_in_fall"], "db": -5.0, "pitch": 0.0},
+	"in_star": {"files": ["codex/sfx_in_star"], "db": -6.0, "pitch": 0.0},
+	"in_pass": {"files": ["codex/sfx_in_pass"], "db": -4.0, "pitch": 0.0},
+	"in_crash": {"files": ["codex/sfx_in_crash"], "db": -2.0, "pitch": 0.0},
+	"in_snap": {"files": ["codex/sfx_in_snap"], "db": -8.0, "pitch": 0.0},
+	"in_gallop": {"files": ["codex/sfx_in_gallop"], "db": -5.0, "pitch": 0.0},
+	"in_daze": {"files": ["codex/sfx_in_daze"], "db": 0.0, "pitch": 0.0},
+	"in_roll": {"files": ["codex/sfx_in_roll"], "db": -7.0, "pitch": 0.06},
+	"in_press": {"files": ["codex/sfx_in_press"], "db": -7.0, "pitch": 0.08},
+	"in_stand": {"files": ["codex/sfx_in_stand"], "db": -6.0, "pitch": 0.06},
+	"in_shake": {"files": ["codex/sfx_in_shake"], "db": 0.0, "pitch": 0.08},
 }
 
 var muted: bool = false
@@ -65,6 +81,19 @@ func _stream(path: String) -> AudioStream:
 		var f: String = "res://assets/sounds/" + path + ".wav" if path.begins_with("codex/") else DIR + path + ".ogg"
 		_streams[path] = load(f) if ResourceLoader.exists(f) else null
 	return _streams[path]
+
+
+## 미리 읽어 둔다(연출 도중에 멈칫하지 않게)
+func warm(names: Array) -> void:
+	for n: String in names:
+		for f: String in BANK[n]["files"]:
+			_stream(f)
+
+
+## 울리고 있는 소리를 모두 그친다(연출을 건너뛸 때)
+func hush() -> void:
+	for p: AudioStreamPlayer in _players:
+		p.stop()
 
 
 ## 소리 하나. 같은 소리를 GAP초 안에 또 부르면 건너뛴다
