@@ -82,11 +82,29 @@ func test_gate_opens() -> void:
 	s.free()
 
 
-## 앞마당 한가운데서 서서 걸으면 창가 유나에게 들킨다: 느낌표 → 깜깜 → 대문 밖으로
+## 손전등 빛 밖에서 걸으면 안 들킨다(빛은 처음에 정면을 비춘다)
+func test_outside_beam_safe() -> void:
+	var s: Node3D = _scene()
+	s.debug_found()
+	s.debug_place("p0", 52.0, -6.0, PI)
+	_tick(s, 2)
+	truthy(s.place.beam.visible, "손전등 빛이 보인다")
+	s.keys[0].keydown("KeyW")
+	var caught: bool = false
+	for k: int in 30:
+		_tick(s, 1)
+		if s.events.any(func(e: Dictionary) -> bool: return e["type"] == "caught"):
+			caught = true
+	s.keys[0].keyup("KeyW")
+	truthy(not caught, "빛 밖이라 안 들켰다")
+	s.free()
+
+
+## 앞마당 손전등 빛 안에서 서서 걸으면 창가 유나에게 들킨다: 느낌표 → 깜깜 → 대문 밖으로
 func test_caught_in_yard() -> void:
 	var s: Node3D = _scene()
 	s.debug_found()
-	s.debug_place("p0", 52.0, -2.0, PI)
+	s.debug_place("p0", 50.0, 3.4, PI)
 	_tick(s, 2)
 	s.keys[0].keydown("KeyD")
 	var caught: bool = false

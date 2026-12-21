@@ -114,7 +114,7 @@ func _ready() -> void:
 	add_child(fx)
 	sfx = Sfx.new()
 	add_child(sfx)
-	state = Chapter1.create_chapter1(PLAYERS)
+	state = JS.with_(Chapter1.create_chapter1(PLAYERS), {"beam": true})  # 유나 손전등 규칙(Chapter1.BEAM)
 	_build_actors()
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -487,6 +487,13 @@ func _draw(frame: float) -> void:
 	var gz: Dictionary = Chapter1.gaze_of(state)
 	if ending < 0.0:
 		place.set_gaze(gz["phase"], gz["k"], elapsed)
+		# 손전등 빛: 보는 쪽 + 들키기 직전일수록 빨갛게
+		var alarm: float = 0.0
+		for v: Variant in (state.get("seen", {}) as Dictionary).values():
+			alarm = maxf(alarm, float(v) / float(Chapter1.BEAM["seenSec"]))
+		place.set_beam(Chapter1.beam_angle(state) if not bool(state["complete"]) and float(state["caughtPause"]) <= 0.0 else null, alarm)
+	else:
+		place.set_beam(null)
 		if gz["phase"] == "door":
 			var at_door: float = Chapter1.DOOR_TRIP["atDoor"]
 			var sec: float = float(gz["k"]) * at_door

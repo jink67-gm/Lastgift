@@ -1,6 +1,8 @@
 # 1장 규칙(웹판 src/core/chapter1.ts를 1:1로 옮김). 방장만 계산한다.
 # - 두 요정이 유나의 선물을 하나씩 들고 시작한다. 갈림길 동네에서 유나네 나무 대문을 열고 앞마당에 들어선다.
-# - 유나는 늘 창밖을 본다(무궁화 꽃이 피었습니다): 앞마당에서 움직이면 들키고, 엄폐물 뒤에 앉아 있으면 괜찮다.
+# - 유나는 창가에서 손전등으로 앞마당을 천천히 좌우로 훑는다(2026-12-21 사용자 결정: 너무 민감해서 보는 곳을 빛으로 보여 준다).
+#   빛 안에서 BEAM.seenSec초 넘게 움직이면 들키고, 빛 밖이나 엄폐물 뒤에 앉아 있으면 괜찮다.
+#   상태에 "beam": true가 있을 때만(Godot 장면이 켠다). 없으면 웹판과 같은 옛 규칙(움직이면 바로 들킴) — 웹판 기록 대조용
 # - 눈더미에서 뭉친 눈뭉치로 초인종·양동이·창문을 맞혀 유나 시선을 돌린다. 현관에 두 선물을 놓고 물러나면 완료.
 class_name Chapter1
 extends RefCounted
@@ -13,6 +15,9 @@ const _CAUGHT_SWAP: float = 0.8
 const LOOK_GRACE: float = 0.3
 const CROUCH_SPEED: float = 0.5
 const SNOW_REACH: float = 0.9
+## 유나 손전등(길 좌표 각도, 0 = 창에서 대문 쪽 정면, + = t가 커지는 쪽): 가운데 mid에서 ±amp를 period초마다 한 번 오가며 훑는다.
+## half = 빛의 반각. 빛 안에서 seenSec초 넘게 움직이면 들킨다(빛 밖으로 나가면 두 배 빠르게 잊는다)
+const BEAM: Dictionary = {"half": 0.4, "mid": -0.05, "amp": 0.85, "period": 9.0, "seenSec": 0.45}
 
 static var BLIND: Dictionary = GameData.get_value(_D, "BLIND")
 static var DELIVERY_MAT: Dictionary = GameData.get_value(_D, "DELIVERY_MAT")
@@ -142,6 +147,27 @@ static func _to_next_away(s: Dictionary) -> float:
 static func _to_next_look(s: Dictionary) -> float:
 	var t: float = s["time"]
 	return t - (t - float(s["gazeShift"]))
+
+
+## 지금 손전등이 향한 각도(길 좌표). 문 쪽으로 간 동안은 null
+static func beam_angle(s: Dictionary) -> Variant:
+	var g: Dictionary = gaze_of(s)
+	if g["phase"] == "peer":
+		return 0.55  # 양동이·창문 쪽을 내다본다
+	if g["phase"] == "peerLeft":
+		return -0.65  # 초인종 쪽을 내다본다
+	if g["phase"] != "look" or not _truthy(s.get("beam")):
+		return null
+	var u: float = float(s["time"]) - _num(s.get("gazeShift"))
+	return float(BEAM["mid"]) + float(BEAM["amp"]) * sin(TAU * u / float(BEAM["period"]))
+
+
+## 길 좌표 각도 a로 비춘 손전등 빛 안에 있는가
+static func in_beam(p: Dictionary, a: float) -> bool:
+	var l: Dictionary = DataLane.to_lane(p)
+	var ds: float = float(l["s"]) - float(YUNA_EYE["s"])
+	var dt: float = float(l["t"]) - float(YUNA_EYE["t"])
+	return absf(angle_difference(a, atan2(dt, -ds))) <= float(BEAM["half"])
 
 
 static func near_sensor(p: Dictionary) -> bool:
@@ -590,11 +616,27 @@ static func step(state: Dictionary, inputs: Dictionary, dt: float) -> Dictionary
 		var gaze: Dictionary = gaze_of(s)
 		if gaze["phase"] == "look":
 			var since: float = (float(gaze["k"]) / maxf(1e-6, 1.0 - float(gaze["k"]))) * float(gaze["left"])
-			if since >= LOOK_GRACE:
+			if since >= LOOK_GRACE and not _truthy(s.get("beam")):
 				var caught: Array = []
 				for p: Dictionary in s["players"]:
 					if p["connected"] and p["moving"] and not hidden_from_window(p):
 						caught.append(p["id"])
 				if caught.size() > 0:
 					s = _catch(s, fx, caught, {})
+			elif since >= LOOK_GRACE:
+				var a: float = beam_angle(s)
+				var seen: Dictionary = (s.get("seen", {}) as Dictionary).duplicate()
+				var caught: Array = []
+				for p: Dictionary in s["players"]:
+					var v: float = _num(seen.get(p["id"]))
+					if p["connected"] and p["moving"] and in_beam(p, a) and not hidden_from_window(p):
+						v += dt
+					else:
+						v = maxf(0.0, v - dt * 2.0)
+					seen[p["id"]] = v
+					if v >= float(BEAM["seenSec"]):
+						caught.append(p["id"])
+				s = JS.with_(s, {"seen": seen})
+				if caught.size() > 0:
+					s = _catch(s, fx, caught, {"seen": {}})
 	return {"state": s, "events": fx}

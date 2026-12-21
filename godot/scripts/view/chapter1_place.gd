@@ -36,6 +36,9 @@ var _door_group: Node3D
 var _door_out: Vector3
 var _door_sill: Vector3
 var _base: Vector3
+## 유나 손전등 빛(앞마당 바닥에 비친 부채꼴). 보는 쪽을 알려 준다
+var beam: MeshInstance3D
+var _beam_mesh: ImmediateMesh
 var _last_t: float = NAN
 var _snow_mat: StandardMaterial3D
 
@@ -1228,6 +1231,57 @@ func _entry_hall() -> Node3D:
 
 
 # ───────────── 움직임 ─────────────
+
+## 손전등 빛 만들기(처음 한 번)
+func _build_beam() -> void:
+	_beam_mesh = ImmediateMesh.new()
+	beam = MeshInstance3D.new()
+	beam.name = "YunaBeam"
+	beam.mesh = _beam_mesh
+	var m: StandardMaterial3D = Shapes.additive(null)
+	m.vertex_color_use_as_albedo = true
+	m.render_priority = 2
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = m
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.visible = false
+	add_child(beam)
+
+
+## 손전등 빛: a = 길 좌표 각도(Chapter1.beam_angle, null이면 끈다), alarm 0~1 = 들키기 직전일수록 빨갛게
+func set_beam(a: Variant, alarm: float = 0.0) -> void:
+	if beam == null:
+		_build_beam()
+	beam.visible = a != null and sil.visible
+	if not beam.visible:
+		window_yuna.rotation.y = 0.0
+		return
+	var eye: Dictionary = Chapter1.YUNA_EYE
+	var half: float = float(Chapter1.BEAM["half"])
+	var col: Color = Color(1.0, 0.86, 0.5).lerp(Color(1.0, 0.25, 0.2), clampf(alarm, 0.0, 1.0))
+	var rings: Array[float] = [1.2, 4.0, 11.0, 21.0]
+	var glow: Array[float] = [0.7, 0.55, 0.32, 0.0]
+	var cols: int = 16
+	_beam_mesh.clear_surfaces()
+	_beam_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ri: int in rings.size() - 1:
+		for ci: int in cols:
+			var quad: Array = []
+			for c: Array in [[ri, ci], [ri + 1, ci], [ri + 1, ci + 1], [ri, ci + 1]]:
+				var u: float = float(c[1]) / cols * 2.0 - 1.0  # -1 ~ 1 (빛 가장자리로 갈수록 옅게)
+				var th: float = float(a) + u * half
+				var rr: float = rings[c[0]]
+				quad.append([_at(float(eye["s"]) - rr * cos(th), float(eye["t"]) + rr * sin(th), 0.05), Color(col, glow[c[0]] * (1.0 - u * u * u * u))])
+			for k: int in [0, 1, 2, 0, 2, 3]:
+				_beam_mesh.surface_set_color(quad[k][1])
+				_beam_mesh.surface_add_vertex(quad[k][0])
+	_beam_mesh.surface_end()
+	# 창가 유나도 빛 쪽으로 몸을 조금 돌린다
+	var t_dir: Vector3 = (_at(0, 1) - _at(0, 0)).normalized()
+	var g: Node3D = sil.get_parent() as Node3D
+	var side: float = signf(g.global_basis.x.dot(t_dir)) if g.is_inside_tree() else 1.0
+	window_yuna.rotation.y = float(a) * side * 0.6
 
 ## 들킴 판정용 몸 방향(창가 3D 유나): 단계마다 동작·자리
 func set_gaze(phase: String, k: float, _t: float) -> void:
