@@ -189,7 +189,7 @@ func _outside() -> void:
 	var ground: MeshInstance3D = Shapes.put(self, pm, gm, Vector3(0, -0.012, 0))
 	ground.name = "Ground"
 	ground.set_meta("flat", true)
-	PlazaDressing.apply_snow_surface([gm], detail)
+	PlazaDressing.apply_snow_surface([ground], detail)
 	_road(5.1, [[-31, 25], [-17, 25], [-7.4, 25.5], [1, 26], [8, 28], [13, 34]])
 	_road(3.3, [[-7.4, 25.5], [-7.1, 18], [-7.2, 10], [-7.5, 2], [-12, -8]])
 	_road(2.2, [[8, 28], [9, 20], [12, 14], [14, 5], [18, -2]])

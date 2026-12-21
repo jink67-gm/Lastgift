@@ -77,7 +77,7 @@ func _ground() -> void:
 	var g: MeshInstance3D = Shapes.put(self, pm, gm, at(16, 0, -0.01))
 	g.name = "Ground"
 	g.set_meta("flat", true)
-	PlazaDressing.apply_snow_surface([gm], detail)
+	PlazaDressing.apply_snow_surface([g], detail)
 	var pts: Array = []
 	var tr: Dictionary = _v("TREE")
 	for p: Array in [[-5, 0], [6, 0.3], [_v("GARDEN_WALL")["s"], 0], [17.5, -1.8], [float(tr["s"]) - 4.6, 0]]:

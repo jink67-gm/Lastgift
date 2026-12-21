@@ -91,7 +91,7 @@ func _ground() -> void:
 	var g: MeshInstance3D = Shapes.put(self, pm, gm, at(24, 0, -0.01))
 	g.name = "Ground"
 	g.set_meta("flat", true)
-	PlazaDressing.apply_snow_surface([gm], detail)
+	PlazaDressing.apply_snow_surface([g], detail)
 	var a: Dictionary = _v("ALLEY")
 	var bs: Dictionary = _v("BALL_SPOT")
 	var at_t: float = a["t"]

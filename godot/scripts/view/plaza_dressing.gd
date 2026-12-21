@@ -765,16 +765,25 @@ static func far_town(village: bool = false) -> Node3D:
 # ─── 바닥 눈결 ───────────────────────────────────────────
 
 
-## 광장 바닥·바깥 눈밭에 눈결(Snow 02)을 아주 약하게: 3.5 m마다 한 장(위에서 내려 비추기)
-static func apply_snow_surface(mats: Array, detail: String) -> void:
+## 광장 바닥·바깥 눈밭에 눈결(Snow 02)을 아주 약하게: 3.5 m마다 한 장(위에서 내려 비추기).
+## 바닥은 평평하니 무늬 자리를 꼭짓점에 적어 한 번만 칠한다. 세 방향 겹쳐 칠하기(triplanar)는 화면을 다 덮는 바닥에서 가장 큰 렉이었다(2026-12-17)
+static func apply_snow_surface(grounds: Array, detail: String) -> void:
 	if detail == "low":
 		return
 	var t: Texture2D = load(TEX_DIR + "snow_02_diff_512.jpg")
-	for m: StandardMaterial3D in mats:
-		m.albedo_texture = t
-		m.uv1_triplanar = true
-		m.uv1_world_triplanar = true
-		m.uv1_scale = Vector3.ONE / 3.5
+	for mi: MeshInstance3D in grounds:
+		var out: ArrayMesh = ArrayMesh.new()
+		for s: int in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(s)
+			var uv: PackedVector2Array = PackedVector2Array()
+			for v: Vector3 in arr[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+				var p: Vector3 = mi.transform * v
+				uv.append(Vector2(p.x, p.z) / 3.5)
+			arr[Mesh.ARRAY_TEX_UV] = uv
+			arr[Mesh.ARRAY_TANGENT] = null
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mi.mesh = out
+		(mi.material_override as StandardMaterial3D).albedo_texture = t
 
 
 # ─── 모두 ────────────────────────────────────────────────

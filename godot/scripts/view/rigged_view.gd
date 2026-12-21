@@ -136,7 +136,8 @@ func _scale_bone(n: String, s: Vector3) -> void:
 func _paint() -> void:
 	var hide_mat: ShaderMaterial = ShaderMaterial.new()
 	hide_mat.shader = Shader.new()
-	hide_mat.shader.code = "shader_type spatial;\nrender_mode unshaded, shadows_disabled;\nvoid fragment() { discard; }\n"
+	# 세모를 한 점으로 접어 아무것도 칠하지 않는다. discard만 쓰면 색을 내보내지 않는 셰이더가 되어 브라우저가 그릴 때마다 GL_INVALID_OPERATION을 낸다
+	hide_mat.shader.code = "shader_type spatial;\nrender_mode unshaded, shadows_disabled;\nvoid vertex() { POSITION = vec4(2.0, 2.0, 2.0, 1.0); }\nvoid fragment() { ALBEDO = vec3(0.0); }\n"
 	own_materials(0.0, 0.85)
 	for mi: MeshInstance3D in meshes():
 		if mi.name.contains("Sword"):

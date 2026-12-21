@@ -120,3 +120,5 @@ common/physics_jitter_fix=0.0
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+driver/depth_prepass/enable.web=false
+lights_and_shadows/directional_shadow/size.web=2048

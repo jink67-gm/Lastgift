@@ -172,7 +172,7 @@ func _build() -> void:
 	var ground: MeshInstance3D = Shapes.put(self, pm, ground_m, _at(24, -2, -0.01))
 	ground.name = "Ground"
 	ground.set_meta("flat", true)
-	PlazaDressing.apply_snow_surface([ground_m], detail)
+	PlazaDressing.apply_snow_surface([ground], detail)
 	_roads()
 	var arch: Node3D = _stone_arch()
 	arch.position = _at(float(D["ARCH"]["s"]), 0)

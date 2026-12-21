@@ -312,7 +312,7 @@ static func create(detail: String = "normal", village: bool = false) -> Node3D:
 	var apron: MeshInstance3D = Shapes.put(root, apron_mesh, Shapes.mat("#e6edf6", 1.0), Vector3(cx, -0.02, cz))
 	apron.name = "Apron"
 	apron.set_meta("flat", true)
-	PlazaDressing.apply_snow_surface([ground.material_override, apron.material_override], detail)
+	PlazaDressing.apply_snow_surface([ground, apron], detail)
 	root.add_child(PlazaDressing.create(detail, village))
 	var lamp_lights: Dictionary = {"n": 0, "max": 0 if detail == "low" else 3}
 	var props: Array = GameData.get_value("data_village", "VILLAGE_PROPS") if village else _plaza("PLAZA_PROPS")
