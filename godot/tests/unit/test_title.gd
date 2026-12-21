@@ -78,3 +78,24 @@ func test_boot_saves() -> void:
 	(load("res://scenes/chapter5.gd") as GDScript).carried_by = "p0"
 	b.free()
 	StorySave.clear()
+
+
+## 웹(인터넷 방): 친구와 함께 → 방 만들기 · 코드로 들어가기, 잘못된 코드는 들어가지 않는다
+func test_online_friends_menu() -> void:
+	StorySave.clear()
+	var T: GDScript = load("res://scenes/title.gd")
+	T.set("force_online", true)
+	var b: Node = _boot()
+	var t: Node = b.current
+	_sfx_off(b)
+	t.buttons["friends"].pressed.emit()
+	eq(t.buttons.keys(), ["make", "find", "back"], "방 만들기·코드로 들어가기·뒤로")
+	eq(t.buttons["find"].text, "코드로 들어가기 (2P)", "인터넷 방 문구")
+	t.buttons["find"].pressed.emit()
+	truthy(t.buttons["code"] is LineEdit, "코드 넣는 칸")
+	t._join_code("12")
+	eq(Net.role, "local", "잘못된 코드는 들어가지 않는다")
+	truthy(t.reason_text("timeout").contains("학교 망"), "이어지지 않으면 학교 망 안내")
+	T.set("force_online", false)
+	Net.leave()
+	b.free()

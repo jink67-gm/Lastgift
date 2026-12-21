@@ -1,5 +1,10 @@
-# 친구와 함께(같은 와이파이, 2인): 자동 로드 「Net」. Godot에 든 ENet만 쓴다(외부 서버·라이브러리 없음).
-# 2026-12-14 사용자 결정: 최대 2명, 같은 와이파이로. 웹판(src/net, Firebase + WebRTC 4인)과 달리 방장 1 + 참가자 1.
+# 친구와 함께(2인): 자동 로드 「Net」. 2026-12-14 사용자 결정: 최대 2명(방장 1 + 참가자 1).
+# 연결 길은 둘이고, 그 위의 주고받기(RPC)는 같다.
+# - 같은 와이파이(PC 앱): Godot에 든 ENet. 방장이 같은 망에 방 번호를 알린다(아래 「방 찾기」).
+# - 인터넷(웹 내보내기, 2026-12-21): Godot에 든 WebRTC(WebRTCMultiplayerPeer)로 기기끼리 직접.
+#   처음 소개만 브라우저 쪽 다리 window.LastgiftNet(../src/net/godotBridge.ts)이 웹판과 같은 Firebase 방으로 한다.
+#   방장이 방 코드 5자리를 만들고, 참가자가 코드를 넣으면 방장이 연결 제안(offer)을 보낸다.
+#   같은 참가자가 다시 들어오면(새로고침 등) 방장이 새로 제안한다. 다른 참가자는 받지 않는다(2인).
 #
 # 구조(웹판과 같은 「방장이 판정」):
 # - 방장(host): 평소처럼 장을 돌린다. 2P 입력만 참가자 기기에서 받은 것으로 바꾼다(inputs).
@@ -19,6 +24,9 @@ signal host_lost
 ## 방장이 지금 연 장(-1 = 시작 화면)
 signal page_changed(n: int)
 signal rooms_changed
+## 인터넷 방: 방 코드가 나왔다 / 만들지 못했다(fail_reason)
+signal room_ready
+signal room_failed
 
 const PORT: int = 24790
 const FIND_PORT: int = 24791
@@ -26,12 +34,22 @@ const MAGIC: String = "LASTGIFT1"
 const SNAP_HZ: float = 30.0
 const EVENT_TTL: float = 2.0
 const ROOM_TTL: float = 4.0
+## 인터넷: 코드를 넣고 이만큼 이어지지 않으면 실패(학교 망이 기기끼리 연결을 막는 경우)
+const JOIN_TIMEOUT: float = 25.0
+## 이만큼 상대 소식이 없으면 끊긴 것으로 본다(창을 갑자기 닫으면 WebRTC 끊김 신호가 늦다)
+const GONE_AFTER: float = 6.0
+const ICE: Dictionary = {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}
 
 ## "local"(한 기기) · "host" · "guest"
 var role: String = "local"
 ## 방장: 참가자가 들어와 있다 / 참가자: 방장과 이어져 있다
 var linked: bool = false
 var room_code: int = 0
+## 인터넷 방이면 true. 방 코드는 room_name(5자리 글자)
+var online: bool = false
+var room_name: String = ""
+## 실패 까닭: notFound · expired · unavailable · notConfigured · badCode · timeout · noBridge
+var fail_reason: String = ""
 ## 참가자가 찾은 방: 번호 → {ip, port, seen}
 var rooms: Dictionary = {}
 ## 이 기기에서 지금 연 장(boot가 맞춘다)
@@ -41,7 +59,15 @@ var host_page: int = -1
 ## 받을 주소(시험은 127.0.0.1: 이 컴퓨터 안에서만)
 var bind_ip: String = "*"
 
-var _peer: ENetMultiplayerPeer
+var _peer: MultiplayerPeer
+# 인터넷: 브라우저 다리, 지금 연결, 상대 uid, 이번 연결 시도 표시
+var _js: JavaScriptObject
+var _pc: WebRTCPeerConnection
+var _other: String = ""
+var _link: String = ""
+var _join_t: float = 0.0
+var _heard_t: float = 0.0
+var _beat_out_t: float = 0.0
 var _beacon: PacketPeerUDP
 var _finder: PacketPeerUDP
 var _beacon_t: float = 0.0
@@ -107,11 +133,11 @@ func toast(text: String, sec: float = 3.0) -> void:
 ## 방을 연다(이 기기가 방장, 1P). 실패하면 false
 func host() -> bool:
 	leave()
-	_peer = ENetMultiplayerPeer.new()
-	_peer.set_bind_ip(bind_ip)
-	if _peer.create_server(PORT, 1) != OK:
-		_peer = null
+	var e: ENetMultiplayerPeer = ENetMultiplayerPeer.new()
+	e.set_bind_ip(bind_ip)
+	if e.create_server(PORT, 1) != OK:
 		return false
+	_peer = e
 	multiplayer.multiplayer_peer = _peer
 	role = "host"
 	room_code = randi_range(1000, 9999)
@@ -139,11 +165,12 @@ func stop_browse() -> void:
 ## 방장 주소로 들어간다(joined 또는 join_failed)
 func join(ip: String) -> void:
 	leave()
-	_peer = ENetMultiplayerPeer.new()
-	if _peer.create_client(ip.strip_edges(), PORT) != OK:
-		_peer = null
+	fail_reason = ""
+	var e: ENetMultiplayerPeer = ENetMultiplayerPeer.new()
+	if e.create_client(ip.strip_edges(), PORT) != OK:
 		join_failed.emit()
 		return
+	_peer = e
 	multiplayer.multiplayer_peer = _peer
 	role = "joining"
 
@@ -157,6 +184,15 @@ func leave() -> void:
 	if _peer != null:
 		_peer.close()
 		_peer = null
+	if _pc != null:
+		_pc.close()
+		_pc = null
+	if _js != null and online:
+		_js.leave()
+	online = false
+	room_name = ""
+	_other = ""
+	_link = ""
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	role = "local"
 	linked = false
@@ -166,6 +202,169 @@ func leave() -> void:
 	_in_events.clear()
 	_out_events.clear()
 	_remote.clear()
+
+
+# ───────────── 인터넷 방(웹) ─────────────
+
+## 이 브라우저에서 인터넷 방을 쓸 수 있나(웹 내보내기 + 다리 스크립트)
+static func can_online() -> bool:
+	return OS.has_feature("web") and JavaScriptBridge.get_interface("LastgiftNet") != null
+
+
+func _bridge() -> bool:
+	if _js == null and OS.has_feature("web"):
+		_js = JavaScriptBridge.get_interface("LastgiftNet")
+	return _js != null
+
+
+## 인터넷 방을 연다(이 기기가 방장, 1P) → room_ready(room_name) 또는 room_failed(fail_reason)
+func host_online() -> void:
+	leave()
+	fail_reason = ""
+	if not _bridge():
+		fail_reason = "noBridge"
+		room_failed.emit.call_deferred()
+		return
+	var rtc: WebRTCMultiplayerPeer = WebRTCMultiplayerPeer.new()
+	rtc.create_server()
+	_peer = rtc
+	multiplayer.multiplayer_peer = rtc
+	role = "host"
+	online = true
+	_js.host()
+
+
+## 방 코드로 들어간다 → joined 또는 join_failed(fail_reason)
+func join_online(code: String) -> void:
+	leave()
+	fail_reason = ""
+	code = normalize_code(code)
+	if not is_room_code(code):
+		fail_reason = "badCode"
+		join_failed.emit.call_deferred()
+		return
+	if not _bridge():
+		fail_reason = "noBridge"
+		join_failed.emit.call_deferred()
+		return
+	var rtc: WebRTCMultiplayerPeer = WebRTCMultiplayerPeer.new()
+	rtc.create_client(2)
+	_peer = rtc
+	multiplayer.multiplayer_peer = rtc
+	role = "joining"
+	online = true
+	room_name = code
+	_join_t = JOIN_TIMEOUT
+	_js.join(code)
+
+
+## 사람이 넣은 코드 정리(소문자·빈칸·붙임표). 웹판 normalizeRoomCode와 같다
+static func normalize_code(s: String) -> String:
+	return s.to_upper().replace(" ", "").replace("-", "").strip_edges()
+
+
+## 웹판 isRoomCode와 같다(0·1·I·O 없는 5자리)
+static func is_room_code(s: String) -> bool:
+	if s.length() != 5:
+		return false
+	for c: String in s:
+		if not "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains(c):
+			return false
+	return true
+
+
+## 터치 기기: 브라우저 입력 창으로 코드를 받는다(웹이 아니면 "")
+func ask_code(text: String) -> String:
+	return String(_js.ask(text)) if _bridge() else ""
+
+
+func _poll_bridge() -> void:
+	if _js == null or not online:
+		return
+	var raw: Variant = JSON.parse_string(String(_js.poll()))
+	if not raw is Array:
+		return
+	for ev: Variant in raw:
+		if ev is Dictionary and online:
+			_on_bridge(ev)
+
+
+func _on_bridge(ev: Dictionary) -> void:
+	match String(ev.get("t", "")):
+		"room":
+			room_name = String(ev["code"])
+			room_ready.emit()
+		"member":
+			# 방장: 처음 온 참가자를 받는다. 같은 참가자가 다시 오면 새로 잇는다. 다른 사람은 2인이라 받지 않는다
+			var uid: String = String(ev["uid"])
+			if role == "host" and (_other == "" or uid == _other or not linked):
+				_other = uid
+				_offer()
+		"joined":
+			_other = String(ev["host"])
+		"signal":
+			_on_signal(ev)
+		"error":
+			fail_reason = String(ev.get("code", "unavailable"))
+			if role == "host" and room_name == "":
+				leave()
+				room_failed.emit()
+			elif role == "joining":
+				leave()
+				join_failed.emit()
+
+
+func _new_pc() -> WebRTCPeerConnection:
+	var pc: WebRTCPeerConnection = WebRTCPeerConnection.new()
+	pc.initialize(ICE)
+	var to: String = _other
+	var link: String = _link
+	pc.session_description_created.connect(func(type: String, sdp: String) -> void:
+		pc.set_local_description(type, sdp)
+		if _js != null and _link == link:
+			_js.send(to, type, link, sdp))
+	pc.ice_candidate_created.connect(func(media: String, index: int, cand: String) -> void:
+		if _js != null and _link == link:
+			_js.send(to, "ice", link, JSON.stringify({"m": media, "i": index, "n": cand})))
+	return pc
+
+
+func _swap_pc(id: int) -> void:
+	var rtc: WebRTCMultiplayerPeer = _peer as WebRTCMultiplayerPeer
+	if rtc.has_peer(id):
+		rtc.remove_peer(id)
+	if _pc != null:
+		_pc.close()
+	_pc = _new_pc()
+	rtc.add_peer(_pc, id)
+
+
+## 방장: 참가자에게 연결 제안
+func _offer() -> void:
+	_link = "%d-%d" % [Time.get_ticks_msec(), randi() % 100000]
+	_swap_pc(2)
+	_pc.create_offer()
+
+
+func _on_signal(ev: Dictionary) -> void:
+	if String(ev.get("from", "")) != _other:
+		return
+	var kind: String = String(ev.get("kind", ""))
+	var link: String = String(ev.get("link", ""))
+	var data: String = String(ev.get("data", ""))
+	if kind == "offer" and role != "host":
+		_link = link  # 방장이 새로 잇자고 하면 앞 연결은 버린다
+		_swap_pc(1)
+		_pc.set_remote_description("offer", data)
+		return
+	if link != _link or _pc == null:
+		return
+	if kind == "answer" and role == "host":
+		_pc.set_remote_description("answer", data)
+	elif kind == "ice":
+		var c: Variant = JSON.parse_string(data)
+		if c is Dictionary:
+			_pc.add_ice_candidate(String(c.get("m", "")), int(c.get("i", 0)), String(c.get("n", "")))
 
 
 ## 이 기기의 같은 망 주소(방장 화면에 보여 준다)
@@ -183,8 +382,22 @@ func _on_peer_connected(_id: int) -> void:
 		_remote_downs = 0
 		_used_downs = 0
 		toast("친구가 들어왔어요 (2P)")
+		_heard_t = 0.0
 		peer_joined.emit()
 		_beat_t = 0.0
+
+
+## 방장(인터넷): 참가자가 오래 조용하면 그 연결을 버리고 다시 기다린다(같은 사람이 다시 오면 새로 잇는다)
+func _drop_guest() -> void:
+	var rtc: WebRTCMultiplayerPeer = _peer as WebRTCMultiplayerPeer
+	if rtc != null and rtc.has_peer(2):
+		rtc.remove_peer(2)
+	if _pc != null:
+		_pc.close()
+		_pc = null
+	_link = ""
+	if linked:
+		_on_peer_disconnected(2)
 
 
 func _on_peer_disconnected(_id: int) -> void:
@@ -199,6 +412,7 @@ func _on_connected() -> void:
 	role = "guest"
 	linked = true
 	_downs = 0
+	_heard_t = 0.0
 	stop_browse()
 	toast("방에 들어왔어요 (2P)")
 	joined.emit()
@@ -323,6 +537,7 @@ func take_events() -> Array:
 func _rpc_input(msg: Dictionary) -> void:
 	if role != "host" or not linked:
 		return
+	_heard_t = 0.0
 	_remote = msg
 	_remote_downs = maxi(_remote_downs, int(msg.get("downs", 0)))
 
@@ -331,6 +546,7 @@ func _rpc_input(msg: Dictionary) -> void:
 func _rpc_snap(pg: int, n: int, size: int, data: PackedByteArray) -> void:
 	if role != "guest" or size <= 0 or size > 4_000_000:
 		return
+	_heard_t = 0.0
 	if _snap != null and int(_snap["page"]) == pg and n <= int(_snap["n"]):
 		return
 	var v: Variant = bytes_to_var(data.decompress(size, FileAccess.COMPRESSION_DEFLATE))
@@ -351,7 +567,15 @@ func _rpc_events(pg: int, list: Array) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_page(pg: int) -> void:
 	if role == "guest":
+		_heard_t = 0.0
 		_set_host_page(pg)
+
+
+## 참가자 → 방장: 살아 있다(시작 화면처럼 입력을 안 보낼 때도)
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_beat() -> void:
+	if role == "host":
+		_heard_t = 0.0
 
 
 func _set_host_page(pg: int) -> void:
@@ -363,6 +587,29 @@ func _set_host_page(pg: int) -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	_snap_t -= delta
+	_poll_bridge()
+	if role == "joining" and online:
+		_join_t -= delta
+		if _join_t <= 0.0:
+			leave()
+			fail_reason = "timeout"
+			join_failed.emit()
+			return
+	if online and linked:
+		# 탭이 잠깐 멈췄다 돌아오면 delta가 커진다: 멈춘 동안은 세지 않는다(서로 멈췄을 수 있다)
+		_heard_t += minf(delta, 0.25)
+		if role == "guest":
+			_beat_out_t -= delta
+			if _beat_out_t <= 0.0:
+				_beat_out_t = 0.5
+				_rpc_beat.rpc_id(1)
+		if _heard_t > GONE_AFTER:
+			_heard_t = 0.0
+			if role == "host":
+				_drop_guest()
+			else:
+				_on_server_gone()
+			return
 	if _toast_t > 0.0:
 		_toast_t -= delta
 		_toast.visible = _toast_t > 0.0

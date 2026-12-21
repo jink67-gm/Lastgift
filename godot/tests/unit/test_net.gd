@@ -47,3 +47,42 @@ func test_guest_follows_host_state() -> void:
 	eq(Net.host_page, 3, "방장이 연 장")
 	Net.leave()
 	c.free()
+
+
+## 인터넷 방(웹): 방 코드 규칙은 웹판과 같다
+func test_online_room_code() -> void:
+	eq(Net.normalize_code(" k7m-2q "), "K7M2Q", "소문자·빈칸·붙임표 정리")
+	truthy(Net.is_room_code("K7M2Q"), "5자리")
+	truthy(not Net.is_room_code("K7M2"), "4자리는 아니다")
+	truthy(not Net.is_room_code("K0M2Q") and not Net.is_room_code("KIM2Q"), "0·I는 쓰지 않는다")
+	truthy(not Net.can_online(), "PC 앱에서는 인터넷 방이 없다")
+
+
+## 인터넷 방: 다리 사건 처리(방 코드, 잘못된 코드, 방장 쪽 실패)
+func test_online_bridge_events() -> void:
+	Net.leave()
+	var failed: Array = []
+	var f: Callable = func() -> void: failed.append(Net.fail_reason)
+	Net.join_failed.connect(f)
+	Net.join_online("ab")
+	await Engine.get_main_loop().process_frame
+	eq(failed, ["badCode"], "짧은 코드는 바로 실패")
+	eq(Net.role, "local", "그대로 한 기기")
+	Net.join_failed.disconnect(f)
+	# 방장 흉내: 다리가 방 코드를 돌려주면 room_ready
+	Net.role = "host"
+	Net.online = true
+	var ready: Array = []
+	var r: Callable = func() -> void: ready.append(Net.room_name)
+	Net.room_ready.connect(r)
+	Net._on_bridge({"t": "room", "code": "K7M2Q"})
+	eq(ready, ["K7M2Q"], "방 코드")
+	Net.room_ready.disconnect(r)
+	# 모르는 사람이 보낸 신호는 버린다
+	Net._other = "guestA"
+	Net._on_signal({"from": "someone", "kind": "answer", "link": "x", "data": ""})
+	eq(Net._pc, null, "다른 사람 신호 무시")
+	Net._on_bridge({"t": "error", "code": "unavailable"})
+	eq(Net.role, "host", "방 코드가 나온 뒤의 오류로는 방을 닫지 않는다")
+	Net.leave()
+	eq(Net.room_name, "", "나가면 방 코드도 비운다")

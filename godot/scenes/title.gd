@@ -73,6 +73,8 @@ func _ready() -> void:
 	Net.joined.connect(_net_changed)
 	Net.join_failed.connect(_join_failed)
 	Net.rooms_changed.connect(_rooms_changed)
+	Net.room_ready.connect(_room_ready)
+	Net.room_failed.connect(_room_failed)
 	if Net.is_guest():
 		_guest_wait()
 	else:
@@ -228,8 +230,9 @@ func _main() -> void:
 		_button("restart", "처음부터", "", _confirm_restart)
 	else:
 		_button("start", "시작", "go", _finish.bind(0))
-	if not OS.has_feature("web"):  # 브라우저에서는 같은 와이파이 연결을 못 한다
-		_button("friends", "친구와 함께" if not Net.is_host() else "친구와 함께 · 방 %d" % Net.room_code, "", _friends)
+	# 브라우저: 같은 와이파이 연결(ENet)은 못 하고 인터넷 방(WebRTC)만 된다
+	if not OS.has_feature("web") or _online():
+		_button("friends", "친구와 함께" if not Net.is_host() else "친구와 함께 · 방 %s" % _room_text(), "", _friends)
 	if Net.is_host():
 		panel.add_child(_note("친구가 들어왔어요(2P). 시작하면 함께 해요" if Net.linked else "친구를 기다리는 중… (혼자 먼저 시작해도 돼요)"))
 	var small: HBoxContainer = HBoxContainer.new()
@@ -309,16 +312,33 @@ func _note(text: String, color: Color = Color("#ffe7b0")) -> Label:
 	return l
 
 
-## 친구와 함께: 방 만들기(이 기기가 1P) · 방 찾기(2P로 들어가기)
+## 인터넷 방(웹 내보내기)을 쓴다. 시험은 force_online으로 켠다
+static var force_online: bool = false
+
+
+func _online() -> bool:
+	return force_online or Net.can_online()
+
+
+func _room_text() -> String:
+	return Net.room_name if Net.online else str(Net.room_code)
+
+
+## 친구와 함께: 방 만들기(이 기기가 1P) · 방 찾기 또는 코드 넣기(2P로 들어가기)
 func _friends() -> void:
 	sfx.play("ui_click")
 	if Net.is_host():
 		_host_room()
 		return
 	_clear_panel()
-	panel.add_child(_note("같은 와이파이에 있는 기기 두 대로 함께 해요(최대 2명)"))
-	_button("make", "방 만들기 (1P)", "go", _make_room)
-	_button("find", "방 찾기 (2P)", "", _find_rooms)
+	if _online():
+		panel.add_child(_note("기기 두 대로 함께 해요(최대 2명). 한 기기가 방을 만들고, 다른 기기가 방 코드를 넣어요"))
+		_button("make", "방 만들기 (1P)", "go", _make_room)
+		_button("find", "코드로 들어가기 (2P)", "", _code_entry)
+	else:
+		panel.add_child(_note("같은 와이파이에 있는 기기 두 대로 함께 해요(최대 2명)"))
+		_button("make", "방 만들기 (1P)", "go", _make_room)
+		_button("find", "방 찾기 (2P)", "", _find_rooms)
 	_back()
 	_focus_first()
 	_resize()
@@ -333,6 +353,17 @@ func _back(fn: Callable = Callable()) -> void:
 
 
 func _make_room() -> void:
+	if _online():
+		sfx.play("ui_click")
+		Net.host_online()
+		_clear_panel()
+		panel.add_child(_note("방을 만드는 중…"))
+		_waiting_room = true
+		_back(func() -> void:
+			_waiting_room = false
+			Net.leave())
+		_resize()
+		return
 	if not Net.host():
 		sfx.play("wrong")
 		_clear_panel()
@@ -344,14 +375,56 @@ func _make_room() -> void:
 	_host_room()
 
 
-## 방장: 방 번호·주소와 친구 상태
+var _waiting_room: bool = false
+
+
+func _room_ready() -> void:
+	if _waiting_room:
+		_waiting_room = false
+		sfx.play("chime")
+		_host_room()
+
+
+func _room_failed() -> void:
+	if not _waiting_room:
+		return
+	_waiting_room = false
+	sfx.play("wrong")
+	_clear_panel()
+	panel.add_child(_note("방을 만들지 못했어요. " + reason_text(Net.fail_reason), Color("#ffb0a0")))
+	_back()
+	_resize()
+
+
+## 인터넷 방이 안 된 까닭을 쉬운 말로
+static func reason_text(code: String) -> String:
+	match code:
+		"notFound":
+			return "그 코드의 방이 없어요. 방장 화면의 코드를 다시 봐 주세요."
+		"expired":
+			return "방이 닫혔어요(3시간이 지났어요). 방장이 새로 만들어 주세요."
+		"badCode":
+			return "방 코드는 글자와 숫자 5자리예요."
+		"timeout":
+			return "이어지지 않았어요. 두 기기 모두 인터넷에 이어져 있는지 봐 주세요. 학교 망이 기기끼리 연결을 막으면 안 될 수 있어요."
+		"notConfigured":
+			return "이 게임 주소에는 친구 연결 설정이 없어요."
+		"noBridge":
+			return "이 브라우저에서는 친구 연결을 쓸 수 없어요."
+	return "인터넷 연결을 확인하고 다시 해 봐요."
+
+
+## 방장: 방 번호(코드)·주소와 친구 상태
 func _host_room() -> void:
 	_clear_panel()
-	var code: Label = _label("방 %d" % Net.room_code, font(["Malgun Gothic", "sans-serif"], 900), 44, GOLD)
+	var code: Label = _label("방 %s" % _room_text(), font(["Malgun Gothic", "sans-serif"], 900), 44, GOLD)
 	code.name = "room"
 	panel.add_child(code)
-	panel.add_child(_note("주소 %s" % Net.local_address(), Color("#d8e4ff")))
-	panel.add_child(_note("친구가 들어왔어요(2P)!" if Net.linked else "친구 기기에서 「친구와 함께 → 방 찾기」를 눌러요"))
+	if Net.online:
+		panel.add_child(_note("친구가 들어왔어요(2P)!" if Net.linked else "친구 기기에서 이 게임을 열고 「친구와 함께 → 코드로 들어가기」에 이 코드를 넣어요"))
+	else:
+		panel.add_child(_note("주소 %s" % Net.local_address(), Color("#d8e4ff")))
+		panel.add_child(_note("친구가 들어왔어요(2P)!" if Net.linked else "친구 기기에서 「친구와 함께 → 방 찾기」를 눌러요"))
 	_button("ok", "좋아요", "go", func() -> void:
 		sfx.play("ui_click")
 		_main())
@@ -402,6 +475,53 @@ func _rooms_changed() -> void:
 	_resize()
 
 
+## 참가자(인터넷): 방 코드 넣기. 터치 기기는 브라우저 입력 창을 띄운다(화면 자판이 없어서)
+func _code_entry() -> void:
+	sfx.play("ui_click")
+	_clear_panel()
+	panel.add_child(_note("방장 화면에 나온 방 코드 5자리를 넣어요"))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+	var box: LineEdit = LineEdit.new()
+	box.name = "code"
+	box.placeholder_text = "예: K7M2Q"
+	box.max_length = 7
+	box.custom_minimum_size = Vector2(220, 56)
+	box.add_theme_font_size_override("font_size", 28)
+	box.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.text_submitted.connect(func(t: String) -> void: _join_code(t))
+	if DisplayServer.is_touchscreen_available():
+		box.focus_entered.connect(func() -> void:
+			var t: String = Net.ask_code("방 코드 5자리")
+			if t != "":
+				box.text = Net.normalize_code(t)
+			box.release_focus.call_deferred())
+	row.add_child(box)
+	buttons["code"] = box
+	var go: Button = _button("join_code", "들어가기", "go", func() -> void: _join_code(box.text))
+	go.custom_minimum_size.x = 140
+	go.reparent(row)
+	_back()
+	_resize()
+	if not DisplayServer.is_touchscreen_available():
+		_focus.call_deferred(box)
+
+
+func _join_code(t: String) -> void:
+	if not Net.is_room_code(Net.normalize_code(t)):
+		sfx.play("wrong")
+		if buttons.has("code"):
+			(buttons["code"] as LineEdit).placeholder_text = "5자리를 넣어요"
+		return
+	sfx.play("ui_click")
+	Net.join_online(t)
+	_clear_panel()
+	panel.add_child(_note("방 %s에 들어가는 중…" % Net.room_name))
+	_back(Net.leave)
+	_resize()
+
+
 func _join(ip: String) -> void:
 	if ip.strip_edges() == "":
 		sfx.play("wrong")
@@ -416,8 +536,12 @@ func _join(ip: String) -> void:
 func _join_failed() -> void:
 	sfx.play("wrong")
 	_clear_panel()
-	panel.add_child(_note("방에 들어가지 못했어요. 같은 와이파이인지, 방이 열려 있는지 봐 주세요.", Color("#ffb0a0")))
-	_button("again", "다시 찾기", "go", _find_rooms)
+	if Net.fail_reason != "":
+		panel.add_child(_note("방에 들어가지 못했어요. " + reason_text(Net.fail_reason), Color("#ffb0a0")))
+		_button("again", "다시 넣기", "go", _code_entry)
+	else:
+		panel.add_child(_note("방에 들어가지 못했어요. 같은 와이파이인지, 방이 열려 있는지 봐 주세요.", Color("#ffb0a0")))
+		_button("again", "다시 찾기", "go", _find_rooms)
 	_back()
 	_resize()
 
